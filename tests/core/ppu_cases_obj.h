@@ -92,6 +92,25 @@ static superfriendo_core_snes *ppu_obj_ranked_machine(const uint8_t *oam, uint32
   return snes;
 }
 
+/* The ppu-obj-hires scene (Phase 60): the generated CGRAM and tile bytes replayed, BGMODE/TM/TS/BG1SC/BG2SC/
+ * BG12NBA as given, OBSEL=$00 (8x8 small size, 16x16 large) and OAM loaded, left in forced blank so the case can
+ * write its own map words before the first rendered field. */
+static superfriendo_core_snes *ppu_obj_hires_machine(const uint8_t *oam, uint32_t bgmode, uint32_t tm, uint32_t ts,
+                                                     uint32_t bg1sc, uint32_t bg2sc, uint32_t bg12nba,
+                                                     uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_basic_regs(s, bgmode, tm);
+  pw(s, 0x2Du, ts);
+  pw(s, 0x01u, 0x00u); /* OBSEL: size pair 0, name base 0 */
+  pw(s, 0x07u, bg1sc);
+  pw(s, 0x08u, bg2sc);
+  pw(s, 0x0Bu, bg12nba);
+  ppu_fixture_apply(s, "ppu-obj-hires");
+  oam_load(s, oam);
+  return snes;
+}
+
 /* The first start of `line` after the current clock on the s0 beam grid (the grid repeats every field). */
 static uint64_t obj_line_clock_after(const superfriendo_core_sys *s, uint32_t line) {
   uint64_t at = s0_line_event_clock(s, line);
@@ -536,6 +555,74 @@ static void case_ppu_obj_mode4(void) {
   ppu_run_frames(s, 1u);
   CHECK(ppu_pixel(s, 12u, 4u) == COL_CYAN);
   CHECK(ppu_pixel(s, 4u, 4u) == COL_GREEN);
+  free(snes);
+  free(image);
+}
+
+/* OBJ composition in Mode 5 at the hires column (OBJ-01, OBJ-02): Modes 5/6 are forced hires, so one sprite pixel
+ * covers two hires dots and the scratch is a hires-column map. snes_obj_line writes model columns 2*px and 2*px+1
+ * for each source column px, and snes_hires_color ranks the sprite at the hires column x against the BG composite
+ * from snes_m5_compose, whose tile priority now travels in packed bit 11.
+ *
+ * Scene: BGMODE=$05 (16x8 form), TM=$11 (BG1 main + OBJ), TS=$12 (BG2 sub + OBJ), BG1SC=$04 (map at word $0400),
+ * BG2SC=$08 (map at word $0800), BG12NBA=$32 (BG1 4bpp at $4000, BG2 2bpp at $6000), OBSEL=$00. CGRAM and tiles are
+ * replayed from the ppu-obj-hires fixture. BG1 word $0400 = 0x0410 and $0401 = 0x0410 (tile 0x10 palette 1 priority
+ * 0 -> CGRAM 17 GREEN, rank 6) and $0402 = 0x2410 (priority 1 -> rank 10); BG2 word $0800 = 0x0810 and $0801 =
+ * 0x0810 (tile 0x10 palette 2 -> CGRAM 9 MAGENTA, rank 4). One 8x8 sprite at source x=10 (X byte 10), Y=3, tile 0
+ * (CGRAM 129 RED), priority 2 (rank 9), covering source columns 10..17 = model columns 20..35.
+ *
+ * Hand derivation (model x is hires x, source x>>1, even = sub BG2, odd = main BG1):
+ *   (20,4) even sub: OBJ2 rank 9 > BG2 low 4 -> RED.
+ *   (21,4) odd main: OBJ2 rank 9 > BG1 low 6 -> RED.
+ *   (19,4) odd, source 9, outside the sprite: BG1 word 1 -> GREEN.
+ *   (18,4) even, source 9, outside the sprite: BG2 word 1 -> MAGENTA.
+ *   (33,4) odd, source 16, inside the sprite: BG1 word 2 rank 10 > OBJ2 9 -> GREEN. This pixel fails if the packed
+ *     bit-11 carry is missing, because the priority would read as 0 -> rank 6 and the sprite would win.
+ *   (36,4) even, source 18, outside the sprite: BG2 word 2 is unset -> backdrop 0x4000.
+ *   (37,4) odd, source 18, outside the sprite: BG1 word 2 rank 10 -> GREEN (the sprite ends at model column 35).
+ * Controls: (a) sprite priority 3 (rank 12 > 10) -> (33,4) becomes the sprite's tile-0 RED; (b) restore priority 2
+ * and clear TS bit 4 (OBJ off the sub screen) -> (20,4) becomes MAGENTA while (21,4) stays RED; (c) restore TS and
+ * clear TM bit 4 (OBJ off the main screen) -> (21,4) becomes BG1 GREEN. Both controls edit the machine's OAM
+ * directly (a local array edit after oam_load would not reach the scan).
+ */
+static void case_ppu_obj_mode5_hires(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  oam_init(oam);
+  oam_sprite(oam, 0u, 10u, 3u, 0u, 0x20u, 0u); /* priority 2, tile 0 RED, source 10..17 */
+  snes = ppu_obj_hires_machine(oam, 0x05u, 0x11u, 0x12u, 0x04u, 0x08u, 0x32u, &image);
+  s = &snes->state;
+  vram_put(s, 0x0400u, 0x10u, 0x04u); /* BG1 word 0: 0x0410 tile 0x10 palette 1 priority 0 */
+  vram_put(s, 0x0401u, 0x10u, 0x04u); /* BG1 word 1: 0x0410 */
+  vram_put(s, 0x0402u, 0x10u, 0x24u); /* BG1 word 2: 0x2410 priority 1 */
+  vram_put(s, 0x0800u, 0x10u, 0x08u); /* BG2 word 0: 0x0810 tile 0x10 palette 2 */
+  vram_put(s, 0x0801u, 0x10u, 0x08u); /* BG2 word 1: 0x0810 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_RED);     /* even sub: OBJ2 9 > BG2 low 4 */
+  CHECK(ppu_pixel(s, 21u, 4u) == COL_RED);     /* odd main: OBJ2 9 > BG1 low 6 */
+  CHECK(ppu_pixel(s, 19u, 4u) == COL_GREEN);   /* odd, outside the sprite: BG1 low */
+  CHECK(ppu_pixel(s, 18u, 4u) == COL_MAGENTA); /* even, outside the sprite: BG2 low */
+  CHECK(ppu_pixel(s, 33u, 4u) == COL_GREEN);   /* odd, source 16: BG1 high 10 > OBJ2 9 (needs bit 11) */
+  CHECK(ppu_pixel(s, 36u, 4u) == 0x4000u);     /* even, source 18: BG2 word 2 unset -> backdrop */
+  CHECK(ppu_pixel(s, 37u, 4u) == COL_GREEN);   /* odd, source 18: BG1 high, outside the sprite */
+  /* Control (a): sprite priority 3 (rank 12 > 10) -> (33,4) becomes the sprite's tile-0 RED. */
+  s->snes_oam[0u * 4u + 3u] = 0x30u;
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 33u, 4u) == COL_RED);
+  /* Control (b): restore priority 2 and clear TS bit 4 (OBJ off the sub screen) -> (20,4) MAGENTA, (21,4) RED. */
+  s->snes_oam[0u * 4u + 3u] = 0x20u;
+  pw(s, 0x2Du, 0x02u);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 20u, 4u) == COL_MAGENTA);
+  CHECK(ppu_pixel(s, 21u, 4u) == COL_RED);
+  /* Control (c): restore TS and clear TM bit 4 (OBJ off the main screen) -> (21,4) BG1 GREEN. */
+  pw(s, 0x2Du, 0x12u);
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 21u, 4u) == COL_GREEN);
   free(snes);
   free(image);
 }

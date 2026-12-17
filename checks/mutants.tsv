@@ -789,7 +789,7 @@ sys-obj-flags-clear	c/core/sys.c	s->snes_ppu_stat &= ~0x3u;	s->snes_ppu_stat &= 
 #     calls the scan; the declared set grows with each later case the gate affects (task 2 adds ppu.obj-mode0,
 #     task 3 adds ppu.obj-mode3 and ppu.obj-mode4, plan 60-04 adds the two hires cases and plan 60-05 ppu.obj-direct).
 sys-obj-mode2345-rank	c/core/sys.c	: k_mode2345_rank[op]);	: k_m0_rank[op]);	core=ppu.obj-mode2
-sys-obj-allmode-call	c/core/sys.c	snes_obj_line(s, y);	if (mode == 1u || mode == 7u) snes_obj_line(s, y);	core=ppu.obj-mode0,ppu.obj-mode2,ppu.obj-mode3,ppu.obj-mode4
+sys-obj-allmode-call	c/core/sys.c	snes_obj_line(s, y);	if (mode == 1u || mode == 7u) snes_obj_line(s, y);	core=ppu.obj-mode0,ppu.obj-mode2,ppu.obj-mode3,ppu.obj-mode4,ppu.obj-mode5-hires
 #   Phase 60 plan 60-03 task 2 (OBJ-01, the Mode 0 twelve-level order; 123 -> 124).
 #   sys-obj-mode0-rank (the Mode 0 branch selects k_m1_rank[prio3] instead): with row 0, OBJ priority 3 becomes 10, so
 #     ppu.obj-mode0's (20,4) loses to BG1 high (11) and turns GREEN where BLUE is expected (its (4,4) OBJ.2 also drops
@@ -801,3 +801,17 @@ sys-obj-mode0-rank	c/core/sys.c	mode == 0u ? k_m0_rank[op]	mode == 0u ? k_m1_ran
 #   controls lose to BG1 low under either table (5 or 3 against 6), so sys-obj-mode2345-rank keeps its one-case set.
 #   Both new cases need the unconditional scan, so sys-obj-allmode-call's set above grew to four cases; it grows again
 #   with plan 60-04's two hires cases and plan 60-05's ppu.obj-direct.
+#   Phase 60 plan 60-04 task 1 (OBJ-01, OBJ-02, the 256-dot hires OBJ at the hires column; 124 -> 127). Each set was
+#   derived by hand from the ppu.obj-mode5-hires operands before the sweep.
+#   sys-obj-hires-column (the hires OBJ candidate reads the scratch at the source column instead of the hires column):
+#     ppu.obj-mode5-hires' sprite sits at model 20..35, so reading snes_line_obj_color[src] (source 10) finds no
+#     sprite and (20,4)/(21,4) stay MAGENTA/GREEN instead of RED. No other case enables OBJ in a hires mode, so its
+#     set is exactly this case (task 2 extends it to ppu.obj-mode6-hires).
+#   sys-obj-256dot (the 256-dot doubling becomes the plain source column): mx = px writes model 10..18 instead of
+#     20..35, so (20,4)/(21,4) stay BG and the sprite never reaches (33,4). Task 2 extends the set to the Mode 6 case.
+#   sys-obj-m5-prio-bit (the Mode 5 packed bit-11 priority carry is dropped): the priority-1 BG1 tile at (33,4) reads
+#     priority 0 -> rank 6, so the sprite's rank 9 wins and (33,4) turns RED where GREEN is expected. Every other Mode
+#     5 case uses priority-0 tiles, where the two returns are identical, so its set is exactly this case.
+sys-obj-hires-column	c/core/sys.c	if ((mode == 5u || mode == 6u) && (s->snes_line_obj_color[x] != 0u) &&	if ((mode == 5u || mode == 6u) && (s->snes_line_obj_color[src] != 0u) &&	core=ppu.obj-mode5-hires
+sys-obj-256dot	c/core/sys.c	mx = px * 2u;	mx = px;	core=ppu.obj-mode5-hires
+sys-obj-m5-prio-bit	c/core/sys.c	((idx & 0xFFu) | (bg << 8) | (((idx >> 8) & 1u) << 11))	((idx & 0xFFu) | (bg << 8))	core=ppu.obj-mode5-hires

@@ -1212,6 +1212,9 @@ static const uint8_t k_m1_rank[2][10] = {{2u, 4u, 7u, 10u, 6u, 9u, 5u, 8u, 1u, 3
 /* Modes 2-5 ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit: BG1 high 10, BG2 high 8,
  * BG1 low 6, BG2 low 4. Indices 0-3 are the OBJ priority 0..3 rows (5, 7, 9, 12; Phase 60). */
 static const uint8_t k_mode2345_rank[8] = {5u, 7u, 9u, 12u, 6u, 10u, 4u, 8u};
+/* Mode 6 ranks (higher is nearer), indexed 0..3 OBJ priority 0..3, 4 BG1 low, 5 BG1 high. The documented order is
+ * S3 1H S2 S1 1L S0 (OBJ3 > BG1H > OBJ2 > OBJ1 > BG1L > OBJ0), so OBJ0..3 are 5, 7, 9, 12 and BG1 low/high are 6, 10. */
+static const uint8_t k_m6_rank[6] = {5u, 7u, 9u, 12u, 6u, 10u};
 /* Mode 0 ranks (higher is nearer), indexed 4 + bg * 2 + the tile priority bit. The documented order is
  * OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L > BG4L, so BG1 high 11, BG2 high 10,
  * BG1 low 8, BG2 low 7, BG3 high 5, BG4 high 4, BG3 low 2, BG4 low 1. Indices 0-3 are the OBJ priority 0..3 rows
@@ -1348,7 +1351,10 @@ static uint32_t snes_obj_tiles(const superfriendo_core_sys *s, uint32_t i) {
  * the order whole at the first sprite that would exceed it, setting time_over (tile granularity is a model rule; the
  * sliver-granular mid-sprite cut is not_tested). Pass 3 draws the survivors forward, first evaluated wins. The scan
  * runs for every rendered mode and regardless of TM/TS so the two flags are produced; only the pixel writes are
- * gated by OBJ being enabled. The hardware's exact per-scanline rotation mechanism is not_tested. */
+ * gated by OBJ being enabled. The scratch is a screen-column map in modes 0-4 and 7 and a hires-column map in modes
+ * 5/6: one sprite pixel covers two hires dots, so a source column px writes model columns 2*px and 2*px+1, and a
+ * source column >= 128 lies outside the 256-column model frame and draws nothing. The hardware's exact per-scanline
+ * rotation mechanism is not_tested. */
 static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
   uint32_t p;
@@ -1356,6 +1362,7 @@ static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t rot = (s->snes_ppu_stat >> 2) & 1u;
   uint32_t prio_base = (s->snes_ppu_stat >> 3) & 0x7Fu;
   uint32_t obj_enabled = ((s->snes_ppu_tm | s->snes_ppu_ts) & 0x10u) != 0u;
+  uint32_t hires_obj = ((s->snes_ppu_bgmode & 7u) == 5u || (s->snes_ppu_bgmode & 7u) == 6u) ? 1u : 0u;
   uint32_t selected = 0u;
   uint32_t cut = 128u;
   uint32_t budget = 0u;
@@ -1406,6 +1413,8 @@ static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
     for (col = 0u; col < w; col++) {
       uint32_t cx = (attr & 0x40u) != 0u ? w - 1u - col : col;
       uint32_t px;
+      uint32_t mx;
+      uint32_t span;
       /* Signed-X clipping: X is 9 bits, so sx >= 256 is a sprite whose left edge sits at sx - 512 (negative) and
        * only the columns landing in 0..255 are drawn. The pre-fix & 0x1FF wrap drew a sprite's off-screen columns
        * at the left edge instead of dropping them. */
@@ -1416,6 +1425,16 @@ static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
         if (col < neg) continue;
         px = col - neg;
       }
+      /* Modes 5/6 are hires: one sprite pixel covers two hires dots, so a source column px maps to model columns
+       * 2*px and 2*px+1. A source column >= 128 is outside the 256-column model frame and draws nothing. */
+      if (hires_obj != 0u) {
+        if (px >= 128u) continue;
+        mx = px * 2u;
+        span = 2u;
+      } else {
+        mx = px;
+        span = 1u;
+      }
       /* The column increment of a multi-tile OBJ name must carry into the high nibble: the name is the
        * 8-bit tile byte base + (row_in>>3)*16 + (cx>>3), wrapping modulo 0x100 inside the selected name
        * table. The pre-fix low-nibble mask dropped the carry for a base tile whose low nibble is 0xF. */
@@ -1423,14 +1442,18 @@ static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
       uint32_t addr = base + n * 32u + (row_in & 7u) * 2u;
       uint32_t bit = 7u - (cx & 7u);
       uint32_t pixel;
-      if (px >= 256u || obj_enabled == 0u || s->snes_line_obj_color[px] != 0u) continue;
+      if (px >= 256u || obj_enabled == 0u || s->snes_line_obj_color[mx] != 0u) continue;
       pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
               (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
               (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
               (((s->snes_vram[(addr + 17u) & 0xFFFFu] >> bit) & 1u) << 3);
       if (pixel == 0u) continue;
-      s->snes_line_obj_color[px] = (uint8_t)(128u + pal * 16u + pixel);
-      s->snes_line_obj_prio[px] = (uint8_t)pri;
+      s->snes_line_obj_color[mx] = (uint8_t)(128u + pal * 16u + pixel);
+      s->snes_line_obj_prio[mx] = (uint8_t)pri;
+      if (span == 2u) {
+        s->snes_line_obj_color[mx + 1u] = (uint8_t)(128u + pal * 16u + pixel);
+        s->snes_line_obj_prio[mx + 1u] = (uint8_t)pri;
+      }
     }
   }
 }
@@ -2047,7 +2070,9 @@ static uint32_t snes_m5_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
 /* Mode 5 compose: screen 0 is the main screen (BG1, enabled by TM bit 0), screen 1 is the sub screen (BG2,
  * enabled by TS bit 1). Same window gate as the other compositors; no colour math here (snes_hires_color applies
  * the fixed-colour math to the main parity). The $2106 mosaic, when enabled for the layer, moves the BG fetch to
- * the source-column block origin while the window stays at the actual pixel. */
+ * the source-column block origin while the window stays at the actual pixel. Packed layout model rule: bit 8 is
+ * the source layer, bit 11 carries the tile priority (unused for Mode 5 before this rule), so the OBJ hook can rank
+ * BG1H against a sprite without the priority bit colliding with the layer field. */
 static uint32_t snes_m5_compose(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen) {
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t bg = screen == 0u ? 0u : 1u;
@@ -2058,7 +2083,7 @@ static uint32_t snes_m5_compose(const superfriendo_core_sys *s, uint32_t x, uint
     else
       idx = snes_m5_bg_pixel(s, bg, x, y);
   }
-  return idx != 0u ? (idx | (bg << 8)) : (5u << 8);
+  return idx != 0u ? ((idx & 0xFFu) | (bg << 8) | (((idx >> 8) & 1u) << 11)) : (5u << 8);
 }
 
 /* ---- plan 47-01: Mode 6 forced hires BG1 4bpp with the documented two-row BG3 offset-per-tile (MODE-05) ----
@@ -2234,7 +2259,9 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
  * (plan 58-04) applies the documented fixed-colour math to the same main (odd) pixel through snes_apply_color at the
  * source column; its even (sub) pixel keeps the raw sub composite, and screen add/sub in Mode 5 is not modelled
  * (the sources say it must not be used). Pseudo-hires keeps the raw path (the sub screen there is the interleaved
- * second layer, not a colour-math operand). The ares both-parity blend with its one-pixel lag and
+ * second layer, not a colour-math operand). Modes 5/6 also compose OBJ here, at the hires column x, ranked against
+ * the BG composite by the mode's documented table (never inside snes_m5_compose/snes_m6_compose, which receive the
+ * source column). The ares both-parity blend with its one-pixel lag and
  * the wiki "not practical" note are stated not_tested alternatives. */
 static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t src = x >> 1;
@@ -2246,6 +2273,24 @@ static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uin
   uint32_t mode = s->snes_ppu_bgmode & 7u;
   uint32_t direct = ((mode == 7u || mode == 3u || mode == 4u) && (cgwsel & 1u) != 0u) ? 1u : 0u;
   uint32_t group = ((mode == 3u || mode == 4u) && layer == 0u) ? ((packed >> 11) & 7u) : 0u;
+  uint32_t op;
+  uint32_t bg;
+  uint32_t bg_rank;
+  uint32_t obj_rank;
+  /* Modes 5/6 compose OBJ at the hires column x (the same column as the scratch): one sprite pixel covers two
+   * hires dots, so the rank compares the sprite priority against the BG composite at this exact column. */
+  if ((mode == 5u || mode == 6u) && (s->snes_line_obj_color[x] != 0u) &&
+      ((screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts) & 0x10u) != 0u && snes_win_masked(s, x, 4u, screen) == 0u) {
+    op = s->snes_line_obj_prio[x] & 3u;
+    bg = (packed >> 8) & 7u;
+    bg_rank = mode == 5u ? (bg == 5u ? 0u : k_mode2345_rank[4u + bg * 2u + ((packed >> 11) & 1u)]) : (bg == 5u ? 0u : k_m6_rank[4u + (bg & 1u)]);
+    obj_rank = mode == 5u ? k_mode2345_rank[op] : k_m6_rank[op];
+    if (obj_rank > bg_rank) {
+      packed = s->snes_line_obj_color[x] | (4u << 8);
+      layer = 4u;
+      idx = packed & 0xFFu;
+    }
+  }
   if ((mode == 5u || mode == 6u) && screen == 0u) return snes_apply_color(s, src, y, packed);
   return (direct != 0u && layer == 0u) ? snes_direct_color(idx, group) : snes_cgram_color(s, idx);
 }

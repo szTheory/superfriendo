@@ -157,3 +157,8 @@ plan	idle_s	loaded_s
 # the cost is the one fixture build, its regeneration, the four new core cases ppu.obj-mode0/mode2/mode3/mode4 and the
 # three new mutant rows.
 60-03	150	240
+# Phase 60 plan 60-04 (OBJ-01, OBJ-02: 256-dot OBJ in Modes 5/6 at the hires column, the Mode 5 packed bit-11
+# priority carry and k_m6_rank): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised);
+# the cost is the one fixture build, its regeneration, the two new core cases ppu.obj-mode5-hires/ppu.obj-mode6-hires
+# and the four new mutant rows.
+60-04	150	240
