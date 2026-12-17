@@ -1130,7 +1130,8 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
   else if (reg == 0x2102u) s->snes_ppu_oam_addr = (s->snes_ppu_oam_addr & 0x200u) | (d << 1);
   else if (reg == 0x2103u) {
     /* $2103 bit 7 is OAM priority rotation enable; bits 1-7 act as the rotation index. The base is captured here,
-     * from the stored reload value this write produces, never from the live DMA-incremented address. A sprite
+     * at the $2103 write, from the current OAM address: the live byte address, so an earlier $2104 write or an OAM
+     * DMA advance is included (it is not the last $2102 reload). A sprite
      * occupies four OAM bytes, so the sprite index is the byte address >> 2 (the >> 1 word-address reading is
      * not_tested). The enable and base survive until the next $2103 write; only the two limit flags clear at line 0. */
     s->snes_ppu_oam_addr = (s->snes_ppu_oam_addr & 0x1FEu) | ((d & 1u) << 9);
