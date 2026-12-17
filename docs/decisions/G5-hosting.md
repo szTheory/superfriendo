@@ -592,18 +592,18 @@ repository_availability=created-2026-12-01-private-actions-disabled
 visibility=private
 default_branch=main
 workflow=.github/workflows/required.yml
-workflow_sha256=3460bbce7bc14c3751e4e9a79d1df3fe46080be0d90ad337a7861ec850abd21d
+workflow_sha256=9b2bedc4302de04f6ff13d05142b0bd42bc19f2969ff3838e44fc086a2e65151
 source_commit=28704d0152ca63a39d2b3994d28c32bcc6214358
 source_tree_sha256=618a670de8c5e62e417c72b3eb4ad9021d9b8071d40be74e1ef0a3a91b57525f
 checkout_action_sha=3d3c42e5aac5ba805825da76410c181273ba90b1
 upload_action_sha=cf430e030ddbb5b0abf93d22962f4752f3646cd9
-runner_label=macos-15
-runner_arch=ARM64
+runner_label=ubuntu-24.04
+runner_arch=X64
 max_job_minutes=35
 max_required_step_minutes=20
 max_runs=one
 workflow_triggers=push-main,pull-request-main,workflow_dispatch
-push_paths_ignore=.planning,.planning/**
+push_paths_ignore=none
 concurrency=per-ref-cancel-in-progress
 repository_actions=disabled-until-runtime-window
 enable_actions=after-window-approval
@@ -658,10 +658,21 @@ hosted_total_spend_cap_usd=5
 ci_efficiency_owner_reply=Yeah, you should go ahead and fix, like, make the CI CD more efficient. I think now is a good time.
 ci_efficiency_owner_reply_attribution=owner
 ci_efficiency_decision_date=2026-12-15
-required_jobs=2
-shard_count=2
+required_jobs=5
+shard_count=3
 core_mutants_b_row_timeout_seconds=900
-shard_assignment=core-mutants:1,core-mutants-b:2
+shard_assignment=core-mutants:1,core-mutants-b:2,light-lane:3
+pr_ci=linux-only
+required_context=CI required
+platform_gate=weekly-on-main-change
+release_publish=owner-gated
+light_lane_shard=3
+linux_llvm_manifest=checks/ci-toolchain-linux.sha256
+wasmtime_linux_asset=wasmtime-v50.0.1-x86_64-linux.tar.xz
+wasmtime_linux_asset_sha256=685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5
+kitware_key_fingerprint=4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75
+release_assets_file=checks/release-assets.expected
+runtime_window_superseded_by=docs/decisions/G5-linux-pr-ci-2026-12-17.md
 shard_owner_reply=Follow your recommendations.
 shard_owner_reply_attribution=owner
 shard_decision_date=2026-12-15
@@ -911,3 +922,30 @@ residual (window 4 has `hosted_consumed=yes`); this task records that residual a
 **What did not change.** No check, control, mutant or inventory row was weakened or skipped. The 150 s idle and
 240 s loaded local targets are unchanged. The LLVM and Wasmtime install steps' content, URLs, hashes and sizes are
 unchanged. The row timeouts, caps and evidence steps are unchanged apart from the new shard argument.
+
+## Amendment 2026-12-17 (eleventh): Linux-only pull-request CI and gated platform releases
+
+**Owner approval (owner-direct, 2026-12-17).** The owner decided pull-request CI is Linux only,
+macOS and Windows must pass before a release, publishing must depend on them, and the platform
+gates also run weekly when `main` has changed and by manual dispatch. The full decision record,
+verbatim owner reply and residual notes are in
+`docs/decisions/G5-linux-pr-ci-2026-12-17.md`; this section is the dated pointer the G5 record
+names in `runtime_window_superseded_by`.
+
+What this amendment changes, and only this: the decision-record fields `workflow_sha256`
+(now the required workflow hash), `runner_label=ubuntu-24.04`, `runner_arch=X64`,
+`push_paths_ignore=none`, `required_jobs=5`, `shard_count=3` and the shard assignment (the ten
+light rows and the `s0-source` producer move to shard 3), plus the new fields `pr_ci`,
+`required_context`, `platform_gate`, `release_publish`, `light_lane_shard`,
+`linux_llvm_manifest`, `wasmtime_linux_asset`, `wasmtime_linux_asset_sha256`,
+`kitware_key_fingerprint`, `release_assets_file` and `runtime_window_superseded_by`.
+`.github/workflows/required.yml` becomes a five-job Linux workflow with a classifier, three
+shards and the `CI required` aggregator; `.github/workflows/platform-gate.yml` and
+`.github/workflows/release.yml` are added. `checks/ci-workflow.sh` pins all three and keeps the
+existing safety properties.
+
+**Supersession.** `runtime_window_superseded_by` points at the new decision record, so
+`--authority-check` validates that record's workflow hash, pins and owner attribution instead of
+requiring the consumed one-shot window to be unused. The historical window records and the old
+G5 fields are not rewritten or deleted. No release was created and no branch protection was
+applied by this change.

@@ -210,17 +210,23 @@ every in-flight row, with its descendants, and each prints `E_CANCELLED`; rows n
 inventory row needs a dag row and an id in `checks/inventory.ids`. The runner preflights the table before it
 wipes the out directory and exits 3 with `DAG ...` lines on a bad table.
 
-Sharding (`--shard i/N`, plan 261215-plo). The `shard` column assigns each required row to one shard
-(default 1 when the column is absent; `core-mutants` is 1 and `core-mutants-b` is 2). `--shard i/N` runs the
-rows assigned to shard i plus the transitive `depends_on` producers those rows need, even when a producer is
-assigned to another shard; assigned rows run exactly once across the shards and producers may run in both.
-A wildcard `*` row expands only over earlier same-lane rows of its own shard and must be assigned shard 1, so
-a shard-1 wildcard row never pulls a shard-2 row (which would run the whole sweep again). A shard that is
-empty, a lane whose maximum shard is not `N`, a `--shard` with `--workers 1`, a non-default `--inventory`
-and a missing dag table are all refused. Reconciliation is scoped to the shard's selected rows, so a row
-owned by another shard is not reported `E_MISSING`; a record for a row the shard did not select is
-`E_UNLISTED`. The union across the shard artifacts must still cover the required inventory exactly once;
-that cross-artifact union check is a `--selftest`/manual audit, not an automatic CI gate.
+Sharding (`--shard i/N`, plan 261215-plo; three shards since the 2026-12-17 Linux PR-CI decision). The
+`shard` column assigns each required row to one shard (default 1 when the column is absent; `core-mutants`
+is 1, `core-mutants-b` is 2, and the light lane is 3). `--shard i/N` runs the rows assigned to shard i
+plus the transitive `depends_on` producers those rows need, even when a producer is assigned to another
+shard; assigned rows run exactly once across the shards and producers may run in both. A wildcard `*` row
+expands only over earlier same-lane rows of its own shard and must be assigned shard 1, so a shard-1
+wildcard row never pulls a shard-2 or shard-3 row. A shard that is empty, a lane whose maximum shard is
+not `N`, a `--shard` with `--workers 1`, a non-default `--inventory` and a missing dag table are all
+refused. Reconciliation is scoped to the shard's selected rows, so a row owned by another shard is not
+reported `E_MISSING`; a record for a row the shard did not select is `E_UNLISTED`. The union across the
+shard artifacts must still cover the required inventory exactly once; that cross-artifact union check is a
+`--selftest`/manual audit, not an automatic CI gate.
+
+Shard 3 is the light lane: `bash32-compat`, `inventory-lint`, `check-rights`, `rights-detectors`,
+`scheduler-adr`, `language-record`, `claim-lint`, `s0-profile` (with its `s0-source` producer),
+`audio-claim-ipl` and `claims-report`. It installs no LLVM, CMake or Wasmtime. `check-names`,
+`claim-check` and `identity-validate` stay on shard 1.
 
 Scheduler controls. `scripts/tests/dag-scheduler.sh` (cycle, missing and bad declarations, blocked
 dependents, ordered output, producer record visible before the dependent starts, worker and weight caps,
@@ -462,99 +468,88 @@ above, plus SIGTERM mid-run and an all-pass positive case. Its control asserts a
 deliberately wrong expectation. Named residual: mutating a copy of the runner to prove
 the self-test fails is deferred.
 
-## CI proposal (G5 approved; remote setup pending)
+## CI workflows (G5; Linux PR lane, gated platform releases)
 
-`.github/workflows/required.yml` is a reviewable local proposal; it has not been
-uploaded or run. G5 in `docs/decisions/G5-hosting.md` remains pending. The proposal
-uses two macOS jobs, one per required-lane shard, with no path filter beyond the
-`.planning` ignore, runs the canonical required command once per shard, and does not
-mark either job optional or skip it. The owner approved private
-`szTheory/superfriendo` (originally `szTheory/xkq`; renamed by the owner 2026-12-03), tracked source/history upload, and the stated uncapped recurring
-push/PR trigger costs. The GitHub connector cannot create the repository or push
-full history. The exact upload commit/tree still needs binding; Actions stay
-disabled until the separate runtime-window approval.
+The G5 decision record is `docs/decisions/G5-hosting.md`; the 2026-12-17 Linux PR-CI amendment
+and its full owner record are in `docs/decisions/G5-linux-pr-ci-2026-12-17.md`. The G5 record
+names that file in `runtime_window_superseded_by`, so `--authority-check` validates the new
+record's workflow hash, pins and owner attribution instead of requiring the consumed one-shot
+window to be unused.
 
-`/bin/bash checks/ci-workflow.sh --selftest` checks local workflow policy, the
-exact command and immutable action pins, and synthetic missing/duplicate/reordered/
-skipped/cancelled evidence cases. It writes only a configuration report under
-ignored `build/check/ci-workflow/`; that report is not hosted evidence.
-`--authority-check` checks actual G5/runtime-window records, while
-`--execute-approved` fails closed before external effects if authority or an
-executor is missing. `--collect-evidence` stages one run's result and identity;
-`--evidence-check --evidence-dir DIR` validates retained evidence against the
-stable required inventory and current source tree.
+`.github/workflows/required.yml` (the G5-pinned path) is the pull-request workflow and runs on
+Linux only. It has five jobs, all on `ubuntu-24.04`:
 
-The job uses host Apple Clang for native C and Mach-O checks, pinned LLVM 21 for
-cross-object checks, and pinned Wasmtime for the WASI replay. A local Linux
-container cannot replace Apple's native checks. Docker remains optional for a
-contributor who prefers container-based WASI SDK setup; normal local development
-uses CMake, host Apple Clang, an explicit `PURITY_LLVM`, and the approved project-
-local WASI SDK.
+| Job | Name | Runs | Role |
+|-----|------|------|------|
+| `classify` | Classify change | always | `scripts/classify-changes.sh` over the PR base/head or push before/after; outputs `code=true|false`; fails closed to `code=true` on an error, empty diff or missing base |
+| `required-shard-1` | Canonical required lane (shard 1 of 3) | `code=true` | full lane `--shard 1/3`, pinned LLVM/CMake/Wasmtime |
+| `required-shard-2` | Canonical required lane (shard 2 of 3) | `code=true` | full lane `--shard 2/3`, pinned LLVM/CMake/Wasmtime |
+| `required-shard-3` | Light required lane (shard 3 of 3) | always | light lane `--shard 3/3`, no LLVM/CMake/Wasmtime install |
+| `ci-required` | CI required | always (`if: always()`) | the single required context: fails unless `classify` and shard 3 are `success` and shards 1/2 are `success` when `code=true` or `skipped` when `code=false` |
 
-### Hosted-lane timing (not a local target)
+The Linux toolchain is pinned: LLVM 21.1.8 from apt.llvm.org noble by
+`checks/ci-toolchain-linux.sha256` (the exact `.deb` set and sha256 values), CMake >= 3.31 from
+the Kitware archive (signing-key fingerprint `4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75`), and
+Wasmtime `wasmtime-v50.0.1-x86_64-linux.tar.xz` with sha256
+`685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5`. `PURITY_LLVM` is
+`/usr/lib/llvm-21/bin`. Each shard exports its own evidence directory and uploads a retained
+artifact. The `on:` block has no path filters; the classifier decides whether the full shards run.
 
-The hosted runner (5-CPU `macos-15`) is about 3.5 times slower than the owner's machine. The 150 s idle and 240 s loaded
-targets apply to local runs only; they are not hosted budgets. The hosted caps are the 20-minute lane step and 35-minute job
-(G5 seventh amendment, `docs/decisions/G5-hosting.md`), and the row timeouts for check-rights (300 s) and
-poison-differential (180 s) were raised for hosted speed under the same owner ruling; core-mutants (300 to 600 s) followed
-in the eighth amendment after run 47164443376. Rows keep their controls; nothing was
-skipped or weakened.
+Branch protection should require exactly one context: **`CI required`** (the `ci-required` job's
+name). The classifier, the three shards and the aggregator are internal to that verdict.
 
-First hosted run of the 52-row lane, run 47160460599 (push to `main`, 10 minutes, failure, under the old 10-minute step cap
-and the old row timeouts): 48 of 52 rows passed; check-rights hit its 120 s timeout (E_TIMEOUT; local 30 to 40 s);
-poison-differential passed but its control took 116 s against a 60 s limit (E_CONTROL_WRONG_EXIT); claim-check and
-identity-validate were blocked by check-rights; the lane step took 537 s of the 600 s cap, with core-mutants (316 s) on the
-critical path. 
-Second hosted run, 47164443376 (push on 96d9208, failure, retained in ignored `build/evidence/hosted-47164443376/`), under the
-raised caps and the check-rights and poison-differential timeouts: those two rows now pass (check-rights 127 s of 300,
-poison-differential 121 s of 180). The only failure is core-mutants, which hit its 300 s row timeout; claim-check and
-identity-validate were blocked by it. SLOWEST: core-mutants 300 s (timeout), check-rights 127 s, poison-differential 121 s,
-core-tests 86 s, identity-determinism 80 s; lane step 532 s of the 1200 s cap. core-mutants is the critical path on the
-hosted runner (316 s in the first run, 300 s at its cap in the second; local about 60 to 75 s). Its row timeout was raised
-300 to 600 s (about twice the hosted time) under the G5 eighth amendment; no check or control was weakened. Timings after
-that raise: third hosted run, 47193258914 (push on c8fbce6, success, 52/52 required rows and 52 controls; `checks/ci-workflow.sh --evidence-check` on the retained artifact reports complete). SLOWEST: core-mutants 321 s, check-rights 109 s, poison-differential 101 s, core-tests 76 s, identity-determinism 63 s; the whole run took about 9.6 minutes. core-mutants took 321 s hosted, so the 600 s row timeout leaves about 1.9x margin. Hosted cost and minutes remain unverified.
+`.github/workflows/platform-gate.yml` runs weekly (`cron: '0 6 * * 1'`), by `workflow_dispatch` and
+by `workflow_call`. A `guard` job compares the last successful platform-gate run on `main` with the
+main head and skips the platform jobs when that run already covers it. The `macos` job runs the
+full three-shard lane with the pinned Homebrew LLVM 21 bottle and aarch64 macOS Wasmtime. The
+`windows` job is a compile-only probe (`cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang`,
+build, then the core test sweep if it builds); it is explicitly not a required lane and there is
+no Windows artifact today. macOS and Windows must pass before a release.
 
-Later hosted measurements (already-completed runs on 2026-12-14 and 2026-12-15; no run was executed for the ninth
-amendment itself): run 49452369016 spent 13m16s in the lane step and run 49384743661 spent 11m12s. LLVM install took
-38 s and 29 s, and Wasmtime 1-2 s, so caching is not the lever and `actions/cache` stays a forbidden control. Inside
-run 49452369016 the row split was core-mutants 573 s (72% of the lane), check-rights 142 s, poison-differential 105 s,
-core-tests 80 s, identity-determinism 78 s, build-relocate 64 s, and the other ~30 rows about 200 s. core-mutants is
-genuine CPU work: locally the core object builds in 0.19 s, the 300-case test binary in 0.38 s, binary startup is about
-3 ms, and all 300 cases one process each take 11.3 s (101 mutants x 300 cases x about 34 ms); batching cases into one
-process would save about 9%, not worth the isolation risk. 20 of the last 30 commits on `main` were `.planning`-only and
-each fired a full required-lane run, two of them concurrently on 2026-12-15 (runs 49653442986 and 49653613461). Because
-`scripts/tree-hash.sh` hashes `.planning` as one gitlink entry (mode 160000), a planning-only commit changes only that
-line and every byte the lane reads is identical. The G5 ninth amendment therefore filters `.planning` and
-`.planning/**` from both push and pull request, adds a per-ref `cancel-in-progress` concurrency block, and raises the
-`core-mutants` row timeout from 600 to 900 s; the 150 s idle / 240 s loaded local targets are unchanged, and no check,
-control, mutant or row was weakened or skipped.
+`.github/workflows/release.yml` runs on `v*` tag pushes and manual dispatch. The `linux`, `macos`
+and `windows` jobs rebuild and rerun their gates from scratch; `publish` has `needs: [linux,
+macos, windows]`, `if: always()`, fails unless every result is `success` (never `skipped` or
+`cancelled`), verifies every `SHA256SUMS`, asserts the owner-approved asset list in
+`checks/release-assets.expected`, and only then runs `gh release create --prerelease
+--verify-tag`. `contents: write` is set only on `publish`, and an automated publish additionally
+requires `vars.RELEASE_OWNER_APPROVED=true`. The shared-library packaging pipeline is owner-gated
+and not implemented yet, so the platform jobs refuse at the asset-staging step and no release can
+be created.
 
-The G5 tenth amendment (2026-12-15) shards `core-mutants` across two hosted required jobs (baseline run 49666711746:
-lane step 632 s, 56/56 required and 56 controls, `macos-15-arm64`; core-mutants 441 s of the 632 s, 101 mutants x about
-13 s of work at an effective parallelism of about 3). `core-mutants` becomes shard 1 of 2 and a new `core-mutants-b`
-row is shard 2; each job runs `scripts/check.sh --shard i/2`, so the two jobs use separate runner cores. Because every
-existing row stays on shard 1 and only `core-mutants-b` moves to shard 2, the lane wall is `max(shard 1, shard 2)`, so
-the reduction is PROJECTED at about 30-40 % (about 380-420 s from the 632 s baseline) and is UNMEASURED until the next
-hosted run. A balanced split was considered and rejected as an unvalidated risk (it would require redoing the
-wildcard-scoping and cross-shard-citation analysis), so the projection is deliberately conservative. Each job installs
-LLVM and Wasmtime (about +40 s per job) because the shards run on separate runners. The cross-artifact union check (the
-union of the two shard artifacts covers the required inventory exactly once, with exactly one identity record) is a
-`--selftest`/manual audit, not an automatic CI gate: neither job runs `--evidence-check` over both artifacts. No hosted
-run was executed, dispatched or claimed for this change, and `--authority-check` still stops at the pre-existing
-`ci.authority.runtime-window-consumed` residual.
+`/bin/bash checks/ci-workflow.sh --selftest` checks local policy for all three workflows, the
+exact commands and immutable action pins, the classifier/aggregator contract, the shard-3
+exclusions and synthetic missing/duplicate/reordered/skipped/cancelled evidence cases. It writes
+only a configuration report under ignored `build/check/ci-workflow/`; that report is not hosted
+evidence. `--authority-check` checks the G5 record and the superseding decision record;
+`--execute-approved` fails closed before external effects if authority or an executor is missing.
+`--collect-evidence` stages one shard's result and identity; `--evidence-check --evidence-dir DIR`
+validates retained evidence against the stable required inventory and current source tree.
 
-The tenth amendment's projection is now measured. Hosted run 49687869525 (2026-12-16 UTC) ran both jobs green: shard 1
-lane step 502 s and shard 2 lane step 279 s, with `core-mutants` 276 s and `core-mutants-b` 270 s; the shard 1 job
-lasted 9 m 15 s against the 11 m 19 s single-job baseline job (run 49666711746). The two like-for-like comparisons agree:
-lane step 502 s against 632 s, and job duration 555 s against 679 s, both about 18-20 % shorter. The machine verdicts were shard 1
-`PASS (shard=1/2 assigned=56 run=56 passed=56, 56 controls)` and shard 2
-`PASS (shard=2/2 assigned=1 run=2 passed=2, 2 controls)`. The measured reduction is ~20 %, below the projected 30-40 %,
-because the second runner idles after ~279 s: shard 1 carries the whole lane except `core-mutants-b` (56 of the 57
-required rows; the machine verdict `assigned=56` governs). The merged evidence union was verified manually against both
-downloaded artifacts and reports `retained shard evidence is complete (2 shards, union covers the required inventory once)`;
-it is a manual audit, not a CI gate. Pre-fix hosted artifacts still mismatch locally under the corrected
-tree-hash gitlink resolution, a documented historical artifact of that bug. No hosted run was executed, dispatched or
-claimed for this quick task.
+The full shards use host clang from the pinned LLVM for native C and ELF checks and pinned
+Wasmtime for the WASI replay. Docker remains optional for a contributor who prefers
+container-based WASI SDK setup.
+
+### Hosted-lane timing (historical; not a local target)
+
+The historical hosted runner (5-CPU `macos-15`) is about 3.5 times slower than the owner's machine.
+The 150 s idle and 240 s loaded targets apply to local runs only; they are not hosted budgets. The
+hosted caps are the 20-minute lane step and 35-minute job for the full shards (G5 seventh
+amendment), 15-minute lane step and 20-minute job for the light shard 3, and the row timeouts for
+check-rights (300 s) and poison-differential (180 s). core-mutants (300 to 600 s) followed in the
+eighth amendment; the tenth amendment raised it to 900 s and split it across two required jobs.
+Rows keep their controls; nothing was skipped or weakened.
+
+Historical measurements (already-completed macOS runs; no run was executed for the amendments
+themselves): run 49452369016 spent 13m16s in the lane step and run 49384743661 spent 11m12s.
+core-mutants was 72 % of the lane, so the tenth amendment sharded it across two hosted jobs.
+Run 49687869525 (2026-12-16 UTC) ran both jobs green: shard 1 lane step 502 s and shard 2 lane
+step 279 s, with `core-mutants` 276 s and `core-mutants-b` 270 s; shard 1 job 9 m 15 s against
+the 11 m 19 s single-job baseline (run 49666711746). The measured reduction was about 20 %,
+below the projected 30-40 %, because shard 2 idles after ~279 s. Those figures describe the old
+macOS PR lane; the 2026-12-17 decision moves PR CI to Linux and keeps macOS/Windows as
+pre-release platform gates, so the Linux hosted wall clock is unmeasured and the old macOS
+figures are historical only. No hosted run was executed, dispatched or claimed for the
+2026-12-17 change.
 
 ## Phase 2 rows
 
