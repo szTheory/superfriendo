@@ -286,7 +286,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - rung: L0 (diagnostic)
 - statement: snapshot plus replay of the remainder produces the same progress, video and audio streams as straight-through replay for original S0 guests, one a non-silent APU guest, on the diagnostic-only model
 - evidence: core-tests (inventory rung L0), core-mutants (inventory rung L0), consumer-ctest (inventory rung L0), snapshot-roundtrip (inventory rung L0)
-- not tested (8):
+- not tested (9):
   - model-state restore of the diagnostic S0 machine only: the snapshot is taken at runner chunk boundaries only (five captured points), the fifth (tone620) proves the straight-through and resumed audio bytes of one original non-silent APU guest are nonzero and replay byte-identically with a nonzero snapshot audio_ring section, with no waveform-fidelity claim, while the four silent points remain count-only (their guests send no APU traffic), restoring a hardware save state or a battery file is not claimed, and the CRC-32C in the file is accidental-damage protection only (identity is carried by the SHA-256 of content and recording in the runner sidecar)
   - this is a model self-consistency statement (L0) about the model machine, not a statement about any hardware, console revision or save-state behaviour of a console
   - other profiles and regions, cartridges with SRAM or coprocessors, commercial or third-party content, hardware save states or battery files
@@ -295,6 +295,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - fuzz coverage limits: the snapshot parser fuzz row is seeded, not coverage-guided, and scheduled only, so this claim does not cite it
   - resume sidecar and validator limits: the sidecar is not integrity protected beyond its three SHA-256 equalities (the claim is about runner-produced pairs); next_event is derived from the snapshot queue count, while chunk_index and audio_boundary_clock are only range checked; the default run of snapshot-roundtrip does not exercise the three identity gates (its --control does); the validator admits dsp_wr_flag 1, which a boundary never produces
   - mutant limits: consumer/replay.c (the runner capture and resume code) is guarded by the controls of snapshot-roundtrip, not by mutants; mutants prove single-line substitutions of c/** only
+  - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
 
 ### stream-export-001
 - status: current

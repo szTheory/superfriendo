@@ -15,4 +15,5 @@ not_tested=any native-versus-WASM equality beyond one recording: a single owner-
 not_tested=fuzz coverage limits: the snapshot parser fuzz row is seeded, not coverage-guided, and scheduled only, so this claim does not cite it
 not_tested=resume sidecar and validator limits: the sidecar is not integrity protected beyond its three SHA-256 equalities (the claim is about runner-produced pairs); next_event is derived from the snapshot queue count, while chunk_index and audio_boundary_clock are only range checked; the default run of snapshot-roundtrip does not exercise the three identity gates (its --control does); the validator admits dsp_wr_flag 1, which a boundary never produces
 not_tested=mutant limits: consumer/replay.c (the runner capture and resume code) is guarded by the controls of snapshot-roundtrip, not by mutants; mutants prove single-line substitutions of c/** only
+not_tested=IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
 reviewed=2026-12-17
