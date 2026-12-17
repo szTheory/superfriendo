@@ -574,9 +574,9 @@ trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(SUPERFRIENDO_TRACE_RECORD
 #   additional mutants. EXPECT_MUTANTS stays 101 and the five rows below are unchanged.
 sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;	  tile = ((entry & 0x03FFu) + qx + qy * 1u) & 0x3FFu;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mode1-bg16-quadrants,ppu.mode1-bg16-wrap
 sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mosaic-flip
-sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mosaic-origin
+sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mosaic-origin
 sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0x7u) + 1u;	core=ppu.mosaic-size
-sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mosaic-enable
+sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mosaic-enable
 #
 # Phase 42 plan 42-01 zero-new-mutant ruling: Phase 42 adds the combined 16x16 flip/wrap case
 #   ppu.mode1-bg16-flip-wrap and the direct-colour gate, with no new mutant row (EXPECT_MUTANTS stays 101).
@@ -608,3 +608,18 @@ sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if
 #     prefix also occurs in snes_m1_bg_pixel and snes_m1_bg_pixel16 and would fail mutants.not-applied).
 sys-bg-cell-shift	c/core/sys.c	uint32_t cell_shift = big != 0u ? 4u : 3u;	uint32_t cell_shift = 3u;	core=ppu.mode2-bg16,ppu.mode3-bg16,ppu.mode4-bg16
 sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 32u	0u + ((yy >> cell_shift) & 31u) * 32u	core=ppu.mode2-map64,ppu.mode3-map64,ppu.mode4-map64
+#
+# Phase 58 plan 58-03 ruling (MODE-14, MODE-15): this plan adds two rows (103 -> 105); task 1 adds
+#   sys-mode234-mosaic-mask (EXPECT_MUTANTS 104) and task 2 adds sys-opt-leftmost (105).
+#   sys-mode234-mosaic-mask (`mode == 1u ? 0x07u : 0x03u` -> `mode == 1u ? 0x07u : 0x00u`): the ranked loop stops
+#     applying mosaic to Modes 2-4. Only the three new mosaic cases enable $2106 in a Mode 2-4 scene and assert the
+#     origin-sampled pixels (ppu.mode2-mosaic, ppu.mode3-mosaic, ppu.mode4-mosaic); every other Mode 2-4 case leaves
+#     $2106 at 0, where both forms are the identity.
+#   Reconciled existing rows (derived by hand from the case definitions, not pasted from a run):
+#     sys-mosaic-origin gains the three new mosaic cases: each case's HOFS=1 control keeps origin 0 at x=1 while the
+#       scroll-anchored substitution computes origin(2) = 2 and then adds HOFS again, fetching column 3.
+#     sys-mosaic-enable gains the three new mosaic cases: each case's $2106 = 0x12 with TM=$02 sets bit 1 only, which
+#       the (mosaic & 1u) substitution reads as disabled and leaves BG2 unmosaicked.
+#     sys-mosaic-size keeps ppu.mosaic-size only: the new cases use size nibbles 1 and 2 (sizes 2 and 3), where the
+#       & 0x7u substitution is the identity.
+sys-mode234-mosaic-mask	c/core/sys.c	mode == 1u ? 0x07u : 0x03u	mode == 1u ? 0x07u : 0x00u	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic

@@ -126,3 +126,7 @@ plan	idle_s	loaded_s
 # 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required lane gains no new row, so the cost is
 # the new generator build, the fixture regeneration and the six new core cases.
 58-02	150	240
+# Phase 58 plan 58-03 (Modes 2-4 mosaic and the two-rule leftmost OPT column): required lane 150 s idle / 240 s
+# loaded (the unchanged phase budget, not raised); the required lane gains no new row, so the cost is the two new
+# fixture builds, their regeneration and the five new core cases.
+58-03	150	240

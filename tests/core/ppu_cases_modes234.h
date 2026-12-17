@@ -1,6 +1,7 @@
 /*
- * ppu_cases_modes234.h - Modes 2-4 completeness diagnostics (plan 58-02; MODE-12, MODE-13). Included by core_tests.c
- * after ppu_cases_mosaic.h. Same rules as the other PPU case headers: original in-test register scripts and tiles
+ * ppu_cases_modes234.h - Modes 2-4 completeness diagnostics (plans 58-02/58-03; MODE-12, MODE-13, MODE-14, MODE-15).
+ * Included by core_tests.c after ppu_cases_mosaic.h. Same rules as the other PPU case headers: original in-test
+ * register scripts and tiles
  * (the tiles and colours come from an original generated fixture, replayed by ppu_fixture_apply), hand-derived
  * expected pixels with the arithmetic in the comments, and a control in every case that changes the input and
  * asserts the changed result for its own reason. Hardware is not tested; the evidence is model-level.
@@ -479,6 +480,163 @@ static void case_ppu_mode4_map64(void) {
   pw(s, 0x00u, 0x0Fu);
   ppu_run_frames(s, 3u);
   ppu234_map64_probe(snes);
+  free(snes);
+  free(image);
+}
+
+/* Program the main-screen enable, the BG1 and BG2 horizontal scroll (write-twice latch; only one layer is enabled
+ * per probe) and $2106, then lift forced blank and run two frame boundaries (a register write is visible from the
+ * next line boundary, the existing model rule). */
+static void ppu234_mosaic_apply(superfriendo_core_sys *s, uint32_t tm, uint32_t mosaic, uint32_t hofs) {
+  pw(s, 0x2Cu, tm);
+  pw(s, 0x0Du, hofs & 0xFFu);
+  pw(s, 0x0Du, (hofs >> 8) & 0xFFu);
+  pw(s, 0x0Fu, hofs & 0xFFu);
+  pw(s, 0x0Fu, (hofs >> 8) & 0xFFu);
+  pw(s, 0x06u, mosaic);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 2u);
+}
+
+/* ---- MODE-14: Mode 2 mosaic at the screen-anchored block origin with the per-layer enable ----
+ * Documented basis (snes.nesdev.org/wiki/PPU_registers; snes.nesdev.org/wiki/Backgrounds; plan 58-CONTEXT D-08):
+ * $2106 bits 7-4 are the block size minus one (1 = 2x2 ... 2 = 3x3), bits 0-3 enable BG1-BG4. Modes 2-4 apply the
+ * block to BG1/BG2 only. The block grid is screen-anchored at (0,0): the BG fetch is evaluated at the block origin
+ * (origin = v - v % size) and the window/priority comparison stays at the actual pixel. Because the Mode 2 fetch
+ * receives the origin coordinate, its OPT entry is evaluated at the mosaic-origin column: a stated model rule, and
+ * the actual-pixel alternative is not tested.
+ *
+ * Scene: BGMODE=$02, TM=$01, BG1SC=$00, BG2SC=$04, BG12NBA=$31 (BG1 4bpp characters at $2000, BG2 4bpp at $6000),
+ * all scroll zero. The fixture writes a per-pixel-column gradient tile per depth: pixel = (1 + column + row) mod 16,
+ * so row 0 columns 0/1/2/3 carry pixel values 1/2/3/4 -> CGRAM 1/2/3/4 (red/green/blue/yellow). BG1 row 0 is a
+ * uniform map of tile 0x100 (entry 0x0100) and BG2 row 0 of tile 0x200 (entry 0x0200); both entries leave the OPT
+ * override bits 13/14 clear, so the BG3 table (BG3SC=$00, the BG1 map) never overrides here.
+ *
+ * Hand derivation (fetch = origin, then + HOFS; tile column = fetch & 7; row 0):
+ *   $2106 = 0x11 (size 2, BG1): x=1 origin 0 -> column 0 -> pixel 1 RED; x=2 origin 2 -> column 2 -> pixel 3 BLUE.
+ * Control 1 ($2106 = 0x10, BG1 disabled -> no mosaic): x=1 fetches column 1 -> pixel 2 GREEN.
+ * Control 2 (per-layer, $2106 = 0x12 sets bit 1 only): TM=$02 mosaics BG2 (x=1 column 0 RED, x=2 column 2 BLUE)
+ *   while TM=$01 shows BG1 unmosaicked (x=1 column 1 GREEN). The enable mutant (bit 0 for every layer) reads
+ *   (0x12 & 1) = 0 and leaves BG2 unmosaicked -> x=1 GREEN, so this probe is its discriminator.
+ * Control 3 (HOFS=1, $2106 = 0x11): the block grid stays screen-anchored, so x=1 keeps origin 0 and fetches
+ *   source column 0 + 1 = 1 -> pixel 2 GREEN (x=2 origin 2 -> column 3 -> pixel 4 YELLOW). The origin mutant
+ *   (origin(x + hofs)) computes origin(2) = 2 and then adds HOFS -> column 3 -> YELLOW at x=1, so this probe is
+ *   its discriminator. */
+static void case_ppu_mode2_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x02u, 0x01u, 0x00u, 0x04u, 0x31u, "ppu-modes234-mosaic", &image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_map_fill(s, 0x0000u, 0x0100u, 32u); /* BG1 row 0: tile 0x100 */
+  ppu_map_fill(s, 0x0400u, 0x0200u, 32u); /* BG2 row 0: tile 0x200 */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 0u);
+  CHECK(s->snes_ppu_mosaic == 0x11u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);  /* origin 0 -> column 0 -> pixel 1 */
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_BLUE); /* origin 2 -> column 2 -> pixel 3 */
+  /* Control 1: BG1 disabled -> no mosaic; x=1 fetches column 1 -> pixel 2. */
+  ppu234_mosaic_apply(s, 0x01u, 0x10u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 1u, 0u) != COL_RED);
+  /* Control 2: per-layer enable. Bit 1 only mosaics BG2; BG1 stays at the actual column. */
+  ppu234_mosaic_apply(s, 0x02u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_BLUE);
+  ppu234_mosaic_apply(s, 0x01u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* Control 3: HOFS=1 keeps the block grid screen-anchored (origin 0 at x=1, fetch column 1). */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 1u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_YELLOW); /* origin 2 -> fetch column 3 -> pixel 4 */
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-14: Mode 3 mosaic (8bpp BG1 and 4bpp BG2) with a size-3 probe ----
+ * BGMODE=$03, TM=$01, BG1SC=$00, BG2SC=$04, BG12NBA=$30 (BG1 8bpp characters at $0000, BG2 4bpp at $6000). The
+ * fixture's 8bpp tile 0x200 and 4bpp tile 0x200 carry the same per-pixel-column gradient (row 0 columns 0/1/2/3 ->
+ * pixel 1/2/3/4 -> CGRAM 1/2/3/4). BG1 row 0 is a uniform map of 0x0200 and BG2 row 0 of 0x0200.
+ *
+ * Hand derivation (8bpp pixel = CGRAM index; 4bpp palette 0 * 16 + pixel = CGRAM index):
+ *   $2106 = 0x11 (size 2, BG1): x=1 origin 0 -> column 0 RED; x=2 origin 2 -> column 2 BLUE.
+ *   $2106 = 0x21 (size 3, BG1): x=1 origin 0 -> column 0 RED; x=3 origin 3 -> column 3 -> pixel 4 YELLOW. The size
+ *     mutant (& 0x7) leaves nibble 2 as size 3, so this case does not add a kill to sys-mosaic-size.
+ * Control 1 ($2106 = 0x20, BG1 disabled): x=1 fetches column 1 -> GREEN.
+ * Control 2 (per-layer, $2106 = 0x12): TM=$02 mosaics BG2 (x=1 column 0 RED); TM=$01 leaves BG1 unmosaicked
+ *   (x=1 column 1 GREEN).
+ * Control 3 (HOFS=1, $2106 = 0x11): x=1 keeps origin 0 and fetches column 1 -> GREEN (the origin mutant fetches
+ *   column 3 -> YELLOW). */
+static void case_ppu_mode3_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x03u, 0x01u, 0x00u, 0x04u, 0x30u, "ppu-modes234-mosaic", &image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_map_fill(s, 0x0000u, 0x0200u, 32u); /* BG1 row 0: 8bpp tile 0x200 */
+  ppu_map_fill(s, 0x0400u, 0x0200u, 32u); /* BG2 row 0: 4bpp tile 0x200 */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);  /* origin 0 -> column 0 */
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_BLUE); /* origin 2 -> column 2 */
+  /* Size 3: x=1 origin 0, x=3 origin 3. */
+  ppu234_mosaic_apply(s, 0x01u, 0x21u, 0u);
+  CHECK(s->snes_ppu_mosaic == 0x21u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 3u, 0u) == COL_YELLOW);
+  /* Control 1: BG1 disabled -> no mosaic; x=1 fetches column 1. */
+  ppu234_mosaic_apply(s, 0x01u, 0x20u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 1u, 0u) != COL_RED);
+  /* Control 2: per-layer enable. */
+  ppu234_mosaic_apply(s, 0x02u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);
+  ppu234_mosaic_apply(s, 0x01u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* Control 3: HOFS=1 keeps the block grid screen-anchored. */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 1u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-14: Mode 4 mosaic (8bpp BG1 and 2bpp BG2) with the 2bpp wrap in the HOFS control ----
+ * BGMODE=$04, TM=$01, BG1SC=$00, BG2SC=$04, BG12NBA=$30 (BG1 8bpp characters at $0000, BG2 2bpp at $6000). The
+ * fixture's 8bpp tile 0x200 carries the per-pixel-column gradient; the 2bpp tile 0x300 carries the same formula
+ * mod 4, so row 0 columns 0/1/2/3 are pixels 1/2/3/0 -> CGRAM 1/2/3/transparent. BG1 row 0 is a uniform map of
+ * 0x0200 and BG2 row 0 of 0x0300.
+ *
+ * Hand derivation (8bpp pixel = CGRAM index; 2bpp palette 0 * 4 + pixel = CGRAM pixel):
+ *   $2106 = 0x11 (size 2, BG1): x=1 origin 0 -> column 0 RED; x=2 origin 2 -> column 2 BLUE.
+ * Control 1 ($2106 = 0x10, BG1 disabled): x=1 fetches column 1 -> GREEN.
+ * Control 2 (per-layer, $2106 = 0x12): TM=$02 mosaics BG2 (x=1 column 0 RED, x=2 column 2 BLUE); TM=$01 leaves
+ *   BG1 unmosaicked (x=1 column 1 GREEN).
+ * Control 3 (HOFS=1, $2106 = 0x11): x=1 keeps origin 0 and fetches column 1 -> GREEN (the origin mutant fetches
+ *   column 3 -> YELLOW).
+ * Control 4 (HOFS=1 on the 2bpp BG2 layer, $2106 = 0x12, TM=$02): x=1 fetches column 1 -> pixel 2 GREEN; the
+ *   origin mutant fetches column 3 -> pixel 0, which is transparent, so the layer falls to the backdrop. */
+static void case_ppu_mode4_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x04u, 0x01u, 0x00u, 0x04u, 0x30u, "ppu-modes234-mosaic", &image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_map_fill(s, 0x0000u, 0x0200u, 32u); /* BG1 row 0: 8bpp tile 0x200 */
+  ppu_map_fill(s, 0x0400u, 0x0300u, 32u); /* BG2 row 0: 2bpp tile 0x300 */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);  /* origin 0 -> column 0 */
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_BLUE); /* origin 2 -> column 2 */
+  /* Control 1: BG1 disabled -> no mosaic; x=1 fetches column 1. */
+  ppu234_mosaic_apply(s, 0x01u, 0x10u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 1u, 0u) != COL_RED);
+  /* Control 2: per-layer enable. */
+  ppu234_mosaic_apply(s, 0x02u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 2u, 0u) == COL_BLUE);
+  ppu234_mosaic_apply(s, 0x01u, 0x12u, 0u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* Control 3: HOFS=1 keeps the block grid screen-anchored. */
+  ppu234_mosaic_apply(s, 0x01u, 0x11u, 1u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
+  /* Control 4: the same control on the 2bpp BG2 layer; column 3 there is transparent. */
+  ppu234_mosaic_apply(s, 0x02u, 0x12u, 1u);
+  CHECK(ppu_pixel(s, 1u, 0u) == COL_GREEN);
   free(snes);
   free(image);
 }

@@ -15,7 +15,8 @@ CC=${CC:-clang}
 known_fixtures() {
   printf '%s\n' \
     'ppu-modes234-bg16|generated:ppu-modes234-bg16-assets.bin|fixtures/ppu-modes234-bg16/assets.spec|ppu-modes234-bg16-assets.bin' \
-    'ppu-modes234-map64|generated:ppu-modes234-map64-assets.bin|fixtures/ppu-modes234-map64/assets.spec|ppu-modes234-map64-assets.bin'
+    'ppu-modes234-map64|generated:ppu-modes234-map64-assets.bin|fixtures/ppu-modes234-map64/assets.spec|ppu-modes234-map64-assets.bin' \
+    'ppu-modes234-mosaic|generated:ppu-modes234-mosaic-assets.bin|fixtures/ppu-modes234-mosaic/assets.spec|ppu-modes234-mosaic-assets.bin'
 }
 
 command -v "$CC" >/dev/null 2>&1 || { echo "gen-ppu: C17 compiler is unavailable: $CC" >&2; exit 2; }

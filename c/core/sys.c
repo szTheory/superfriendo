@@ -1829,14 +1829,16 @@ static uint32_t snes_bg_pixel_mode(const superfriendo_core_sys *s, uint32_t mode
  * k_mode2345_rank rows with two layers and no OBJ this phase (Phase 60 removes that gate). Windows remove a
  * layer pixel before the priority comparison. Mosaic is a model rule: for a mosaicked layer the BG fetch
  * (scroll, map wrap, tile, flip, palette and the tile-priority bit) is evaluated at the block origin, while the
- * window and the priority comparison stay at the actual pixel; OBJ is never mosaicked. No address-taken locals:
- * the core object must not need a WASM stack pointer. */
+ * window and the priority comparison stay at the actual pixel; OBJ is never mosaicked. Modes 1-4 apply $2106 to
+ * BG1-BG3 (mode 1) or BG1/BG2 (modes 2-4); because the Mode 2 fetch receives the origin coordinate, its OPT entry
+ * is evaluated at the mosaic-origin column (a stated model rule; the actual-pixel alternative is not tested).
+ * No address-taken locals: the core object must not need a WASM stack pointer. */
 static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen,
                                     uint32_t mode) {
   uint32_t prio3 = (s->snes_ppu_bgmode >> 3) & 1u;
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t bg_count = mode == 1u ? 3u : 2u;
-  uint32_t mosaic_mask = mode == 1u ? 0x07u : 0x00u;
+  uint32_t mosaic_mask = mode == 1u ? 0x07u : 0x03u;
   uint32_t msize = snes_mosaic_size(s);
   uint32_t best_rank = 0u;
   uint32_t best_index = 0u;
