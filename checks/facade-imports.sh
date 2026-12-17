@@ -221,6 +221,9 @@ cat "$P/facade-imports.report.txt"
 grep '^FINDING ' "$P/facade-imports.report.txt" >> "$FINDINGS"
 
 for name in $(cat "$ALLOWED"); do
+  # memset and bzero are one zero-fill primitive lowered per host (Darwin emits bzero, Linux emits
+  # memset), so the entry for the other host's lowering is not stale.
+  case "$name" in memset|bzero) continue ;; esac
   grep -qx "$name" "$IMPORTS" || echo "NOTE stale allowlist entry $name: listed but not imported (tighten $ALLOW)"
 done
 
