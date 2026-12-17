@@ -133,7 +133,7 @@ EXCLUDED_COUNT=0
 # Plan 60-02 (OBJ-03, OAM priority rotation) adds sys-obj-rotation-base and sys-obj-rotation-advance in task 1
 # (114 -> 116) and five more rows in task 2 (116 -> 121): sys-obj-timeover-limit, sys-obj-timeover-order,
 # sys-obj-timeover-flag, sys-obj-rangeover-flag and sys-obj-flags-clear.
-EXPECT_MUTANTS=116
+EXPECT_MUTANTS=121
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

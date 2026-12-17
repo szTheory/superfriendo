@@ -1319,60 +1319,103 @@ static uint32_t snes_m1_bg_pixel16(const superfriendo_core_sys *s, uint32_t bg, 
   return (bg == 2u ? palette * 4u + pixel : palette * 16u + pixel) | (((entry >> 13) & 1u) << 8);
 }
 
-/* Fill the per-line OBJ scratch for line y. Sprites are evaluated in OAM priority rotation order: with $2103 bit 7
- * set the evaluation start is (oam_prio_base + y) & 127 and the order wraps through 0, so the first evaluated
- * sprite wins an overlap; with rotation off it starts at sprite 0 (the historical "lower OAM index wins" rule).
- * The 32-sprite range limit is a model rule (the tile limit and the flag production are added with the two-pass
- * scan); the hardware's exact per-scanline rotation mechanism is not_tested. */
+/* Does sprite i cover line y? dy = (y - (Y + 1)) & 0xFF, and the sprite covers when dy is inside its height. */
+static uint32_t snes_obj_covers(const superfriendo_core_sys *s, uint32_t i, uint32_t y) {
+  uint32_t hb = (s->snes_oam[512u + (i >> 2)] >> ((i & 3u) * 2u)) & 3u;
+  uint32_t h = k_obj_h[(s->snes_ppu_obsel >> 5) & 7u][hb >> 1];
+  uint32_t dy = (y - (((uint32_t)s->snes_oam[i * 4u + 1u] + 1u) & 0xFFu)) & 0xFFu;
+  return dy < h ? 1u : 0u;
+}
+
+/* The tiles one sprite contributes to the 34-tile budget. A sprite whose 9-bit X is at least 256 has its left edge
+ * off-screen at sx - 512 (negative) and still counts all w/8 tiles (ND-SPR reading; the manual's "not counted"
+ * reading is not_tested); a sprite that fits counts w/8; one crossing the right edge counts only the tiles that
+ * intersect columns 0..255. */
+static uint32_t snes_obj_tiles(const superfriendo_core_sys *s, uint32_t i) {
+  uint32_t hb = (s->snes_oam[512u + (i >> 2)] >> ((i & 3u) * 2u)) & 3u;
+  uint32_t w = k_obj_w[(s->snes_ppu_obsel >> 5) & 7u][hb >> 1];
+  uint32_t sx = (uint32_t)s->snes_oam[i * 4u] | ((hb & 1u) << 8);
+  if (sx >= 256u) return w >> 3;
+  if (sx + w <= 256u) return w >> 3;
+  return ((255u - sx) >> 3) + 1u;
+}
+
+/* Fill the per-line OBJ scratch for line y with a three-pass scan. Sprites are evaluated in OAM priority rotation
+ * order: with $2103 bit 7 set the evaluation start is (oam_prio_base + y) & 127 and the order wraps through 0, so
+ * the first evaluated sprite wins an overlap; with rotation off it starts at sprite 0 (the historical "lower OAM
+ * index wins" rule). Pass 1 counts every covering sprite and sets range_over above 32, keeping the position of the
+ * 32nd selected. Pass 2 allocates the 34-tile budget in reverse over that selected prefix and drops the prefix of
+ * the order whole at the first sprite that would exceed it, setting time_over (tile granularity is a model rule; the
+ * sliver-granular mid-sprite cut is not_tested). Pass 3 draws the survivors forward, first evaluated wins. The scan
+ * runs for every rendered mode and regardless of TM/TS so the two flags are produced; only the pixel writes are
+ * gated by OBJ being enabled. The hardware's exact per-scanline rotation mechanism is not_tested. */
 static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
   uint32_t x;
-  uint32_t i;
   uint32_t p;
   uint32_t start;
   uint32_t rot = (s->snes_ppu_stat >> 2) & 1u;
   uint32_t prio_base = (s->snes_ppu_stat >> 3) & 0x7Fu;
-  uint32_t count = 0u;
+  uint32_t obj_enabled = ((s->snes_ppu_tm | s->snes_ppu_ts) & 0x10u) != 0u;
+  uint32_t selected = 0u;
+  uint32_t cut = 128u;
+  uint32_t budget = 0u;
+  uint32_t first_survivor = 0u;
   uint32_t sel = (s->snes_ppu_obsel >> 5) & 7u;
   for (x = 0u; x < 256u; x++) {
     s->snes_line_obj_color[x] = 0u;
     s->snes_line_obj_prio[x] = 0u;
   }
-  if (((s->snes_ppu_tm | s->snes_ppu_ts) & 0x10u) == 0u) return;
   start = rot != 0u ? (prio_base + y) & 127u : 0u;
   for (p = 0u; p < 128u; p++) {
-    uint32_t hb;
-    uint32_t large;
-    uint32_t w;
-    uint32_t h;
-    uint32_t dy;
-    uint32_t attr;
-    uint32_t tile;
-    uint32_t sx;
-    uint32_t pal;
-    uint32_t pri;
+    if (snes_obj_covers(s, (start + p) & 127u, y) == 0u) continue;
+    selected += 1u;
+    if (selected <= SNES_OBJ_LINE_LIMIT) cut = p;
+  }
+  if (selected > SNES_OBJ_LINE_LIMIT) s->snes_ppu_stat |= SNES_PPU_STAT_RANGE_OVER;
+  if (selected == 0u) return;
+  for (p = cut + 1u; p-- > 0u;) {
+    uint32_t t;
+    if (snes_obj_covers(s, (start + p) & 127u, y) == 0u) continue;
+    t = snes_obj_tiles(s, (start + p) & 127u);
+    if (budget + t > SNES_OBJ_TIME_LIMIT) {
+      s->snes_ppu_stat |= SNES_PPU_STAT_TIME_OVER;
+      first_survivor = p + 1u;
+      break;
+    }
+    budget += t;
+  }
+  for (p = first_survivor; p <= cut; p++) {
+    uint32_t i = (start + p) & 127u;
+    uint32_t hb = (s->snes_oam[512u + (i >> 2)] >> ((i & 3u) * 2u)) & 3u;
+    uint32_t large = hb >> 1;
+    uint32_t w = k_obj_w[sel][large];
+    uint32_t h = k_obj_h[sel][large];
+    uint32_t dy = (y - (((uint32_t)s->snes_oam[i * 4u + 1u] + 1u) & 0xFFu)) & 0xFFu;
+    uint32_t attr = s->snes_oam[i * 4u + 3u];
+    uint32_t tile = s->snes_oam[i * 4u + 2u];
+    uint32_t sx = (uint32_t)s->snes_oam[i * 4u] | ((hb & 1u) << 8);
+    uint32_t pal = (attr >> 1) & 7u;
+    uint32_t pri = (attr >> 4) & 3u;
     uint32_t base;
     uint32_t row_in;
     uint32_t col;
-    i = (start + p) & 127u;
-    hb = (s->snes_oam[512u + (i >> 2)] >> ((i & 3u) * 2u)) & 3u;
-    large = hb >> 1;
-    w = k_obj_w[sel][large];
-    h = k_obj_h[sel][large];
-    dy = (y - (((uint32_t)s->snes_oam[i * 4u + 1u] + 1u) & 0xFFu)) & 0xFFu;
-    attr = s->snes_oam[i * 4u + 3u];
-    tile = s->snes_oam[i * 4u + 2u];
-    sx = (uint32_t)s->snes_oam[i * 4u] | ((hb & 1u) << 8);
-    pal = (attr >> 1) & 7u;
-    pri = (attr >> 4) & 3u;
     if (dy >= h) continue;
-    count += 1u;
-    if (count > SNES_OBJ_LINE_LIMIT) break;
     base = ((s->snes_ppu_obsel & 7u) << 14) +
            ((attr & 1u) != 0u ? ((((s->snes_ppu_obsel >> 3) & 3u) + 1u) << 13) : 0u);
     row_in = (attr & 0x80u) != 0u ? h - 1u - dy : dy;
     for (col = 0u; col < w; col++) {
       uint32_t cx = (attr & 0x40u) != 0u ? w - 1u - col : col;
-      uint32_t px = (sx + col) & 0x1FFu;
+      uint32_t px;
+      /* Signed-X clipping: X is 9 bits, so sx >= 256 is a sprite whose left edge sits at sx - 512 (negative) and
+       * only the columns landing in 0..255 are drawn. The pre-fix & 0x1FF wrap drew a sprite's off-screen columns
+       * at the left edge instead of dropping them. */
+      if (sx < 256u) {
+        px = sx + col;
+      } else {
+        uint32_t neg = 512u - sx;
+        if (col < neg) continue;
+        px = col - neg;
+      }
       /* The column increment of a multi-tile OBJ name must carry into the high nibble: the name is the
        * 8-bit tile byte base + (row_in>>3)*16 + (cx>>3), wrapping modulo 0x100 inside the selected name
        * table. The pre-fix low-nibble mask dropped the carry for a base tile whose low nibble is 0xF. */
@@ -1380,7 +1423,7 @@ static void snes_obj_line(superfriendo_core_sys *s, uint32_t y) {
       uint32_t addr = base + n * 32u + (row_in & 7u) * 2u;
       uint32_t bit = 7u - (cx & 7u);
       uint32_t pixel;
-      if (px >= 256u || s->snes_line_obj_color[px] != 0u) continue;
+      if (px >= 256u || obj_enabled == 0u || s->snes_line_obj_color[px] != 0u) continue;
       pixel = ((s->snes_vram[addr & 0xFFFFu] >> bit) & 1u) |
               (((s->snes_vram[(addr + 1u) & 0xFFFFu] >> bit) & 1u) << 1) |
               (((s->snes_vram[(addr + 16u) & 0xFFFFu] >> bit) & 1u) << 2) |
@@ -2597,7 +2640,12 @@ static void snes_settle_events(superfriendo_core_sys *s, uint64_t t) {
         s->snes_pending_frame = 1u;
         snes_publish_frame(s);
       }
-      if (next_line == 0u) snes_hdma_init(s);
+      if (next_line == 0u) {
+        /* The model's end of V-blank: the two OBJ limit flags clear here. The OAM rotation enable and base bits
+         * are not cleared (they survive until the next $2103 write). */
+        s->snes_ppu_stat &= ~0x3u;
+        snes_hdma_init(s);
+      }
       if (next_line < SUPERFRIENDO_SNES_VISIBLE_HEIGHT) {
         snes_hdma_line(s);
         snes_render_line(s, next_line);

@@ -236,8 +236,10 @@ ppu.obj
 ppu.obj-limit
 ppu.obj-name-carry
 ppu.obj-priority
+ppu.obj-rangeover
 ppu.obj-rotation
 ppu.obj-select
+ppu.obj-timeover
 ppu.scroll
 ppu.setini
 ppu.vmain-remap

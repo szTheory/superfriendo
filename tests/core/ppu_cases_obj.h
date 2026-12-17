@@ -76,6 +76,21 @@ static superfriendo_core_snes *ppu_obj_fixture_machine(const uint8_t *oam, uint3
   return snes;
 }
 
+/* The first start of `line` after the current clock on the s0 beam grid (the grid repeats every field). */
+static uint64_t obj_line_clock_after(const superfriendo_core_sys *s, uint32_t line) {
+  uint64_t at = s0_line_event_clock(s, line);
+  while (at <= s->clock) at += (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
+  return at;
+}
+
+/* Run two full fields and then to the start of `line`: the first field boundary passes the line-0 flag clear, the
+ * second publishes a whole field of the current scene, and the STAT flags then come from that field's previous
+ * line, before the next line-0 clear. */
+static void obj_run_past_clear(superfriendo_core_sys *s, uint32_t line) {
+  ppu_run_frames(s, 2u);
+  CHECK(superfriendo_core_sys_run(s, obj_line_clock_after(s, line)) == SUPERFRIENDO_RUN_TARGET);
+}
+
 /* OBJ/OAM: placement, y+1 offset, flips, large size tile layout, signed X, lower index wins. */
 static void case_ppu_obj(void) {
   uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
@@ -323,6 +338,93 @@ static uint32_t obj_limit_run(uint32_t park_sprite5) {
 static void case_ppu_obj_limit(void) {
   CHECK(obj_limit_run(0u) == 0x4000u);
   CHECK(obj_limit_run(1u) == COL_RED);
+}
+
+/* The 34-tile time-over budget (OBJ-04): allocated in reverse evaluation order, the sprite that would exceed it
+ * and every earlier-evaluated sprite are dropped whole, time_over (STAT bit 0) is set, and the scan runs even when
+ * OBJ is not enabled (TM = 0) so the flag is produced without pixels.
+ *
+ * Scene (Mode 1, BGMODE=$01, OBSEL=$00, TM=$10, palette and tiles replayed from the ppu-obj-limits fixture): OAM
+ * Y=9 (lines 10..25 for a 16x16 sprite), sixteen 16x16 sprites (large=1) at x = i*16 for i 0..15, plus three 8x8
+ * sprites at x9=496 (X = -16, so they draw nothing but count one tile each under the ND-SPR reading). Sprite 0
+ * names tile 1 (GREEN) and every other 16x16 sprite names tile 0 (RED). The tiles total 16*2 + 3 = 35 and 19
+ * sprites cover the line, so range_over stays 0. Reverse allocation takes the three 8x8 sprites (3) plus fifteen
+ * 16x16 sprites (30) = 33 before position 0, and 33 + 2 = 35 > 34 drops sprite 0: (4,12) is the backdrop (no other
+ * sprite covers column 4) and (20,12) is sprite 1 RED. Control (a): parking the third 8x8 sprite leaves 34 tiles,
+ * so nothing is dropped, time_over clears and (4,12) is sprite 0's GREEN. Control (b): the same crowded OAM with
+ * TM=$00 sets the same flags and draws nothing. Control (c): every sprite parked and TM=$10, run past line 0, and
+ * both flags are clear (a missing clear leaves the previous field's bit set).
+ */
+static void case_ppu_obj_timeover(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  uint32_t i;
+  oam_init(oam);
+  for (i = 0u; i < 16u; i++) oam_sprite(oam, i, i * 16u, 9u, i == 0u ? 1u : 0u, 0u, 1u);
+  oam_sprite(oam, 16u, 496u, 9u, 0u, 0u, 0u);
+  oam_sprite(oam, 17u, 496u, 9u, 0u, 0u, 0u);
+  oam_sprite(oam, 18u, 496u, 9u, 0u, 0u, 0u);
+  snes = ppu_obj_fixture_machine(oam, 0x00u, 0x10u, "ppu-obj-limits", &image);
+  s = &snes->state;
+  obj_run_past_clear(s, 13u);
+  CHECK((s->snes_ppu_stat & 0x1u) != 0u && (s->snes_ppu_stat & 0x2u) == 0u);
+  CHECK(ppu_pixel(s, 4u, 12u) == 0x4000u);
+  CHECK(ppu_pixel(s, 20u, 12u) == COL_RED);
+  /* Control (a): 34 tiles exactly, so sprite 0 survives and the flag clears. */
+  s->snes_oam[18u * 4u + 1u] = 0xF0u;
+  obj_run_past_clear(s, 13u);
+  CHECK((s->snes_ppu_stat & 0x1u) == 0u && (s->snes_ppu_stat & 0x2u) == 0u);
+  CHECK(ppu_pixel(s, 4u, 12u) == COL_GREEN);
+  free(snes);
+  free(image);
+  /* Control (b): the crowded scene with TM=$00 produces the flags and no pixels. */
+  oam_init(oam);
+  for (i = 0u; i < 16u; i++) oam_sprite(oam, i, i * 16u, 9u, i == 0u ? 1u : 0u, 0u, 1u);
+  oam_sprite(oam, 16u, 496u, 9u, 0u, 0u, 0u);
+  oam_sprite(oam, 17u, 496u, 9u, 0u, 0u, 0u);
+  oam_sprite(oam, 18u, 496u, 9u, 0u, 0u, 0u);
+  snes = ppu_obj_fixture_machine(oam, 0x00u, 0x00u, "ppu-obj-limits", &image);
+  s = &snes->state;
+  obj_run_past_clear(s, 13u);
+  CHECK((s->snes_ppu_stat & 0x1u) != 0u && (s->snes_ppu_stat & 0x2u) == 0u);
+  CHECK(ppu_pixel(s, 4u, 12u) == 0x4000u && ppu_pixel(s, 20u, 12u) == 0x4000u);
+  /* Control (c): every sprite parked, TM=$10, past line 0: both flags clear. */
+  oam_init(oam);
+  oam_load(s, oam);
+  pw(s, 0x2Cu, 0x10u);
+  ppu_run_frames(s, 2u);
+  CHECK((s->snes_ppu_stat & 0x3u) == 0u);
+  free(snes);
+  free(image);
+}
+
+/* The 32-sprite range limit (OBJ-05 flag half): 33 sprites cover line 100, the 33rd is dropped, range_over (STAT
+ * bit 1) is set and time_over stays clear (32 selected tiles are under 34). The scene is the ppu.obj-limit layout
+ * (33 8x8 sprites at x = i*7, OAM Y=99, lines 100..107) with the palette and tiles replayed from the ppu-obj-limits
+ * fixture. (228,100) is covered only by the 33rd sprite (x 224..231), so it is the backdrop. Control: parking
+ * sprite 5 selects the remaining 32, the 33rd draws RED and range_over clears on the next field.
+ */
+static void case_ppu_obj_rangeover(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  uint32_t i;
+  oam_init(oam);
+  for (i = 0u; i < 33u; i++) oam_sprite(oam, i, i * 7u, 99u, 0u, 0u, 0u);
+  snes = ppu_obj_fixture_machine(oam, 0x00u, 0x10u, "ppu-obj-limits", &image);
+  s = &snes->state;
+  obj_run_past_clear(s, 101u);
+  CHECK((s->snes_ppu_stat & 0x2u) != 0u && (s->snes_ppu_stat & 0x1u) == 0u);
+  CHECK(ppu_pixel(s, 228u, 100u) == 0x4000u);
+  s->snes_oam[5u * 4u + 1u] = 0xF0u;
+  obj_run_past_clear(s, 101u);
+  CHECK((s->snes_ppu_stat & 0x2u) == 0u);
+  CHECK(ppu_pixel(s, 228u, 100u) == COL_RED);
+  free(snes);
+  free(image);
 }
 
 /* OAM data port: pair writes, high-table byte writes, address increments and $2138 read-back. */

@@ -758,3 +758,23 @@ sys-m0-bg4sc	c/core/sys.c	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg4sc)	(bg
 #     (position 6) beats sprite 80 (16) at x 60..63 and (61,12) is BLUE where YELLOW is expected.
 sys-obj-rotation-base	c/core/sys.c	(((s->snes_ppu_oam_addr >> 2) & 0x7Fu) << 3)	(((s->snes_ppu_oam_addr >> 1) & 0x7Fu) << 3)	core=ppu.obj-rotation
 sys-obj-rotation-advance	c/core/sys.c	start = rot != 0u ? (prio_base + y) & 127u : 0u;	start = rot != 0u ? prio_base & 127u : 0u;	core=ppu.obj-rotation
+#   Phase 60 plan 60-02 task 2 (OBJ-04, OBJ-05 flags; 116 -> 121). Each declared set was derived by hand from the
+#   two case scenes and the pass structure before the sweep.
+#   sys-obj-timeover-limit (budget > 34 becomes > 35): ppu.obj-timeover's crowded line allocates 33 before sprite 0,
+#     then 33 + 2 = 35 is admitted, so sprite 0 draws GREEN at (4,12) where the backdrop is expected and time_over
+#     is never set. ppu.obj-rangeover allocates 32 tiles and ppu.obj-limit 32, both under either ceiling.
+#   sys-obj-timeover-order (reverse becomes forward): the crowded line drops at position 18 (35 tiles) with
+#     first_survivor 19 > cut 18, so pass 3 draws nothing and (20,12) is the backdrop instead of sprite 1 RED.
+#     ppu.obj-rangeover (32 selected tiles) and ppu.obj-limit never reach the limit in either direction.
+#   sys-obj-timeover-flag (time_over never set): ppu.obj-timeover asserts bit 0 set and, in control (c), cleared;
+#     no other case reads the bit.
+#   sys-obj-rangeover-flag (range_over never set): ppu.obj-rangeover asserts bit 1 set and, in its control, cleared;
+#     ppu.obj-timeover asserts bit 1 clear in both scenes, so the missing set never reaches it.
+#   sys-obj-flags-clear (the line-0 clear becomes a no-op): ppu.obj-timeover's control (a) asserts time_over clear
+#     after a crowded field and its control (c) asserts both bits clear with every sprite parked; ppu.obj-rangeover's
+#     control asserts range_over clear after the 33-sprite field. Both cases fail; no other case reads the flags.
+sys-obj-timeover-limit	c/core/sys.c	if (budget + t > SNES_OBJ_TIME_LIMIT)	if (budget + t > SNES_OBJ_TIME_LIMIT + 1u)	core=ppu.obj-timeover
+sys-obj-timeover-order	c/core/sys.c	for (p = cut + 1u; p-- > 0u;)	for (p = 0u; p <= cut; p++)	core=ppu.obj-timeover
+sys-obj-timeover-flag	c/core/sys.c	s->snes_ppu_stat |= SNES_PPU_STAT_TIME_OVER;	s->snes_ppu_stat |= 0u;	core=ppu.obj-timeover
+sys-obj-rangeover-flag	c/core/sys.c	s->snes_ppu_stat |= SNES_PPU_STAT_RANGE_OVER;	s->snes_ppu_stat |= 0u;	core=ppu.obj-rangeover
+sys-obj-flags-clear	c/core/sys.c	s->snes_ppu_stat &= ~0x3u;	s->snes_ppu_stat &= ~0u;	core=ppu.obj-rangeover,ppu.obj-timeover
