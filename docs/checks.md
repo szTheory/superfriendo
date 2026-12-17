@@ -492,8 +492,10 @@ The Linux toolchain is pinned: LLVM 21.1.8 from apt.llvm.org noble by
 the Kitware archive (signing-key fingerprint `4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75`), and
 Wasmtime `wasmtime-v50.0.1-x86_64-linux.tar.xz` with sha256
 `685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5`. `PURITY_LLVM` is
-`/usr/lib/llvm-21/bin`. Each shard exports its own evidence directory and uploads a retained
-artifact. The `on:` block has no path filters; the classifier decides whether the full shards run.
+`/usr/lib/llvm-21/bin`, and both full shards set `CC=/usr/lib/llvm-21/bin/clang` because CMake's
+default compiler search finds `/usr/bin/cc` (GCC) first while `CMakeLists.txt` requires Clang; a
+local Linux run of the lane needs the same `CC`. Each shard exports its own evidence directory and
+uploads a retained artifact. The `on:` block has no path filters; the classifier decides whether the full shards run.
 
 Branch protection should require exactly one context: **`CI required`** (the `ci-required` job's
 name). The classifier, the three shards and the aggregator are internal to that verdict.

@@ -401,6 +401,8 @@ workflow_check() {
   if_count=$(count_contains 'if:' "$file")
   [ "$if_count" -eq 9 ] || { reason="workflow.if-count:$if_count"; return 1; }
   expect_contains "PURITY_LLVM: $LINUX_PURITY_LLVM" "$file" 2 || return 1
+  # CMake's default search finds /usr/bin/cc (GCC) before clang; both full shards pin CC explicitly.
+  expect_contains "CC: $LINUX_PURITY_LLVM/clang" "$file" 2 || return 1
   expect_contains "manifest=$LINUX_LLVM_MANIFEST" "$file" 2 || return 1
   expect_contains "$WASMTIME_LINUX_URL" "$file" 2 || return 1
   expect_contains "$WASMTIME_LINUX_SHA" "$file" 2 || return 1
