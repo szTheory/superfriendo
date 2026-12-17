@@ -14,11 +14,18 @@
 #         purity.seed-stored (source-text layer purity_source_seed, plan 02-14)
 #
 # Environment:
-#   PURITY_LLVM     Homebrew llvm@21 bin dir (default /opt/homebrew/opt/llvm@21/bin); ELF and wasm32 only
-#   PURITY_OBJDUMP  Mach-O disassembler (default /usr/bin/objdump, Apple's llvm-objdump)
+#   PURITY_LLVM     LLVM 21.1.8 bin dir (default /opt/homebrew/opt/llvm@21/bin); ELF and wasm32 only
+#   PURITY_OBJDUMP  one disassembler for Mach-O and ELF (default $PURITY_LLVM/llvm-objdump when present,
+#                   else /usr/bin/objdump; the Linux image ships no /usr/bin/objdump)
 
 PURITY_LLVM=${PURITY_LLVM:-/opt/homebrew/opt/llvm@21/bin}
-PURITY_OBJDUMP=${PURITY_OBJDUMP:-/usr/bin/objdump}
+if [ -z "${PURITY_OBJDUMP:-}" ]; then
+  if [ -x "$PURITY_LLVM/llvm-objdump" ]; then
+    PURITY_OBJDUMP="$PURITY_LLVM/llvm-objdump"
+  else
+    PURITY_OBJDUMP=/usr/bin/objdump
+  fi
+fi
 
 # The only undefined names a plain hosted-target core object may carry (D-32, research flag 4).
 PURITY_MEM_ALLOW='memcpy memset memmove memcmp'
@@ -68,10 +75,14 @@ purity_source_seed() {
   [ "$bad" = 0 ]
 }
 
-# purity_need_llvm: exit-2 hint when Homebrew llvm@21 is missing. Prints to stderr, returns 2.
+# purity_need_llvm: exit-2 hint when LLVM 21 is missing. Prints to stderr, returns 2.
 purity_need_llvm() {
   if [ ! -x "$PURITY_LLVM/clang" ] || [ ! -x "$PURITY_LLVM/llvm-nm" ] || [ ! -x "$PURITY_LLVM/llvm-size" ] || [ ! -x "$PURITY_LLVM/llvm-objdump" ]; then
-    echo "ENV: Homebrew llvm@21 not found at $PURITY_LLVM; install it with: brew install llvm@21" >&2
+    if [ "$(uname -s 2>/dev/null)" = Linux ]; then
+      echo "ENV: LLVM 21.1.8 not found at $PURITY_LLVM; install llvm-21 from apt.llvm.org" >&2
+    else
+      echo "ENV: Homebrew llvm@21 not found at $PURITY_LLVM; install it with: brew install llvm@21" >&2
+    fi
     return 2
   fi
   return 0
@@ -241,7 +252,7 @@ purity_opcodes() {
 # a libcall). An undefined soft-float runtime name is reported by purity_undefined.
 purity_float_elf() {
   local m bad=0
-  for m in $(purity_mnemonics "$1" "$PURITY_LLVM/llvm-objdump" | sort -u); do
+  for m in $(purity_mnemonics "$1" "$PURITY_OBJDUMP" | sort -u); do
     if printf '%s\n' "$m" | grep -qE "$PURITY_SSE_FLOAT"; then
       echo "FINDING purity.float $m (scalar floating-point instruction in $1)"
       bad=1

@@ -5,21 +5,23 @@
 #   source-seed (plan 02-14, D-27): the one source-text layer; the identifier `seed` may appear in
 #     c/core only in power_on.inc, l0_core.[ch] and on the `superfriendo_core_sys_power_on(` line (purity.seed-stored).
 #   Mach-O arm64 (Apple clang, -mgeneral-regs-only): undefined symbols subset of {memcpy, memset,
-#     memmove, memcmp}; section allowlist; mrs/msr/svc opcode scan.
-#   x86_64 ELF (Homebrew llvm@21 cross-compile): the same three, plus a floating-point rule (SSE
-#     mnemonics or an undefined soft-float runtime name).
+#     memmove, memcmp}; section allowlist; mrs/msr/svc opcode scan. Runs on Darwin only; the macOS
+#     release gate is the format's home.
+#   x86_64 ELF (LLVM 21 cross-compile): the same three, plus a floating-point rule (SSE
+#     mnemonics or an undefined soft-float runtime name). Runs on every host (the required Linux lane).
 # A banned-token grep prints readable NOTE lines first and never decides the result.
 # Every finding is printed as `FINDING TOKEN DETAIL`; the script then ends with `FAIL-REASON: TOKEN`
 # for the first finding (token without the trailing name) and exit 1.
 #   --root DIR   read DIR/c/core instead of the repo (used by checks/core-purity-mutations.sh)
 #   --control    plant a file-scope mutable static in a temp copy of c/core, run this script on it with
 #                --root and require exit 1 with FAIL-REASON: purity.section
-# Exit 2: environment problem (missing llvm@21 prints `brew install llvm@21`).
+# Exit 2: environment problem (missing LLVM 21 prints an install hint).
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
+HOST_OS=$(uname -s 2>/dev/null) || HOST_OS=unknown
 
 CONTROL=0
 SRCROOT=$ROOT
@@ -36,7 +38,9 @@ done
 # shellcheck source=scripts/lib/purity.sh
 . "$ROOT/scripts/lib/purity.sh" || exit 2
 purity_need_llvm || exit 2
-command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
+if [ "$HOST_OS" = Darwin ]; then
+  command -v clang >/dev/null 2>&1 || { echo "ENV: clang not found; install the Xcode command line tools" >&2; exit 2; }
+fi
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
 
@@ -92,15 +96,19 @@ purity_residual | tee -a "$LOG"
 run tokens purity_tokens "$CORE"
 run source-seed purity_source_seed "$CORE"
 
-# ---- Mach-O arm64 ----
-M="$P/macho"
-run macho-compile purity_compile_macho "$CORE" "$M"
-for o in "$M"/*.o; do
-  [ -f "$o" ] || continue
-  run macho-undefined purity_undefined "$o" nm 1
-  run macho-sections purity_sections_macho "$o"
-  run macho-opcodes purity_opcodes "$o" "$PURITY_OBJDUMP"
-done
+# ---- Mach-O arm64 (Darwin only; the macOS release gate owns this format) ----
+if [ "$HOST_OS" = Darwin ]; then
+  M="$P/macho"
+  run macho-compile purity_compile_macho "$CORE" "$M"
+  for o in "$M"/*.o; do
+    [ -f "$o" ] || continue
+    run macho-undefined purity_undefined "$o" nm 1
+    run macho-sections purity_sections_macho "$o"
+    run macho-opcodes purity_opcodes "$o" "$PURITY_OBJDUMP"
+  done
+else
+  echo "NOTE mach-o arm64 block skipped on $HOST_OS; it runs in the macOS release gate" | tee -a "$LOG"
+fi
 
 # ---- x86_64 ELF ----
 E="$P/elf"
@@ -110,7 +118,7 @@ for o in "$E"/*.o; do
   run elf-undefined purity_undefined "$o" "$PURITY_LLVM/llvm-nm" 0
   run elf-sections purity_sections_elf "$o"
   run elf-float purity_float_elf "$o"
-  run elf-opcodes purity_opcodes "$o" "$PURITY_LLVM/llvm-objdump"
+  run elf-opcodes purity_opcodes "$o" "$PURITY_OBJDUMP"
 done
 
 if [ -s "$FINDINGS" ]; then
@@ -120,4 +128,8 @@ if [ -s "$FINDINGS" ]; then
   echo "FAIL-REASON: $FIRST"
   exit 1
 fi
-echo "core-purity: Mach-O and ELF objects have only allowlisted imports and sections, no float, no privileged opcode"
+if [ "$HOST_OS" = Darwin ]; then
+  echo "core-purity: Mach-O and ELF objects have only allowlisted imports and sections, no float, no privileged opcode"
+else
+  echo "core-purity: ELF objects have only allowlisted imports and sections, no float, no privileged opcode (Mach-O runs in the macOS release gate)"
+fi

@@ -1,16 +1,17 @@
 #!/bin/bash
 # checks/core-purity-mutations.sh - every purity layer must detect its own violation class (D-30).
 # The unchanged core is checked once, then each self-contained planted translation unit
-# goes through the same complete two-target detector in its own fresh mktemp root.
+# goes through the same complete detector in its own fresh mktemp root.
 # No baseline object is cached or substituted for a planted object. Recompiling the
 # identical core beside every independent plant adds no detector coverage.
 # For each mutation the script writes ONE planted violation
 # in its isolated source root, runs the REAL checks/core-purity.sh with --root (own CHECK_OUT),
-# and requires exit 1 plus a finding with the expected token from the expected layer on BOTH object
-# formats where the violation exists on both:
-#   import         extern file-open call                        purity.import  (Mach-O and ELF undefined)
-#   mutable-global external-linkage int written by a function   purity.section (Mach-O and ELF sections)
-#   thread-local   _Thread_local counter                        purity.section (Mach-O and ELF sections)
+# and requires exit 1 plus a finding with the expected token from the expected layer on every object
+# format that the host runs: both formats on Darwin, x86_64 ELF only on Linux (checks/core-purity.sh
+# skips the Mach-O block there; the macOS release gate owns it):
+#   import         extern file-open call                        purity.import  (undefined)
+#   mutable-global external-linkage int written by a function   purity.section (sections)
+#   thread-local   _Thread_local counter                        purity.section (sections)
 #   float          function multiplying two doubles             purity.float-compile (arm64 compile
 #                                                               error) and purity.float (ELF soft-float
 #                                                               __muldf3 libcall; the ELF compile is also
@@ -24,16 +25,16 @@
 #   fn-table       const array of function pointers called      purity.section (ELF only: the table needs
 #                  through it                                   relocations, `.data.rel.ro`; Mach-O allows
 #                                                               `__DATA,__const`, so no Mach-O finding)
-#   cross-file-call extern call of an superfriendo_core_ name defined in  purity.import  (Mach-O and ELF undefined);
+#   cross-file-call extern call of an superfriendo_core_ name defined in  purity.import  (undefined);
 #                  another translation unit                     the unity root keeps every file self-contained
-#   entropy-call   extern getentropy call                       purity.import  (Mach-O and ELF undefined)
-#   clock-call     extern clock_gettime call                    purity.import  (Mach-O and ELF undefined)
+#   entropy-call   extern getentropy call                       purity.import  (undefined)
+#   clock-call     extern clock_gettime call                    purity.import  (undefined)
 #   rdrand         x86-64 inline rdrand (empty function on      purity.opcode  (ELF only; the arm64 build
 #                  other targets)                               of the same file is an empty function)
 #   date-time-macro function returning __DATE__                 purity.compile (both: -Werror=date-time)
 #   seed-stored    struct with a field named by the bare        purity.seed-stored (source-seed layer; the
 #                  identifier seed, in a new core file          source-text rule of D-27)
-# Mutations run concurrently (min(4, hw.ncpu) jobs per batch, each in its own temp root) and their reports are
+# Mutations run concurrently (min(4, ncpu) jobs per batch, each in its own temp root) and their reports are
 # printed afterwards in table order, so the output is deterministic (plan 02-14 lane budget).
 # Prints `MUTATION NAME detected TOKENS` or `MUTATION NAME undetected ...`; any undetected or
 # wrong-token mutation exits 1 with `FAIL-REASON: mutations.undetected`.
@@ -45,6 +46,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 CHECK_OUT=${CHECK_OUT:-build/check/work}   # standalone default shared with the runner
+HOST_OS=$(uname -s 2>/dev/null) || HOST_OS=unknown
 
 CONTROL=0
 case "${1:-}" in
@@ -140,24 +142,36 @@ plant() {
 }
 
 # expect NAME: the layer:token pairs that must appear (a layer is the label core-purity.sh prefixes).
+# The ELF pairs run on every host; the Mach-O pairs are added only on Darwin, where that block runs.
 expect() {
+  local pairs
   case "$1" in
-    import)         echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
-    mutable-global) echo 'macho-sections:purity.section elf-sections:purity.section' ;;
-    thread-local)   echo 'macho-sections:purity.section elf-sections:purity.section' ;;
-    float)          echo 'macho-compile:purity.float-compile elf-undefined:purity.float' ;;
-    float-asm)      echo 'elf-float:purity.float' ;;
-    inline-asm)     echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
-    cycle-counter)  echo 'macho-opcodes:purity.opcode elf-opcodes:purity.opcode' ;;
-    fn-table)       echo 'elf-sections:purity.section' ;;
-    cross-file-call) echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
-    entropy-call)   echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
-    clock-call)     echo 'macho-undefined:purity.import elf-undefined:purity.import' ;;
-    rdrand)         echo 'elf-opcodes:purity.opcode' ;;
-    date-time-macro) echo 'macho-compile:purity.compile elf-compile:purity.compile' ;;
-    seed-stored)    echo 'source-seed:purity.seed-stored' ;;
-    none)           echo 'macho-sections:purity.section' ;;
+    import)         pairs='elf-undefined:purity.import' ;;
+    mutable-global) pairs='elf-sections:purity.section' ;;
+    thread-local)   pairs='elf-sections:purity.section' ;;
+    float)          pairs='elf-undefined:purity.float' ;;
+    float-asm)      pairs='elf-float:purity.float' ;;
+    inline-asm)     pairs='elf-opcodes:purity.opcode' ;;
+    cycle-counter)  pairs='elf-opcodes:purity.opcode' ;;
+    fn-table)       pairs='elf-sections:purity.section' ;;
+    cross-file-call) pairs='elf-undefined:purity.import' ;;
+    entropy-call)   pairs='elf-undefined:purity.import' ;;
+    clock-call)     pairs='elf-undefined:purity.import' ;;
+    rdrand)         pairs='elf-opcodes:purity.opcode' ;;
+    date-time-macro) pairs='elf-compile:purity.compile' ;;
+    seed-stored)    pairs='source-seed:purity.seed-stored' ;;
+    none)           pairs='elf-sections:purity.section' ;;
   esac
+  [ "$HOST_OS" = Darwin ] || { echo "$pairs"; return 0; }
+  case "$1" in
+    import|cross-file-call|entropy-call|clock-call) pairs="macho-undefined:purity.import $pairs" ;;
+    mutable-global|thread-local) pairs="macho-sections:purity.section $pairs" ;;
+    float) pairs="macho-compile:purity.float-compile $pairs" ;;
+    inline-asm|cycle-counter) pairs="macho-opcodes:purity.opcode $pairs" ;;
+    date-time-macro) pairs="macho-compile:purity.compile $pairs" ;;
+    none) pairs='macho-sections:purity.section' ;;
+  esac
+  echo "$pairs"
 }
 
 BAD=0
@@ -198,7 +212,7 @@ run_mutation() {
 # run_all NAME...: bounded concurrency (min(4, hw.ncpu) jobs, batches), reports in the given order.
 run_all() {
   local ncpu jobs n=0 name
-  ncpu=$(sysctl -n hw.ncpu 2>/dev/null || echo 1)
+  ncpu=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
   case "$ncpu" in ''|*[!0-9]*) ncpu=1 ;; esac
   jobs=4
   [ "$ncpu" -ge "$jobs" ] || jobs=$ncpu
