@@ -226,7 +226,7 @@ cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = superfriendo_core_bus_
 cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
 sys-hdma-linecount-mask	c/core/sys.c	    left = (counter - 1u) & 0x7Fu;	    left = (counter - 1u) & 0x3Fu;	core=ppu.hdma-linecount
 sys-m1-bg3-high-rank	c/core/sys.c	                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 10u}};	                                         {2u, 3u, 6u, 9u, 5u, 8u, 4u, 7u, 1u, 0u}};	core=ppu.mode1-bg
-sys-scroll-vofs-mask	c/core/sys.c	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x3FFu;	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x1FFu;	core=ppu.mode1-bg16-scroll-mapsize,ppu.scroll
+sys-scroll-vofs-mask	c/core/sys.c	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x3FFu;	    s->snes_ppu_vofs[bg] = ((d << 8) | s->snes_ppu_ofs_latch) & 0x1FFu;	core=ppu.mode0-scroll,ppu.mode1-bg16-scroll-mapsize,ppu.scroll
 sys-mul-operand-mask	c/core/sys.c	      s->snes_rdmpy = (s->snes_wrmpya * (data & 0xFFu)) & 0xFFFFu;	      s->snes_rdmpy = (s->snes_wrmpya * (data & 0x7Fu)) & 0xFFFFu;	core=ppu.muldiv-guest
 sys-div-remainder	c/core/sys.c	        s->snes_rdmpy = s->snes_wrdiv % divisor;	        s->snes_rdmpy = s->snes_wrdiv / divisor;	core=ppu.muldiv-bus,ppu.muldiv-guest
 sys-obj-vflip-bit	c/core/sys.c	    row_in = (attr & 0x80u) != 0u ? h - 1u - dy : dy;	    row_in = (attr & 0x40u) != 0u ? h - 1u - dy : dy;	core=ppu.obj
@@ -662,3 +662,8 @@ sys-modes56-mosaic	c/core/sys.c	return snes_mosaic_origin(x, snes_mosaic_size(s)
 #   sys-mosaic-origin and sys-mosaic-enable carry reconciled declared sets (each gained the three new mosaic
 #   cases) and sys-mosaic-size keeps ppu.mosaic-size only (the new cases use sizes 2-3, where its & 0x7u
 #   substitution is the identity).
+#
+# Phase 59 plan 59-02 ruling (MODE-18): this plan adds no new row; task 3 adds sys-m0-bg16 (107 -> 108).
+#   Reconciled existing row (derived by hand from the case definition, not pasted from a run):
+#     sys-scroll-vofs-mask gains ppu.mode0-scroll: the case writes $2114 twice (VOFS=512) and asserts
+#       snes_ppu_vofs[3] == 512, so the 0x1FF mask (512 -> 0) fails it as well as ppu.scroll.

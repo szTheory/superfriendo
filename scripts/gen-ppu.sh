@@ -18,6 +18,7 @@ known_fixtures() {
     'ppu-modes234-map64|generated:ppu-modes234-map64-assets.bin|fixtures/ppu-modes234-map64/assets.spec|ppu-modes234-map64-assets.bin' \
     'ppu-modes234-mosaic|generated:ppu-modes234-mosaic-assets.bin|fixtures/ppu-modes234-mosaic/assets.spec|ppu-modes234-mosaic-assets.bin' \
     'ppu-modes234-opt-left|generated:ppu-modes234-opt-left-assets.bin|fixtures/ppu-modes234-opt-left/assets.spec|ppu-modes234-opt-left-assets.bin' \
+    'ppu-mode0-layers|generated:ppu-mode0-layers-assets.bin|fixtures/ppu-mode0-layers/assets.spec|ppu-mode0-layers-assets.bin' \
     'ppu-mode5-math|generated:ppu-mode5-math-assets.bin|fixtures/ppu-mode5-math/assets.spec|ppu-mode5-math-assets.bin' \
     'ppu-modes56-mosaic|generated:ppu-modes56-mosaic-assets.bin|fixtures/ppu-modes56-mosaic/assets.spec|ppu-modes56-mosaic-assets.bin'
 }

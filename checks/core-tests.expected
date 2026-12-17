@@ -170,6 +170,8 @@ ppu.math-sub
 ppu.math-subscreen
 ppu.math-subscreen-backdrop
 ppu.math-window-subscreen
+ppu.mode0-bg2-4
+ppu.mode0-scroll
 ppu.mode1-bg
 ppu.mode1-bg16-flip
 ppu.mode1-bg16-flip-wrap

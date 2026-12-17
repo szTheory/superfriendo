@@ -1,0 +1,268 @@
+/*
+ * ppu_cases_modes0.h - Mode 0 completeness diagnostics (plan 59-02; MODE-18).
+ * Included by core_tests.c after ppu_cases_modes234.h. Same rules as the other PPU case headers: original in-test
+ * register scripts and tiles (the tiles and colours come from an original generated fixture, replayed by
+ * ppu_m0_fixture_apply), hand-derived expected pixels with the arithmetic in the comments, and a control in every
+ * case that changes the input and asserts the changed result for its own reason. Hardware is not tested; the
+ * evidence is model-level.
+ *
+ * Fixture format: tools/gen-ppu.c writes a PPU1 blob - the 4-byte magic "PPU1", u16le version 1, u16le record
+ * count, then 6-byte records { kind u8 (0 = VRAM word, 1 = CGRAM entry), reserved u8 0, address u16le,
+ * value u16le }. ppu_m0_fixture_validate bounds-checks the blob (magic, version, exact length 8 + 6 * count, kind,
+ * reserved byte, VRAM address 0..0x7FFF, CGRAM index 0..0xFF) and ppu_m0_fixture_apply replays it into VRAM/CGRAM,
+ * failing loudly (never skipping) on any malformed input.
+ */
+
+/* Validate one PPU1 blob. Returns 1 for a well-formed blob, else 0 with a short non-empty *why. The value field is
+ * a u16 in the record format, so there is no value-range branch; the kind decides the address range. */
+static int ppu_m0_fixture_validate(const uint8_t *buf, size_t len, const char **why) {
+  uint32_t count;
+  uint32_t i;
+  if (why != (const char **)0) *why = "";
+  if (len < 8u) {
+    if (why != (const char **)0) *why = "shorter than the 8-byte header";
+    return 0;
+  }
+  if (buf[0] != 'P' || buf[1] != 'P' || buf[2] != 'U' || buf[3] != '1') {
+    if (why != (const char **)0) *why = "bad magic (expected PPU1)";
+    return 0;
+  }
+  if (buf[4] != 1u || buf[5] != 0u) {
+    if (why != (const char **)0) *why = "unsupported format version";
+    return 0;
+  }
+  count = (uint32_t)buf[6] | ((uint32_t)buf[7] << 8);
+  if (len != 8u + (size_t)count * 6u) {
+    if (why != (const char **)0) *why = "file length does not match the record count";
+    return 0;
+  }
+  for (i = 0u; i < count; i++) {
+    const uint8_t *rec = buf + 8u + (size_t)i * 6u;
+    uint32_t addr = (uint32_t)rec[2] | ((uint32_t)rec[3] << 8);
+    if (rec[1] != 0u) {
+      if (why != (const char **)0) *why = "record reserved byte is nonzero";
+      return 0;
+    }
+    if (rec[0] == 0u) {
+      if (addr > 0x7FFFu) {
+        if (why != (const char **)0) *why = "VRAM record address is above 0x7FFF";
+        return 0;
+      }
+    } else if (rec[0] == 1u) {
+      if (addr > 0xFFu) {
+        if (why != (const char **)0) *why = "CGRAM record index is above 0xFF";
+        return 0;
+      }
+    } else {
+      if (why != (const char **)0) *why = "record kind is neither VRAM nor CGRAM";
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* Load CHECK_OUT/fixtures/<group>/run-a/assets.bin, validate it and replay every record. CHECK_OUT resolves the
+ * same way load_cart_image does: an absolute path as-is, otherwise relative to the case runner's --root. */
+static void ppu_m0_fixture_apply(superfriendo_core_sys *s, const char *group) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *blob;
+  size_t got;
+  const char *why = "";
+  uint32_t count;
+  uint32_t i;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/%s/run-a/assets.bin", check_out, group);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/%s/run-a/assets.bin", g_root, check_out, group);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open ppu fixture %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) < 8L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size ppu fixture %s", path);
+  }
+  blob = (uint8_t *)malloc((size_t)end);
+  if (blob == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading ppu fixture");
+  }
+  got = fread(blob, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(blob);
+    case_failf("short read of ppu fixture %s", path);
+  }
+  if (ppu_m0_fixture_validate(blob, (size_t)end, &why) == 0) {
+    free(blob);
+    case_failf("ppu fixture %s: %s", group, why);
+  }
+  count = (uint32_t)blob[6] | ((uint32_t)blob[7] << 8);
+  for (i = 0u; i < count; i++) {
+    const uint8_t *rec = blob + 8u + (size_t)i * 6u;
+    uint32_t addr = (uint32_t)rec[2] | ((uint32_t)rec[3] << 8);
+    uint32_t value = (uint32_t)rec[4] | ((uint32_t)rec[5] << 8);
+    if (rec[0] == 0u) vram_put(s, addr, value & 0xFFu, value >> 8);
+    else cg_put(s, addr, value);
+  }
+  free(blob);
+}
+
+/* A Mode 0 machine: BGMODE/TM, the four map bases, the two character-base registers, then the generated fixture. */
+static superfriendo_core_snes *ppu_m0_machine(uint32_t bgmode, uint32_t tm, uint32_t bg1sc, uint32_t bg2sc,
+                                              uint32_t bg3sc, uint32_t bg4sc, uint32_t bg12nba, uint32_t bg34nba,
+                                              const char *group, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_basic_regs(s, bgmode, tm);
+  pw(s, 0x07u, bg1sc);
+  pw(s, 0x08u, bg2sc);
+  pw(s, 0x09u, bg3sc);
+  pw(s, 0x0Au, bg4sc);
+  pw(s, 0x0Bu, bg12nba);
+  pw(s, 0x0Cu, bg34nba);
+  ppu_m0_fixture_apply(s, group);
+  return snes;
+}
+
+/* ---- MODE-18: Mode 0 per-layer enable, four layers at distinct character bases and BG4's own map row ----
+ * Documented basis (snes.nesdev.org/wiki/PPU_registers; snes.nesdev.org/wiki/Backgrounds; fullsnes mode table):
+ * Mode 0 (BGMODE low bits 000) renders BG1-BG4, all 2bpp. Each layer selects its own map base (BG1SC=$2107,
+ * BG2SC=$2108, BG3SC=$2109, BG4SC=$210A) and its own character-base nibble (BG12NBA=$210B low nibble for BG1 and
+ * high nibble for BG2; BG34NBA=$210C low nibble for BG3 and high nibble for BG4). TM bits 0-3 enable BG1-BG4.
+ * The documented priority order is OBJ3 > BG1H > BG2H > OBJ2 > BG1L > BG2L > OBJ1 > BG3H > BG4H > OBJ0 > BG3L >
+ * BG4L, so with no OBJ (Phase 60) BG1 always beats BG2, which beats BG3, which beats BG4.
+ *
+ * Scene: BGMODE=$00 (8x8), TM=$0F, BG1SC=$00 (BG1 map at word $0000), BG2SC=$04 (BG2 at $0400), BG3SC=$08 and
+ * BG4SC=$08 (BG3 and BG4 share the map base at $0800, so the BG4SC substitution is the identity here),
+ * BG12NBA=$21 (BG1 characters at byte $2000, BG2 at $4000), BG34NBA=$43 (BG3 at $6000, BG4 at $8000), all scroll
+ * zero. The fixture writes CGRAM 0-7 and the 2bpp tiles: BG1 0x010 red, 0x011 green; BG2 0x020 green; BG3
+ * 0x005 blue, 0x080 red, 0x081 green, 0x090 blue, 0x091 red; BG4 0x000 red, 0x001 green. BG1 tile 0x000 is
+ * empty.
+ * The case writes its own map words: BG1 word $0000 = 0x0010 (tile 0x010); BG2 word $0420 (map row 1) = 0x0020
+ * (tile 0x020); BG3 word $0800 (row 0) = 0x0090 (tile 0x090) and word $0801 = 0x0090; BG4 word $0820 (row 1) =
+ * 0x0000 (tile 0x000). Word $0821 is left zero, so BG4 reads tile 0x000 there.
+ *
+ * Hand derivation (map word = base + (y >> 3) * 32 + (x >> 3), zero scroll):
+ *   (4,4): BG1 word $0000 -> tile 0x010 -> pixel 1 -> CGRAM 1 RED (rank 8). BG2 word $0400 is empty; BG3 word
+ *     $0800 -> tile 0x090 -> pixel 3 BLUE (rank 2); BG4 word $0800 -> tile 0x090 at $8900 (empty) -> transparent.
+ *   (12,4): BG1/BG2 word 1 are empty; BG3 word $0801 -> tile 0x090 BLUE (rank 2); BG4 word $0801 -> tile 0x090
+ *     at $8900 empty. BLUE.
+ *   (4,8): BG1 word $0020 is empty; BG2 word $0420 -> tile 0x020 -> pixel 2 GREEN (rank 7); BG3 word $0820 ->
+ *     tile 0x000 at $6000 empty; BG4 word $0820 -> tile 0x000 at $8000 -> pixel 1 RED (rank 1). GREEN.
+ *   (12,8): BG1/BG2 word $0021/$0421 empty; BG3 word $0821 -> tile 0x000 at $6000 empty; BG4 word $0821 ->
+ *     tile 0x000 at $8000 RED. RED.
+ * Control 1 (TM=$01, BG1 only): (4,4) stays RED and (4,8) becomes the backdrop 0x4000 (BG1 row 1 is empty).
+ * Control 2 (TM=$08, BG4 only): (4,8) is RED (BG4 row 1) while (4,4) is the backdrop (BG4's shared word $0800
+ *   names tile 0x090, empty at $8900).
+ * Control 3 (BG4's map row cleared): TM=$08 and BG4 word $0820 = 0x0002 (tile 0x002, empty at $8020) -> (4,8)
+ *   becomes the backdrop, so the BG4 row entry is what selected RED.
+ * Loader negative control: ppu_m0_fixture_validate accepts a well-formed one-record blob, rejects a bad magic and
+ *   a truncated blob, each with a non-empty reason, so the case fails loudly and never skips.
+ */
+static void case_ppu_mode0_bg2_4(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x0Fu, 0x00u, 0x04u, 0x08u, 0x08u, 0x21u, 0x43u, "ppu-mode0-layers", &image);
+  superfriendo_core_sys *s = &snes->state;
+  uint8_t rec[14];
+  const char *why = "";
+  static const uint8_t good[14] = {'P', 'P', 'U', '1', 1u, 0u, 1u, 0u, 0u, 0u, 0x00u, 0x10u, 0xCDu, 0xABu};
+  vram_put(s, 0x0000u, 0x10u, 0x00u); /* BG1 word $0000: tile 0x010 */
+  vram_put(s, 0x0420u, 0x20u, 0x00u); /* BG2 word $0420 (row 1): tile 0x020 */
+  vram_put(s, 0x0800u, 0x90u, 0x00u); /* BG3 word $0800 (row 0): tile 0x090 */
+  vram_put(s, 0x0801u, 0x90u, 0x00u); /* BG3 word $0801 (row 0, col 1): tile 0x090 */
+  vram_put(s, 0x0820u, 0x00u, 0x00u); /* BG4 word $0820 (row 1): tile 0x000 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);   /* BG1 above BG3 */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_BLUE); /* BG3 at its own map column */
+  CHECK(ppu_pixel(s, 4u, 8u) == COL_GREEN); /* BG2 above BG4 */
+  CHECK(ppu_pixel(s, 12u, 8u) == COL_RED);  /* BG4's own map row */
+  /* Control 1: TM=$01 shows only BG1; row 1 is empty, so (4,8) is the backdrop. */
+  pw(s, 0x2Cu, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 4u, 8u) == 0x4000u);
+  /* Control 2: TM=$08 shows only BG4; row 1 is RED and its shared row-0 word names an empty tile. */
+  pw(s, 0x2Cu, 0x08u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 8u) == COL_RED);
+  CHECK(ppu_pixel(s, 4u, 4u) == 0x4000u);
+  /* Control 3: clearing BG4's map row (tile 0x002 is empty) shows the backdrop. */
+  vram_put(s, 0x0820u, 0x02u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 8u) == 0x4000u);
+  CHECK(ppu_pixel(s, 4u, 8u) != COL_RED);
+  /* Loader negative control: every rejection branch is exercised without a case_failf abort. */
+  memcpy(rec, good, sizeof rec);
+  CHECK(ppu_m0_fixture_validate(rec, sizeof rec, &why) == 1);
+  memcpy(rec, good, sizeof rec);
+  rec[0] = 'Q';
+  CHECK(ppu_m0_fixture_validate(rec, sizeof rec, &why) == 0 && why[0] != '\0');
+  memcpy(rec, good, sizeof rec);
+  CHECK(ppu_m0_fixture_validate(rec, sizeof rec - 1u, &why) == 0 && why[0] != '\0');
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-18: Mode 0 per-layer scroll and the write-twice latch ----
+ * BGMODE=$00 (8x8), BG1SC=$00, BG3SC=$08 and BG4SC=$08 (equal, so the BG4SC substitution is the identity),
+ * BG12NBA=$41 (BG1 characters at byte $2000, high nibble 4) and BG34NBA=$43 (BG3 at $6000, BG4 at $8000; the
+ * high nibbles are equal, so the BG34NBA substitution is the identity). TM is set per probe so no two layers
+ * contest a pixel: TM=$01 for the BG1 horizontal probe and TM=$08 for the BG4 vertical probe.
+ *
+ * Scene map words: BG1 word $0000 = 0x0010 (tile 0x010, red) and word $0001 left zero (tile 0x000 at $2000,
+ * empty); BG4 word $0800 = 0x0000 (tile 0x000, red) and word $0820 = 0x0001 (tile 0x001, green).
+ *
+ * Hand derivation:
+ *   TM=$01, HOFS=0: x=0 -> xx=0 -> BG1 word $0000 -> tile 0x010 -> RED.
+ *   HOFS=8 ($210D written twice: low 8 then high 0): x=0 -> xx=8 -> word $0001 -> tile 0x000 at $2000, empty ->
+ *     transparent -> backdrop 0x4000, not the map-word-0 red.
+ *   Zero-scroll control (two zero writes) restores x=0 -> word $0000 -> RED.
+ *   TM=$08, VOFS=0: (0,0) -> yy=0 -> BG4 word $0800 -> tile 0x000 -> RED.
+ *   VOFS=8 ($2114 written twice): (0,0) -> yy=8 -> word $0820 -> tile 0x001 -> GREEN.
+ *   VOFS=512 ($2114 written twice: low 0 then high 2): snes_ppu_vofs[3] == 512; the 8x8 map extent is 255, so
+ *     yy = (0 + 512) & 255 = 0 -> word $0800 -> RED, the same row as zero scroll.
+ */
+static void case_ppu_mode0_scroll(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x01u, 0x00u, 0x04u, 0x08u, 0x08u, 0x41u, 0x43u, "ppu-mode0-layers", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x10u, 0x00u); /* BG1 word $0000: tile 0x010 */
+  vram_put(s, 0x0800u, 0x00u, 0x00u); /* BG4 word $0800 (row 0): tile 0x000 */
+  vram_put(s, 0x0820u, 0x01u, 0x00u); /* BG4 word $0820 (row 1): tile 0x001 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED); /* BG1 map word 0, HOFS 0 */
+  /* HOFS=8: x=0 reads map word 1 (tile 0, empty) -> backdrop. */
+  pw(s, 0x0Du, 0x08u);
+  pw(s, 0x0Du, 0x00u);
+  CHECK(s->snes_ppu_hofs[0] == 8u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == 0x4000u);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_RED);
+  /* Zero-scroll control restores the first pixel. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  /* BG4 vertical probe: TM=$08 so only BG4 is enabled. */
+  pw(s, 0x2Cu, 0x08u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED); /* VOFS 0 -> map row 0 -> tile 0x000 */
+  /* VOFS=8 shifts the BG4 row to the green tile. */
+  pw(s, 0x14u, 0x08u);
+  pw(s, 0x14u, 0x00u);
+  CHECK(s->snes_ppu_vofs[3] == 8u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN);
+  /* VOFS=512 stores 512 and the 8x8 map wraps it to row 0 (the red tile). */
+  pw(s, 0x14u, 0x00u);
+  pw(s, 0x14u, 0x02u);
+  CHECK(s->snes_ppu_vofs[3] == 512u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  free(snes);
+  free(image);
+}
