@@ -41,8 +41,8 @@
  */
 #define _DARWIN_C_SOURCE 1
 #define _POSIX_C_SOURCE 200809L
-#if defined(__wasi__)
-/* wasi-libc exposes realpath under XSI feature declarations. */
+#if !defined(__APPLE__)
+/* glibc and wasi-libc hide realpath under strict C17 unless XSI declarations are requested. */
 #define _XOPEN_SOURCE 700
 #endif
 
@@ -1396,7 +1396,7 @@ static int s0_audio_oracle_total(uint64_t master_clock, uint64_t *out) {
   return 1;
 }
 
-#define THROUGHPUT_NANOSECONDS_PER_SECOND 1000000000ull
+#define THROUGHPUT_NANOSECONDS_PER_SECOND UINT64_C(1000000000)
 
 typedef struct replay_metrics {
   uint64_t master_clocks;

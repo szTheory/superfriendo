@@ -1,0 +1,181 @@
+name: Superfriendo platform gate
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: platform-gate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Guard the platform run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.guard.outputs.needed }}
+    steps:
+      - name: Compare the last successful run with the main head
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          last=$(gh run list --workflow platform-gate.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ -n "$last" ] && [ "$last" = "$HEAD_SHA" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "PLATFORM-GATE: the last successful run already covers $HEAD_SHA"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "PLATFORM-GATE: main has changed since the last successful run"
+          fi
+
+  macos:
+    name: macOS platform gate (aarch64)
+    needs: guard
+    if: needs.guard.outputs.needed == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
+    steps:
+      - name: Export runner temp paths for later steps
+        run: |
+          set -eu
+          # shellcheck disable=SC2129
+          printf 'WASMTIME=%s\n' "$RUNNER_TEMP/wasmtime/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Check out full history without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Install the pinned LLVM 21 bottle
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -eu
+          if ! brew list --versions zstd >/dev/null 2>&1; then
+            echo "ENV: pinned LLVM bottle dependency zstd is absent; refusing extra package acquisition" >&2
+            exit 2
+          fi
+          if brew list --versions llvm@21 >/dev/null 2>&1; then
+            echo "ENV: runner image already contains llvm@21; review its provenance before changing this workflow" >&2
+            exit 2
+          fi
+          if [ "$(/bin/df -Pk "$RUNNER_TEMP" | /usr/bin/awk 'END { print $4 }')" -lt 4194304 ]; then
+            echo "ENV: less than 4 GiB free for the pinned LLVM toolchain" >&2
+            exit 2
+          fi
+          formula_path="$RUNNER_TEMP/llvm@21.rb"
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            "https://raw.githubusercontent.com/Homebrew/homebrew-core/dd6e54abecf3241795c49082ca071e041e9dbf47/Formula/l/llvm@21.rb" \
+            --output "$formula_path"
+          /usr/bin/printf '%s  %s\n' '2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff' "$formula_path" \
+            | /usr/bin/shasum -a 256 --check -
+          echo "LLVM-STEP: local tap"
+          brew tap-new --no-git superfriendo/local
+          # Trust is limited to this freshly created local tap, which holds only the sha256-verified formula.
+          brew trust superfriendo/local
+          tap_dir=$(brew --repository superfriendo/local)
+          mkdir -p "$tap_dir/Formula"
+          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"
+          formula_ref=superfriendo/local/llvm@21
+          echo "LLVM-STEP: bottle cache path"
+          bottle_cache=$(brew --cache --force-bottle "$formula_ref")
+          # This is an anonymous, read-only token for the public bottle, not an owner credential.
+          pull_header=$(/usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            'https://ghcr.io/token?scope=repository:homebrew/core/llvm/21:pull' \
+            | /usr/bin/python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["token"])')
+          [ -n "$pull_header" ]
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1073741824 \
+            --header "$pull_header" \
+            'https://ghcr.io/v2/homebrew/core/llvm/21/blobs/sha256:63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' \
+            --output "$bottle_cache"
+          unset pull_header
+          /usr/bin/printf '%s  %s\n' '63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' "$bottle_cache" \
+            | /usr/bin/shasum -a 256 --check -
+          echo "LLVM-STEP: install"
+          brew install --force-bottle --formula "$formula_ref"
+          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '{ print $1 }')
+          case "$installed_kb" in ''|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac
+          if [ "$installed_kb" -gt 4194304 ]; then
+            echo "ENV: pinned LLVM installation exceeds 4 GiB" >&2
+            exit 2
+          fi
+
+      - name: Install the pinned Wasmtime release
+        timeout-minutes: 2
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-aarch64-macos.tar.xz"
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 67108864 \
+            'https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz' \
+            --output "$archive"
+          /usr/bin/printf '%s  %s\n' '960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8' "$archive" \
+            | /usr/bin/shasum -a 256 --check -
+          /bin/mkdir -p "$RUNNER_TEMP/wasmtime"
+          /usr/bin/tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime" --strip-components=1
+          [ -x "$WASMTIME" ]
+          "$WASMTIME" --version | /usr/bin/grep -Fx 'wasmtime 50.0.1 (c307ec81d 2026-10-29)'
+          printf '%s\n' "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
+
+      - name: Validate the host toolchain
+        run: /bin/bash scripts/ci-environment.sh --check
+
+      - name: Run the full required lane (shard 1 of 3)
+        timeout-minutes: 20
+        run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/platform-shard-1 --shard 1/3
+      - name: Run the full required lane (shard 2 of 3)
+        timeout-minutes: 20
+        run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/platform-shard-2 --shard 2/3
+      - name: Run the full required lane (shard 3 of 3)
+        timeout-minutes: 15
+        run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/platform-shard-3 --shard 3/3
+
+  windows:
+    name: Windows compile probe (not a required lane)
+    needs: guard
+    if: needs.guard.outputs.needed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out full history without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Configure the compile probe
+        shell: bash
+        run: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang
+
+      - name: Build the compile probe
+        shell: bash
+        run: cmake --build build
+
+      - name: Run the core test sweep when the probe provides it
+        shell: bash
+        run: |
+          set -eu
+          if [ -x build/superfriendo-core-tests ] || [ -f build/superfriendo-core-tests.exe ]; then
+            ctest --test-dir build --output-on-failure
+          else
+            echo "PROBE: the core test target is not built on Windows yet; compile probe only"
+          fi
