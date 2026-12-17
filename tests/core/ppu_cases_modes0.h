@@ -497,3 +497,77 @@ static void case_ppu_mode0_window(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-19: Mode 0 colour math on BG4 (plan 59-03) ----
+ * BGMODE=$00, TM=$08 (BG4 only), BG3SC=$08 and BG4SC=$08 (equal, so the BG4SC substitution is the identity),
+ * BG12NBA=$22 and BG34NBA=$22 (equal nibbles, so the BG34NBA substitution is the identity). BG4 word 0x0800 =
+ * 0x0801: tile 1 pixel 1 palette 2 -> CGRAM 9 = 0x0842 (R=2, G=2, B=2). $2132 writes the fixed colour R=5, G=3,
+ * B=2; CGWSEL=$00 keeps bit 1 clear, so the operand is the fixed colour and both clip/prevent fields are 0;
+ * CGADSUB=$08 enables layer 3 (BG4, bit 3) with add (bit 7 clear) and no half (bit 6 clear).
+ *
+ * Hand derivation: R 2+5=7, G 2+3=5, B 2+2=4 -> 7 | 5 << 5 | 4 << 10 = 0x10A7, with no channel above 31.
+ * Control: CGADSUB=$00 disables the layer-3 math and returns the raw CGRAM colour 0x0842.
+ */
+static void case_ppu_mode0_math(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x08u, 0x00u, 0x04u, 0x08u, 0x08u, 0x22u, 0x22u, "ppu-mode0-priority", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0800u, 0x01u, 0x08u); /* BG4 word 0x0800: tile 1, palette 2, priority 0 */
+  pw(s, 0x32u, 0x25u);                /* COLDATA: R = 5 */
+  pw(s, 0x32u, 0x43u);                /* COLDATA: G = 3 */
+  pw(s, 0x32u, 0x82u);                /* COLDATA: B = 2 */
+  pw(s, 0x30u, 0x00u);                /* CGWSEL: fixed-colour operand, no clip/prevent */
+  pw(s, 0x31u, 0x08u);                /* CGADSUB: layer 3 enable, add, no half */
+  CHECK(s->snes_ppu_fixed[0] == 5u && s->snes_ppu_fixed[1] == 3u && s->snes_ppu_fixed[2] == 2u);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 0u, 4u) == 0x10A7u);
+  CHECK(ppu_pixel(s, 0u, 4u) != 0x0842u);
+  /* Control: clearing CGADSUB bit 3 returns the raw CGRAM colour. */
+  pw(s, 0x31u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 4u) == 0x0842u);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-19: Mode 0 mosaic on BG4 (plan 59-03) ----
+ * BGMODE=$00, TM=$08, BG3SC=$08 and BG4SC=$08 (equal, so the BG4SC substitution is the identity), BG12NBA=$22 and
+ * BG34NBA=$22 (equal nibbles, so the BG34NBA substitution is the identity). BG4 row 0 (words 0x0800-0x081F) names
+ * the gradient tile 0x009 palette 0: row 0 pixels 1,2,3,0,1,2,3,0. $2106=$18 sets the size nibble to 1 (size 2) and
+ * enables BG4 (bit 3).
+ *
+ * Hand derivation (mosaic origin o(x) = x - x % 2, y = 4 -> o(4) = 4):
+ *   x=1 -> o(1)=0 -> column 0 pixel 1 -> CGRAM 1 RED; x=2 -> o(2)=2 -> column 2 pixel 3 -> CGRAM 3 BLUE.
+ * Control 1: $2106=$10 (size 2, BG4 disabled) reads the actual column: x=1 -> column 1 pixel 2 -> CGRAM 2 GREEN.
+ * Control 2: HOFS=1 ($2113 twice) keeps the block grid screen-anchored: x=1 -> o(1)=0, then the fetch adds HOFS
+ *   -> column 1 -> CGRAM 2 GREEN. A grid anchored to the scrolled coordinate would compute o(2)=2 and fetch
+ *   column 3 (pixel 0 -> backdrop).
+ */
+static void case_ppu_mode0_mosaic(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x08u, 0x00u, 0x04u, 0x08u, 0x08u, 0x22u, 0x22u, "ppu-mode0-priority", &image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t w;
+  for (w = 0u; w < 32u; w++) vram_put(s, 0x0800u + w, 0x09u, 0x00u); /* BG4 row 0: gradient tile 0x009 */
+  pw(s, 0x06u, 0x18u); /* $2106: size 2, BG4 mosaicked */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_RED);  /* origin 0 -> column 0 */
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE); /* origin 2 -> column 2 */
+  /* Control 1: BG4 disabled reads the actual column. */
+  pw(s, 0x06u, 0x10u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_GREEN);
+  /* Control 2: HOFS=1 keeps the grid screen-anchored (origin 0, then the fetch adds HOFS). */
+  pw(s, 0x06u, 0x18u);
+  pw(s, 0x13u, 0x01u);
+  pw(s, 0x13u, 0x00u);
+  CHECK(s->snes_ppu_hofs[3] == 1u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 1u, 4u) == COL_GREEN);
+  free(snes);
+  free(image);
+}

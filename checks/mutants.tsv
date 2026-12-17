@@ -574,9 +574,9 @@ trace-read-slot-mask	c/core/sys.c	ordinal & (uint64_t)(SUPERFRIENDO_TRACE_RECORD
 #   additional mutants. EXPECT_MUTANTS stays 101 and the five rows below are unchanged.
 sys-m1-bg16-quadrant	c/core/sys.c	  tile = ((entry & 0x03FFu) + qx + qy * 16u) & 0x3FFu;	  tile = ((entry & 0x03FFu) + qx + qy * 1u) & 0x3FFu;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mode1-bg16-quadrants,ppu.mode1-bg16-wrap
 sys-m1-bg16-flip	c/core/sys.c	cell_col = 7u - cell_col;	cell_col = (8u - cell_col) & 7u;	core=ppu.mode1-bg16-flip,ppu.mode1-bg16-flip-wrap,ppu.mosaic-flip
-sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mosaic-origin
+sys-mosaic-origin	c/core/sys.c	fx = snes_mosaic_origin(x, msize);	fx = snes_mosaic_origin((x + s->snes_ppu_hofs[bg]) & 0x3FFu, msize);	core=ppu.mode0-mosaic,ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mosaic-origin
 sys-mosaic-size	c/core/sys.c	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;	uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0x7u) + 1u;	core=ppu.mosaic-size
-sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mode5-mosaic,ppu.mosaic-enable
+sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if ((s->snes_ppu_mosaic & 1u) != 0u) {	core=ppu.mode0-mosaic,ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic,ppu.mode5-mosaic,ppu.mosaic-enable
 #
 # Phase 42 plan 42-01 zero-new-mutant ruling: Phase 42 adds the combined 16x16 flip/wrap case
 #   ppu.mode1-bg16-flip-wrap and the direct-colour gate, with no new mutant row (EXPECT_MUTANTS stays 101).
@@ -702,5 +702,22 @@ sys-m0-bg16	c/core/sys.c	uint32_t big = (s->snes_ppu_bgmode >> (4u + bg)) & 1u;	
 #     and sys-win-or-as-and (the W2-only x=6 OR probe). sys-win-noenable-invert, sys-win-xnor-as-xor and
 #     sys-win-empty-swapped are the identity here (W1 is always enabled, logic is never 3 and no window has
 #     left > right).
-sys-m0-bg-count	c/core/sys.c	uint32_t bg_count = mode == 0u ? 4u : (mode == 1u ? 3u : 2u);	uint32_t bg_count = mode == 0u ? 2u : (mode == 1u ? 3u : 2u);	core=ppu.mode0-bg2-4,ppu.mode0-bg16,ppu.mode0-priority,ppu.mode0-scroll,ppu.mode0-window
+sys-m0-bg-count	c/core/sys.c	uint32_t bg_count = mode == 0u ? 4u : (mode == 1u ? 3u : 2u);	uint32_t bg_count = mode == 0u ? 2u : (mode == 1u ? 3u : 2u);	core=ppu.mode0-bg2-4,ppu.mode0-bg16,ppu.mode0-math,ppu.mode0-mosaic,ppu.mode0-priority,ppu.mode0-scroll,ppu.mode0-window
 sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u + bg * 2u]	core=ppu.mode0-priority
+#
+# Task 2 rows (EXPECT_MUTANTS 112):
+#   sys-m0-math-bg4 (`en = (adsub >> layer) & 1u` -> `en = layer == 3u ? 0u : ...`): the layer-3 (BG4) colour-math
+#     enable is forced off. Only ppu.mode0-math enables colour math on a Mode 0 BG4 pixel (CGADSUB=$08); every other
+#     Mode 0 case leaves CGADSUB=0, where en is 0 either way, and no other mode produces layer 3. The set is exactly
+#     ppu.mode0-math.
+#   sys-m0-mosaic-mask (`mode == 0u ? 0x0Fu :` -> `mode == 0u ? 0x00u :`): the ranked loop stops applying $2106 to
+#     Mode 0 layers. Only ppu.mode0-mosaic enables mosaic in a Mode 0 scene and asserts the origin-sampled pixels;
+#     every other Mode 0 case leaves $2106 at 0, where both forms are the identity. The pinned
+#     `mode == 1u ? 0x07u : 0x03u` substring of sys-mode234-mosaic-mask is untouched.
+#   Reconciled existing rows (derived by hand, not pasted from a run): ppu.mode0-mosaic enables BG4 only
+#     ($2106=$18, bit 3) and its HOFS=1 control keeps the grid screen-anchored. sys-mosaic-enable's `(mosaic & 1u)`
+#     reads bit 0 = 0 and leaves BG4 unmosaicked (x=1 GREEN instead of RED); sys-mosaic-origin's scrolled origin
+#     computes o(2)=2 and fetches column 3 (backdrop instead of GREEN). sys-mosaic-size keeps ppu.mosaic-size only:
+#     size nibble 1 (size 2) is the identity under `& 0x7u`.
+sys-m0-math-bg4	c/core/sys.c	uint32_t en = (adsub >> layer) & 1u;	uint32_t en = layer == 3u ? 0u : ((adsub >> layer) & 1u);	core=ppu.mode0-math
+sys-m0-mosaic-mask	c/core/sys.c	mode == 0u ? 0x0Fu :	mode == 0u ? 0x00u :	core=ppu.mode0-mosaic

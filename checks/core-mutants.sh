@@ -25,7 +25,7 @@
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
 # Phase 12 flags (DEV2-M8; defaults are byte-identical): `--table PATH` (default checks/mutants.tsv), `--expect N` (the exact mutant
-# count of that table, default 110), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
+# count of that table, default 112), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
 # `--exclude-prefix P1,P2` (cases whose name starts with a listed prefix are not run, by any mutant or by the survival control, and a
 # row whose declared core= set names such a case is refused: mutants.excluded-declared; the excluded count is printed as excluded=K).
 # `--param-control` runs preflight-level scenarios on temp tables (no build) and ends `core-mutants: param control ok`.
@@ -130,7 +130,7 @@ EXCLUDED_COUNT=0
 # Plan 59-03 (MODE-19, MODE-20) moves the count 108 -> 110 -> 112 -> 114, one row per rule: task 1 adds
 # sys-m0-bg-count and sys-m0-rank, task 2 sys-m0-math-bg4 and sys-m0-mosaic-mask, task 3 sys-m0-bg34-nba and
 # sys-m0-bg4sc (107 existing + 7 new = 114, the ruling block in checks/mutants.tsv).
-EXPECT_MUTANTS=110
+EXPECT_MUTANTS=112
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
