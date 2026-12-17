@@ -6,15 +6,11 @@
  * case that changes the input and asserts the changed result for its own reason. Hardware is not tested; the
  * evidence is model-level.
  *
- * Fixture format: tools/gen-ppu.c writes a PPU1 blob - the 4-byte magic "PPU1", u16le version 1, u16le record
- * count, then 6-byte records { kind u8 (0 = VRAM word, 1 = CGRAM entry), reserved u8 0, address u16le,
- * value u16le }. ppu_m0_fixture_validate bounds-checks the blob (magic, version, exact length 8 + 6 * count, kind,
- * reserved byte, VRAM address 0..0x7FFF, CGRAM index 0..0xFF) and ppu_m0_fixture_apply replays it into VRAM/CGRAM,
- * failing loudly (never skipping) on any malformed input.
+ * Fixture format and bounds checks: the PPU1 blob parser and replayer (ppu_fixture_validate, ppu_fixture_apply) live
+ * once, in tests/core/ppu_fixture.h, which core_tests.c includes before this header; see that file for the format.
  */
 
-/* The PPU1 blob parser and replayer live once, in ppu_cases_modes234.h (included just above this
- * header); these wrappers keep the Mode 0 names without a second copy that must be kept in sync. */
+/* These wrappers keep the Mode 0 names without a second copy that must be kept in sync. */
 static int ppu_m0_fixture_validate(const uint8_t *buf, size_t len, const char **why) {
   return ppu_fixture_validate(buf, len, why);
 }

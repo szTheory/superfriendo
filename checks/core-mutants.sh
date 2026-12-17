@@ -130,7 +130,10 @@ EXCLUDED_COUNT=0
 # Plan 59-03 (MODE-19, MODE-20) moves the count 108 -> 110 -> 112 -> 114, one row per rule: task 1 adds
 # sys-m0-bg-count and sys-m0-rank, task 2 sys-m0-math-bg4 and sys-m0-mosaic-mask, task 3 sys-m0-bg34-nba and
 # sys-m0-bg4sc (107 existing + 7 new = 114, the ruling block in checks/mutants.tsv).
-EXPECT_MUTANTS=114
+# Plan 60-02 (OBJ-03, OAM priority rotation) adds sys-obj-rotation-base and sys-obj-rotation-advance in task 1
+# (114 -> 116) and five more rows in task 2 (116 -> 121): sys-obj-timeover-limit, sys-obj-timeover-order,
+# sys-obj-timeover-flag, sys-obj-rangeover-flag and sys-obj-flags-clear.
+EXPECT_MUTANTS=116
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

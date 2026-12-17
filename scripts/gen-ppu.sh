@@ -11,7 +11,7 @@ LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 CC=${CC:-clang}
 
-# id|generated path|committed spec|output name. Plans 58-03 and 58-04 extend this list.
+# id|generated path|committed spec|output name. Plans 58-03, 58-04 and 60-02 extend this list.
 known_fixtures() {
   printf '%s\n' \
     'ppu-modes234-bg16|generated:ppu-modes234-bg16-assets.bin|fixtures/ppu-modes234-bg16/assets.spec|ppu-modes234-bg16-assets.bin' \
@@ -22,7 +22,8 @@ known_fixtures() {
     'ppu-mode0-priority|generated:ppu-mode0-priority-assets.bin|fixtures/ppu-mode0-priority/assets.spec|ppu-mode0-priority-assets.bin' \
     'ppu-mode0-bg4sc|generated:ppu-mode0-bg4sc-assets.bin|fixtures/ppu-mode0-bg4sc/assets.spec|ppu-mode0-bg4sc-assets.bin' \
     'ppu-mode5-math|generated:ppu-mode5-math-assets.bin|fixtures/ppu-mode5-math/assets.spec|ppu-mode5-math-assets.bin' \
-    'ppu-modes56-mosaic|generated:ppu-modes56-mosaic-assets.bin|fixtures/ppu-modes56-mosaic/assets.spec|ppu-modes56-mosaic-assets.bin'
+    'ppu-modes56-mosaic|generated:ppu-modes56-mosaic-assets.bin|fixtures/ppu-modes56-mosaic/assets.spec|ppu-modes56-mosaic-assets.bin' \
+    'ppu-obj-rotation|generated:ppu-obj-rotation-assets.bin|fixtures/ppu-obj-rotation/assets.spec|ppu-obj-rotation-assets.bin'
 }
 
 command -v "$CC" >/dev/null 2>&1 || { echo "gen-ppu: C17 compiler is unavailable: $CC" >&2; exit 2; }

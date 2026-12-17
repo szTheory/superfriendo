@@ -147,3 +147,8 @@ plan	idle_s	loaded_s
 59-02	150	240
 59-03	150	240
 59-04	150	240
+# Phase 60 plan 60-02 (OBJ-03, OBJ-04, OBJ-05: OAM priority rotation, the 32-sprite range limit, the reverse-order
+# 34-tile time-over budget, the STAT77 flags and the line-0 clear): required lane 150 s idle / 240 s loaded (the
+# unchanged phase budget, not raised); the cost is the two fixture builds, their regeneration, the three new core
+# cases ppu.obj-rotation, ppu.obj-timeover and ppu.obj-rangeover and the seven new mutant rows.
+60-02	150	240

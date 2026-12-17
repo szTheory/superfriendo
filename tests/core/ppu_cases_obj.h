@@ -60,6 +60,22 @@ static superfriendo_core_snes *ppu_obj_machine(const uint8_t *oam, uint32_t obse
   return snes;
 }
 
+/* The ppu_obj_machine scene with the CGRAM entries and OBJ tiles replayed from a generated fixture group instead of
+ * the in-test obj_palette/obj_tiles writes, so a wrong fixture byte changes a rendered probe rather than being
+ * masked. Mode 1, OBSEL and TM as given. */
+static superfriendo_core_snes *ppu_obj_fixture_machine(const uint8_t *oam, uint32_t obsel, uint32_t tm,
+                                                       const char *group, uint8_t **image) {
+  superfriendo_core_snes *snes = ppu_boot_stopped(image);
+  superfriendo_core_sys *s = &snes->state;
+  ppu_basic_regs(s, 0x01u, tm);
+  pw(s, 0x01u, obsel);
+  ppu_fixture_apply(s, group);
+  oam_load(s, oam);
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  return snes;
+}
+
 /* OBJ/OAM: placement, y+1 offset, flips, large size tile layout, signed X, lower index wins. */
 static void case_ppu_obj(void) {
   uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
@@ -96,6 +112,67 @@ static void case_ppu_obj(void) {
   /* Negative control: the same OAM with OBJ disabled in TM draws none of it. */
   snes = ppu_obj_machine(oam, 0x00u, 0x00u, &image);
   CHECK(ppu_pixel(&snes->state, 16u, 10u) == 0x4000u && ppu_pixel(&snes->state, 100u, 50u) == 0x4000u);
+  free(snes);
+  free(image);
+}
+
+/* OAM priority rotation (OBJ-03): with $2103 bit 7 written 1 the evaluation start is (oam_prio_base + y) & 127,
+ * where oam_prio_base = (oam_addr >> 2) & 0x7F is captured from the stored reload value at the $2103 write, and
+ * the first evaluated sprite wins an overlap. The base is never re-read from the live address.
+ *
+ * Scene: Mode 1, OBSEL=$00 (8x8), TM=$10 (OBJ only), CGRAM[0] = 0x4000, and the palette and tile bytes replayed
+ * from the ppu-obj-rotation fixture. Six 8x8 sprites at OAM Y=9 cover lines 10..17 (the y+1 offset): sprite 5
+ * tile 1 GREEN at x 16, sprite 12 tile 0 RED at x 20, sprite 70 tile 16 BLUE at x 56, sprite 80 tile 17 YELLOW at
+ * x 60, sprite 75 tile 3 CYAN at x 120 and sprite 76 tile 1 GREEN at x 124. Every other slot is parked (oam_init).
+ * $2102 = 0x80 stores address 0x100; $2103 = 0x80 sets the enable bit and captures base = 0x100 >> 2 = 64, so line
+ * 12 starts at (64 + 12) & 127 = 76 and each sprite's evaluation position is (index - 76) & 127:
+ *   (5, 12) overlap at x 20..23: sprite 5 is at 57 and 12 at 64, so sprite 5 GREEN at (21,12).
+ *   (70, 80) overlap at x 60..63: sprite 80 is at 4 and 70 at 122, so sprite 80 YELLOW at (61,12).
+ *   (75, 76) overlap at x 124..127: sprite 76 is the wrap start (0) and 75 at 127, so sprite 76 GREEN at (125,12).
+ * A real $420B OAM DMA then writes four bytes at address 0x100..0x103 (sprite 64, parked) and advances the live
+ * address to 0x104, whose sprite index is 65: a live read would start line 12 at 77 and put sprite 75 (126) before
+ * 76 (127), so (125,12) would be CYAN. The captured STAT base stays 64 and (125,12) stays sprite 76 GREEN.
+ * Control: $2103 = 0x00 disables rotation, start = 0, so (61,12) becomes sprite 70 BLUE and (125,12) becomes
+ * sprite 75 CYAN (75 before 76), while (21,12) stays sprite 5 GREEN.
+ */
+static void case_ppu_obj_rotation(void) {
+  uint8_t oam[SUPERFRIENDO_SNES_OAM_BYTES];
+  uint8_t *image;
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
+  oam_init(oam);
+  oam_sprite(oam, 5u, 16u, 9u, 1u, 0u, 0u);   /* GREEN at x 16..23 */
+  oam_sprite(oam, 12u, 20u, 9u, 0u, 0u, 0u);  /* RED at x 20..27 */
+  oam_sprite(oam, 70u, 56u, 9u, 16u, 0u, 0u); /* BLUE at x 56..63 */
+  oam_sprite(oam, 80u, 60u, 9u, 17u, 0u, 0u); /* YELLOW at x 60..67 */
+  oam_sprite(oam, 75u, 120u, 9u, 3u, 0u, 0u); /* CYAN at x 120..127 */
+  oam_sprite(oam, 76u, 124u, 9u, 1u, 0u, 0u); /* GREEN at x 124..131, clipped at 127 */
+  snes = ppu_obj_fixture_machine(oam, 0x00u, 0x10u, "ppu-obj-rotation", &image);
+  s = &snes->state;
+  pw(s, 0x02u, 0x80u);
+  pw(s, 0x03u, 0x80u);
+  CHECK(((s->snes_ppu_stat >> 3) & 0x7Fu) == 64u && (s->snes_ppu_stat & 0x4u) != 0u); /* base 64, enable */
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 21u, 12u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 61u, 12u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 125u, 12u) == COL_GREEN);
+  /* A real OAM DMA advances the live address to 0x104 without touching the six sprites or the captured base. */
+  s->wram[0x0200u] = 0x00u;
+  s->wram[0x0201u] = 0xF0u; /* sprite 64: X 0, Y 0xF0 parked below the picture */
+  s->wram[0x0202u] = 0x00u;
+  s->wram[0x0203u] = 0x00u;
+  s0_dma_write_channel(s, 0u, 0x00u, 0x04u, 0x0200u, 0x7Eu, 4u);
+  iow(s, 0x420Bu, 0x01u);
+  ppu_run_frames(s, 1u);
+  CHECK(s->snes_ppu_oam_addr == 0x104u);
+  CHECK(((s->snes_ppu_stat >> 3) & 0x7Fu) == 64u);
+  CHECK(ppu_pixel(s, 125u, 12u) == COL_GREEN); /* a live read (base 65) would give sprite 75 CYAN */
+  /* Control: rotation off starts at sprite 0. */
+  pw(s, 0x03u, 0x00u);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 21u, 12u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 61u, 12u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 125u, 12u) == COL_CYAN);
   free(snes);
   free(image);
 }

@@ -748,3 +748,13 @@ sys-m0-mosaic-mask	c/core/sys.c	mode == 0u ? 0x0Fu :	mode == 0u ? 0x00u :	core=p
 #       nibble 1 is the identity under `& 0x7u`).
 sys-m0-bg34-nba	c/core/sys.c	uint32_t nba = bg < 2u ? s->snes_ppu_bg12nba : s->snes_ppu_bg34nba;	uint32_t nba = s->snes_ppu_bg12nba;	core=ppu.mode0-bg2-4,ppu.mode0-bg4sc
 sys-m0-bg4sc	c/core/sys.c	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg4sc)	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg3sc)	core=ppu.mode0-bg4sc
+#   Phase 60 plan 60-02 task 1 (OBJ-03, OAM priority rotation; 114 -> 116). Both rows were derived by hand from the
+#   ppu.obj-rotation operands before the sweep; no other case enables rotation (every other $2103 write is the
+#   oam_load reload with bit 7 clear, where start = 0 whatever the base), so each set is exactly that one case.
+#   sys-obj-rotation-base (the sprite index read as the word address, >> 1): $2102=$80 stores address 0x100, so the
+#     mutant captures base 0 instead of 64; line 12 starts at 12 and sprite 12 (position 0) beats sprite 5 (120) at
+#     x 20..23, so (21,12) is RED where GREEN is expected.
+#   sys-obj-rotation-advance (the base without the per-line + y): line 12 starts at 64 instead of 76, so sprite 70
+#     (position 6) beats sprite 80 (16) at x 60..63 and (61,12) is BLUE where YELLOW is expected.
+sys-obj-rotation-base	c/core/sys.c	(((s->snes_ppu_oam_addr >> 2) & 0x7Fu) << 3)	(((s->snes_ppu_oam_addr >> 1) & 0x7Fu) << 3)	core=ppu.obj-rotation
+sys-obj-rotation-advance	c/core/sys.c	start = rot != 0u ? (prio_base + y) & 127u : 0u;	start = rot != 0u ? prio_base & 127u : 0u;	core=ppu.obj-rotation

@@ -236,6 +236,7 @@ ppu.obj
 ppu.obj-limit
 ppu.obj-name-carry
 ppu.obj-priority
+ppu.obj-rotation
 ppu.obj-select
 ppu.scroll
 ppu.setini
