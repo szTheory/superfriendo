@@ -1300,6 +1300,7 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | PPU | w12sel w34sel wobjsel wh[4] wbglog wobjlog ts tmw tsw cgwsel cgadsub | at most 0xFF | S:542-546 |
 | PPU | fixed[3], m7sel, m7[4], m7x, m7y, m7hofs, m7vofs, m7_latch | 31, 0xFF, 0xFFFF, 0x1FFF each, 0xFF | S:546-551 |
 | PPU | snes_ppu_mosaic | at most 0xFF (a `$2106` write stores the 8-bit data byte; bit 4-7 are the block size and bits 0-2 the per-layer enable) | S:807 ($2106 arm), 1084 |
+| PPU | snes_ppu_bg4sc | at most 0xFF (a `$210A` write stores the 8-bit data byte; bits 7-2 map base, bits 1-0 map size) | S:snes_ppu_write ($210A arm), snes_m0_bg_pixel |
 | PPU | wrmpya, wrdiv, rddiv, rdmpy | 0xFF, 0xFFFF, 0xFFFF, 0xFFFF | S:555 |
 | DMA | snes_dma_regs (88 words) | each at most 0xFF | S:1274 (data and 0xFF), 1123, 1185 |
 | DMA | pending_mask, active, channel, pattern_index | at most 0xFF, 1, 8, 3 | S:1270, 1735, 1721-1727, 1824 |
@@ -1559,7 +1560,7 @@ Finding the derivation exposed: a one-clock shift that does not cross a step end
 `shift-same` asserts SAME only with the hash off and `shift-hashed` records the other result; the tool does not claim a shifted event is harmless.
 
 Preflight (before any costly work): script syntax; tool, runner, image and profile present; the section table anchors read from `consumer/state_layout.h` (`ppu_registers` ends at 246420,
-`vram` starts at 246420, `audio_ring` ends at 528408, 43 sections) against the hand count; the declared scenario list equals the implemented `scn_` functions; the tool-mutant table is
+`vram` starts at 246420, `audio_ring` ends at 528408, 44 sections) against the hand count; the declared scenario list equals the implemented `scn_` functions; the tool-mutant table is
 well formed with known scenarios. The tool also checks the table contiguity and sum at every `--bytes` run (`bytes.layout`); this is a run-time check, not a compile-time one, because a
 `static const` array is not a constant expression in C17.
 

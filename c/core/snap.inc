@@ -18,7 +18,7 @@
 #define SNAP_PAD1_AT 172u
 #define SNAP_EXT_AT SUPERFRIENDO_SYS_STATE_BYTES
 /* offsets inside the extension: enabled word 0; input reserved words 328..347; DMA reserved words 181572..181579;
- * audio reserved word 181648; PPU2 mosaic word, the $2133 SETINI word and one reserved word (the 175-word PPU2
+ * audio reserved word 181648; PPU2 mosaic word, the $2133 SETINI word and the $210A BG4SC word (the 175-word PPU2
  * block starts at 181668, the mosaic word at +688, SETINI at +692); the $2180-$2183 WRAM port address and two HDMA
  * reserved words (+736) */
 #define SNAP_EXT_INPUT_RESERVED_AT (SNAP_EXT_AT + 328u)
@@ -395,11 +395,11 @@ static const char *snap_payload_check(const uint8_t *src) {
   if (snap_get32(src, SNAP_PAD0_AT) != 0u && snap_get32(src, SNAP_PAD0_AT) != 4u) return "snapshot.field";
   if (src[SNAP_EXT_AT] != 1u) return "snapshot.field";
   if (snap_get32(src, SNAP_EXT_HDMA_RESERVED_AT) > 0x1FFFFu) return "snapshot.field"; /* $2180-$2183 port address, 17 bits */
+  if (snap_get32(src, SNAP_EXT_PPU2_RESERVED_AT + 8u) > 0xFFu) return "snapshot.field";
   if (snap_words_le(src, SNAP_EXT_PPU2_RESERVED_AT, 2u, 0xFFu) == 0u) return "snapshot.field";
   if (snap_zero_bytes(src, SNAP_PAD1_AT, 28u) == 0u || snap_zero_bytes(src, SNAP_EXT_INPUT_RESERVED_AT, 20u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_DMA_RESERVED_AT, 8u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_AUDIO_RESERVED_AT, 4u) == 0u ||
-      snap_zero_bytes(src, SNAP_EXT_PPU2_RESERVED_AT + 8u, 4u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_HDMA_RESERVED_AT + 4u, 8u) == 0u ||
       snap_zero_bytes(src, SNAP_O_snes_spc_pad0, 3u) == 0u || snap_zero_bytes(src, SNAP_O_snes_dsp_pad0, 8u) == 0u) return "snapshot.reserved";
   if (snap_scheduler_ok(src) == 0u || snap_device_words_ok(src) == 0u || snap_dma_ok(src) == 0u ||
@@ -574,7 +574,7 @@ static void snap_commit(superfriendo_core_sys *s, const uint8_t *src) {
   s->snes_ppu_m7_latch = snap_get32(src, at); at += 4u;
   s->snes_ppu_mosaic = snap_get32(src, at); at += 4u;
   s->snes_ppu_setini = snap_get32(src, at); at += 4u;
-  s->snes_ppu2_reserved[0] = snap_get32(src, at); at += 4u;
+  s->snes_ppu_bg4sc = snap_get32(src, at); at += 4u;
   s->snes_hdma_enable = snap_get32(src, at); at += 4u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) { s->snes_hdma_state[i] = snap_get32(src, at); at += 4u; }
   s->snes_wram_port_addr = snap_get32(src, at); at += 4u;

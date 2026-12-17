@@ -336,7 +336,7 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_ppu_math_pad[0] = 0u;
   s->snes_ppu_mosaic = 0u;
   s->snes_ppu_setini = 0u;
-  s->snes_ppu2_reserved[0] = 0u;
+  s->snes_ppu_bg4sc = 0u;
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
   s->snes_wram_port_addr = 0u;
@@ -1133,6 +1133,7 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
     s->snes_ppu_oam_addr = (a + 1u) & 0x3FFu;
   } else if (reg == 0x2108u) s->snes_ppu_bg2sc = d;
   else if (reg == 0x2109u) s->snes_ppu_bg3sc = d;
+  else if (reg == 0x210Au) s->snes_ppu_bg4sc = d;
   else if (reg == 0x210Cu) s->snes_ppu_bg34nba = d;
   else if (reg == 0x2100u) s->snes_ppu_inidisp = d & 0x8Fu;
   else if (reg == 0x2105u) s->snes_ppu_bgmode = d;
@@ -2838,7 +2839,7 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_ppu_m7_latch);
   at = sched_put32(dst, at, s->snes_ppu_mosaic);
   at = sched_put32(dst, at, s->snes_ppu_setini);
-  at = sched_put32(dst, at, s->snes_ppu2_reserved[0]);
+  at = sched_put32(dst, at, s->snes_ppu_bg4sc);
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
   at = sched_put32(dst, at, s->snes_wram_port_addr);
