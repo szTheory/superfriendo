@@ -3,11 +3,14 @@
 #
 # What it proves: for original diagnostic guests, a snapshot taken at a chunk boundary of the runner's own grid plus a
 # resumed replay of the remainder gives the same final snapshot, progress rows, video bytes, audio bytes and guest
-# verdict as the straight-through run, at four capture points that each show their property in the snapshot payload.
-# What it does not prove: hardware accuracy or compatibility, anything about the audio ring contents (the diagnostic
-# guests send no APU traffic, so audio bytes are all zero and the audio comparison proves the counts), cross-version
-# compatibility, or the WASI second target. Whole-run SHA digests of a resumed run are never compared with the
-# straight-through run (the digest contexts cannot resume).
+# verdict as the straight-through run, at five capture points that each show their property in the snapshot payload.
+# Four points use the silent S0 PASS guest and remain count-only; the fifth (tone620) uses the original non-silent APU
+# guest (fixtures/s0/diag-s0-tone.spec) and proves the straight-through and resumed audio bytes are nonzero, the snapshot
+# payload's audio_ring section is nonzero, and the resumed tail is nonzero (tone_tail_check), so its audio comparison is
+# not a constant of zeros. What it does not prove: hardware accuracy or compatibility, any waveform-fidelity claim (the
+# tone point proves nonzero bytes replay identically, not a specific waveform), cross-version compatibility, or the WASI
+# second target. Whole-run SHA digests of a resumed run are never compared with the straight-through run (the digest
+# contexts cannot resume).
 #
 # Usage: snapshot-roundtrip.sh [--control]. Exit 0 pass, 1 failure (last line FAIL-REASON: TOKEN), 2 environment.
 # --control: runs the controls and ends with exactly `FAIL-REASON: snapshot.roundtrip-differs` (exit 1) when EVERY
@@ -33,6 +36,11 @@
 #   after a frame: chunk 100 ends at about 136400..136900, after the first frame, so the sidecar audio_boundary_clock
 #     is 98801 (the time_consumed of frame 0, an independent figure of checks/s0-replay.sh frame-red) and the resumed
 #     tail completes frame 1 at 456169.
+#   tone620: the frame clock is guest-independent, so the first frame completes at 98801 clocks, frame 2 at 456169 and
+#     frame 3 at 813537 (98801 + 2 * 357368), all before chunk 620 ends near 845680. The APU guest's note is present by
+#     the end of frame 3 (the core case apu.ipl-upload-note runs exactly three frames and requires the hand-derived
+#     note), so the ring and the resumed tail are nonzero without any assumption about the first nonzero sample's exact
+#     clock. The straight-through run end 900000 leaves the capture point after frame 3 and before the end.
 # Payload field offsets: section bases from consumer/state_layout.h plus the word position inside the section from the
 # write order (dma_control: pending_mask +0, active +4; pad_input: buttons +0, head +4, count +8; ppu_registers:
 # inidisp +0), checked against the SNAP_O_* macros of c/core/snap.inc by the preflight. The snapshot header is 64 bytes.
@@ -52,10 +60,14 @@ case "${1:-}" in
 esac
 
 # The declared control list; the preflight requires a function ctl_NAME for each (and no other).
-CONTROLS="omitted-field wrong-content flipped-bytes recording-mismatch capture-point-empty next-event-tampered"
+CONTROLS="omitted-field wrong-content flipped-bytes recording-mismatch capture-point-empty next-event-tampered tone-silent tone-tail-silent field-swap"
 
 mkdir -p "$CHECK_OUT" || exit 2
 CHECK_OUT=$(cd "$CHECK_OUT" && pwd -P) || exit 2
+# The non-silent tone fixture is its own ledger-bound family; ensure it before the cheap preflight.
+# shellcheck source=lib/ensure-tone-fixtures.sh
+. "$ROOT/scripts/lib/ensure-tone-fixtures.sh" || exit 2
+ensure_tone_fixtures "$CHECK_OUT" "$ROOT" || exit $?
 REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 L0="$CHECK_OUT/fixtures/diag-l0.bin"
 S0_DIR="$CHECK_OUT/fixtures/s0"
@@ -88,14 +100,20 @@ if [ "$REUSE" = 0 ]; then
 fi
 PASS_IMG="$S0_DIR/diag-s0-pass.sfc"
 FAIL_IMG="$S0_DIR/diag-s0-fail.sfc"
+TONE_IMG="$CHECK_OUT/fixtures/s0-tone/diag-s0-tone.sfc"
 PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profile"
+# The four silent points never change these; the tone point sets both before its runs and restores them.
+# RUN_AUDIO_OPT is expanded unquoted: empty contributes no argument, a set value word-splits (an empty
+# array would abort under /bin/bash 3.2 `set -u`).
+RUN_CONTENT="$PASS_IMG"
+RUN_AUDIO_OPT=""
 
 # ---- preflight: cheap deterministic setup mistakes, before any costly work ----
 preflight() {
   local sum total name off want hdr fn
   /bin/bash -n "$0" || { echo "FAIL-REASON: snapshot.preflight script syntax"; return 1; }
-  [ -x "$REPLAY" ] && [ -s "$PASS_IMG" ] && [ -s "$FAIL_IMG" ] && [ -s "$PROFILE" ] || {
-    echo "ENV: runner, S0 images or profile record missing under $CHECK_OUT" >&2; return 2; }
+  [ -x "$REPLAY" ] && [ -s "$PASS_IMG" ] && [ -s "$FAIL_IMG" ] && [ -s "$TONE_IMG" ] && [ -s "$PROFILE" ] || {
+    echo "ENV: runner, S0 images, tone image or profile record missing under $CHECK_OUT" >&2; return 2; }
   sum=$(awk -F'[{},]' '/^    \{"/ { gsub(/[ u]/, "", $4); s += $4 } END { print s + 0 }' consumer/state_layout.h)
   total=$(sed -n 's/^#define SUPERFRIENDO_S0_SNAPSHOT_BYTES \([0-9]*\)u.*/\1/p' include/superfriendo/superfriendo.h)
   [ -n "$total" ] && [ "$sum" = "$((total - 68))" ] || {
@@ -156,6 +174,14 @@ mkrec() {  # mkrec STEM CONTENT END [AT STATE]... : an original recording bound 
 }
 mkexpect() {  # the guest-report expectations hand-derived from the guest for pad value 0x0a52 (s0-replay frame-red)
   printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\n' > "$WORK/$1.expect" || exit 2
+}
+mktoneexpect() {  # the APU guest's authored WRAM handshake (tests/core/core_tests.c apu.ipl-upload-note); blob length from the spec
+  local blob_len execute_echo
+  blob_len=$(awk -F'=' '$1 == "apu_blob_hex" { print length($2) / 2; exit }' "$ROOT/fixtures/s0/diag-s0-tone.spec")
+  [ -n "$blob_len" ] || { echo 'ENV: the tone spec has no apu_blob_hex line' >&2; exit 2; }
+  execute_echo=$(printf '0x%02x' $((blob_len + 1)))
+  printf 'assert guest-wram-10 guest.wram.10.1 == 0xaa\nassert guest-wram-11 guest.wram.11.1 == 0xbb\nassert guest-wram-12 guest.wram.12.1 == 0xcc\nassert guest-wram-13 guest.wram.13.1 == %s\nassert guest-wram-14 guest.wram.14.1 == 0x5a\nassert guest-wram-15 guest.wram.15.1 == 0xa5\nassert guest-wram-16 guest.wram.16.1 == 1\nassert audio-nonzero audio.nonzero_total >= 1\n' \
+    "$execute_echo" > "$WORK/$1.expect" || exit 2
 }
 # runner BIN OUTLOG ARGS... : run, log stdout and stderr, return the exit code
 runner() {
@@ -221,8 +247,34 @@ capture_property() {
       v=$(row_field "$ao/progress.tsv" "$((n - 1))" 3)
       w=$(sed -n 's/^audio_boundary_clock=//p' "$snap.sidecar")
       [ "$v" -ge 1 ] && [ "$w" = 98801 ] || { echo "capture-point $kind: frames=$v audio_boundary_clock=$w"; return 1; } ;;
+    tone)
+      # (a) the snapshot payload's audio_ring section (offset and length from consumer/state_layout.h) is nonzero:
+      # the restored machine resumes with a sounding ring, not a constant of zeros.
+      if ! dd if="$snap" bs=1 skip=$((hdr + $(sec_off audio_ring))) count=32768 2>/dev/null |
+           od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) if ($i != 0) { found = 1; exit } } END { exit !found }'; then
+        echo "capture-point $kind: snapshot audio_ring section is all zero"; return 1
+      fi
+      # (b) the straight-through audio bytes up to 4 * audio_samples_total(row N-1) contain a nonzero byte.
+      w=$(row_field "$ao/progress.tsv" "$((n - 1))" 8)
+      if ! head -c "$((4 * w))" "$ao/audio.s16le" | od -An -v -tu1 |
+           awk '{ for (i = 1; i <= NF; i++) if ($i != 0) { found = 1; exit } } END { exit !found }'; then
+        echo "capture-point $kind: straight-through audio has no nonzero byte"; return 1
+      fi ;;
   esac
   return 0
+}
+
+# tone_tail_check BO : the resumed run's audio.s16le is the tail the comparison uses; require one nonzero byte.
+# Prints FAIL-REASON: snapshot.tone-silent and returns 1 when every byte is zero (the tail control exercises
+# the same emitting branch).
+tone_tail_check() {
+  local bo=$1
+  if od -An -v -tu1 "$bo/audio.s16le" |
+       awk '{ for (i = 1; i <= NF; i++) if ($i != 0) { found = 1; exit } } END { exit !found }'; then
+    return 0
+  fi
+  echo "FAIL-REASON: snapshot.tone-silent"
+  return 1
 }
 
 # ---- scenario runs ----
@@ -230,14 +282,15 @@ capture_property() {
 straight() {
   local bin=$1 rec=$2 exp=$3 out=$4 log=$5
   shift 5
-  runner "$bin" "$log" --content "$PASS_IMG" --recording "$WORK/$rec.xkqr" --expect "$WORK/$exp.expect" \
-    --profile-record "$PROFILE" --output-dir "$out" "$@"
+  # RUN_AUDIO_OPT is unquoted on purpose (empty contributes nothing, a set value word-splits).
+  runner "$bin" "$log" --content "$RUN_CONTENT" --recording "$WORK/$rec.xkqr" --expect "$WORK/$exp.expect" \
+    --profile-record "$PROFILE" --output-dir "$out" $RUN_AUDIO_OPT "$@"
 }
 # resume RUNNER REC EXPECT SNAPSHOT OUTDIR LOG N BN BEND : resume with its own idempotence and final snapshots
 resume() {
   local bin=$1 rec=$2 exp=$3 snap=$4 out=$5 log=$6 n=$7 bn=$8 be=$9
-  runner "$bin" "$log" --content "$PASS_IMG" --recording "$WORK/$rec.xkqr" --expect "$WORK/$exp.expect" \
-    --profile-record "$PROFILE" --output-dir "$out" --resume "$snap" \
+  runner "$bin" "$log" --content "$RUN_CONTENT" --recording "$WORK/$rec.xkqr" --expect "$WORK/$exp.expect" \
+    --profile-record "$PROFILE" --output-dir "$out" $RUN_AUDIO_OPT --resume "$snap" \
     --snapshot-at "$n" --snapshot-out "$bn" --snapshot-at end --snapshot-out "$be"
 }
 fail_run() {  # fail_run WHAT LOG : show the runner's own failure lines, then the token
@@ -258,6 +311,10 @@ run_point() {
   resume "$REPLAY" "$rec" "$exp" "$an" "$bo" "$bl" "$n" "$bn" "$be" || fail_run "resumed ($name)" "$bl"
   compare_resume "$ao" "$al" "$an" "$ae" "$n" "$bo" "$bl" "$bn" "$be" || {
     echo "point $name differs:$DIFFS"; echo "FAIL-REASON: snapshot.roundtrip-differs point $name:$DIFFS"; exit 1; }
+  # The tone point's resumed audio must not be a constant of zeros (the comparison alone would accept that).
+  if [ "$kind" = tone ]; then
+    msg=$(tone_tail_check "$bo") || { echo "$msg"; exit 1; }
+  fi
   for k in $(sed -n 's/^assert \([a-z-]*\) .*/\1/p' "$WORK/$exp.expect"); do
     grep -Fqx "ASSERT-OK $k" "$bl" || { echo "FAIL-REASON: snapshot.semantic point $name: assertion $k not satisfied after resume"; exit 1; }
   done
@@ -438,6 +495,49 @@ ctl_next_event_tampered() {
   mark_control next-event-tampered "a lowered sidecar cursor (1 to 0) is refused: resume.accumulator next_event"
 }
 
+# ctl_tone_silent: the tone capture property refuses the silent mid120 snapshot. In run_point the same failing
+# branch emits FAIL-REASON: snapshot.capture-point-empty; here the property must fail for its own reason.
+ctl_tone_silent() {
+  local out
+  out=$(capture_property tone "$A_N" "$A_OUT" 60 2>&1) && control_passed "tone-silent (the tone property passed on the silent mid120 snapshot)"
+  printf '%s\n' "$out" | grep -q '^capture-point tone:' ||
+    { echo "FAIL-REASON: snapshot.control-misapplied the tone property failed for another reason: $out"; exit 1; }
+  mark_control tone-silent "the tone property refused the all-zero mid120 snapshot (run_point maps this branch to snapshot.capture-point-empty)"
+}
+
+# ctl_tone_tail_silent: the resumed-tail check refuses the silent mid120 tail that the --control baseline already produced.
+ctl_tone_tail_silent() {
+  local out
+  out=$(tone_tail_check "$WORK/ctl-base-b" 2>&1) && control_passed "tone-tail-silent (the silent mid120 resumed tail passed)"
+  printf '%s\n' "$out" | grep -Fqx 'FAIL-REASON: snapshot.tone-silent' ||
+    { echo "FAIL-REASON: snapshot.control-misapplied the tail check failed for another reason: $out"; exit 1; }
+  mark_control tone-tail-silent "the silent mid120 resumed tail is refused: snapshot.tone-silent"
+}
+
+# ctl_field_swap: a same-size swap of two SNAP_O_* values in a copy of snap.inc must fail the core compile through
+# the per-field static-assert guard. Both fields are 4-byte words, so sizeof cannot see the swap.
+ctl_field_swap() {
+  local PLANT RD CF1 CF2 log
+  PLANT="$WORK/plant-swap"
+  rm -rf "$PLANT"
+  mkdir -p "$PLANT/obj" || exit 2
+  cp -R c include "$PLANT/" || exit 2
+  plant "$PLANT/c/core/snap.inc" '#define SNAP_O_snes_dma_active 312856u' '#define SNAP_O_snes_dma_active 312860u' ||
+    { echo "FAIL-REASON: snapshot.control-misapplied the first swap plant did not change snap.inc"; exit 1; }
+  plant "$PLANT/c/core/snap.inc" '#define SNAP_O_snes_dma_channel 312860u' '#define SNAP_O_snes_dma_channel 312856u' ||
+    { echo "FAIL-REASON: snapshot.control-misapplied the second swap plant did not change snap.inc"; exit 1; }
+  RD=$(clang -print-resource-dir 2>/dev/null) || { echo "ENV: clang -print-resource-dir failed" >&2; exit 2; }
+  CF1="-fwrapv -Wall -Wextra -Wunsequenced -fno-stack-protector -O2 -fsanitize=address,undefined -fno-sanitize-recover=all"
+  CF2="-ffreestanding -fno-builtin -nostdinc -isystem $RD/include -mgeneral-regs-only"
+  log="$PLANT/sys.log"
+  if clang $CF1 $CF2 -c "$PLANT/c/core/sys.c" -o "$PLANT/obj/sys.o" > "$log" 2>&1; then
+    control_passed field-swap
+  fi
+  grep -Fq 'serialized field offset/order changed' "$log" ||
+    { echo "FAIL-REASON: snapshot.control-misapplied the field-swap compile failed without the offset/order guard: $(tail -n 5 "$log")"; exit 1; }
+  mark_control field-swap "a same-size swap of two SNAP_O_* values is refused by the static-assert guard"
+}
+
 # ---- main ----
 preflight
 rc=$?
@@ -475,7 +575,22 @@ if [ "$CONTROL" = 0 ]; then
     --snapshot-at end --snapshot-out "$WORK/long470-end.xkqs" || fail_run "straight-through (long470)" "$WORK/long470-a.log"
   plain_equal "$REPLAY" long470 pad "$C_OUT"
   run_point after100 long470 pad afterframe 100 "$C_OUT" "$WORK/long470-a.log" "$WORK/long470-100.xkqs" "$WORK/long470-end.xkqs"
-  echo "SNAPSHOT-ROUNDTRIP ok points=4 (dma20 mid60 queued1 after100) streams=progress,video,audio final-snapshot idempotence perturbation=none"
+  # recording tone900: the original non-silent APU guest. The tone expect file carries the authored handshake
+  # assertions, and --allow-nonsilent-audio (owner option A, 2026-12-10) is the only relaxation: it skips only
+  # the per-byte S0 silence gate for this deliberately sounding guest, on the straight-through AND resumed runs
+  # (the gate applies to every chunk of a resumed run too).
+  mkrec tone900 "$TONE_IMG" 900000 47352 0a52
+  mktoneexpect tone
+  RUN_CONTENT="$TONE_IMG"
+  RUN_AUDIO_OPT="--allow-nonsilent-audio"
+  D_OUT="$WORK/tone900-a"
+  straight "$REPLAY" tone900 tone "$D_OUT" "$WORK/tone900-a.log" --snapshot-at 620 --snapshot-out "$WORK/tone-620.xkqs" \
+    --snapshot-at end --snapshot-out "$WORK/tone-end.xkqs" || fail_run "straight-through (tone900)" "$WORK/tone900-a.log"
+  plain_equal "$REPLAY" tone900 tone "$D_OUT"
+  run_point tone620 tone900 tone tone 620 "$D_OUT" "$WORK/tone900-a.log" "$WORK/tone-620.xkqs" "$WORK/tone-end.xkqs"
+  RUN_CONTENT="$PASS_IMG"
+  RUN_AUDIO_OPT=""
+  echo "SNAPSHOT-ROUNDTRIP ok points=5 (dma20 mid60 queued1 after100 tone620) streams=progress,video,audio final-snapshot idempotence perturbation=none"
   exit 0
 fi
 

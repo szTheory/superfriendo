@@ -138,7 +138,8 @@ payloads, count mismatches, repeated indexes and bounded counter-overflow cases
 must be detected by named assertions or refusal reasons. These synthetic signals
 test the observer only; they do not model machine audio, execute SPC700/DSP/IPL,
 or qualify waveform production. The S0 replay keeps its separate zero-stream
-(no APU traffic) and exact-count assertions.
+(the silent diagnostic guests send no APU traffic; the non-silent tone guest is
+covered by `snapshot-roundtrip`) and exact-count assertions.
 
 `checks/audio-observer.sh --control` bypasses evaluation of the clean signal and
 requires the named signal assertion check to catch that mutation with
@@ -1347,7 +1348,7 @@ by hand, so it is not declared. No other mutant row changed and the mutant count
 ## Phase 11 runner snapshot round trip (plan 11-03, STA-01)
 
 Row `snapshot-roundtrip` (`checks/snapshot-roundtrip.sh`, control `--control`, token `snapshot.roundtrip-differs`; dag row with edges on `gen-l0-repro`, `build-relocate` and
-`s0-source`, no edge on the wildcard rows). It reads the lane's moved sanitized runner (`consumer-build/superfriendo-replay`) and the original S0 PASS and FAIL images; in the lane a
+`s0-source`, no edge on the wildcard rows). It reads the lane's moved sanitized runner (`consumer-build/superfriendo-replay`), the original S0 PASS and FAIL images and the non-silent tone image (ensured from its own ledger-bound family by `scripts/lib/ensure-tone-fixtures.sh`); in the lane a
 non-current prerequisite is an `ENV:` exit (never a rebuild over files other rows read), a standalone run rebuilds as `s0-replay` does. The runner options and the accumulator table
 are in `docs/runner.md`; the sidecar format id is the registry row `snapshot_sidecar_format` (`superfriendo-snapshot-sidecar-v1`).
 
@@ -1361,6 +1362,9 @@ chunk here).
 | `mid60` | same | 60 | frames equal to the previous row, `snes_dma_active` = 0, INIDISP = 0x0F | chunk 60 ends near 82000, after the transfer and before the first frame at 98801 = 1364*262 - 258567 (completes in chunk 73) |
 | `queued1` | end 90000, event at 1619 | 1 | `snes_input_count` == 1 (plan 11-09; read at the offset named `SNAP_O_snes_input_count` in `c/core/snap.inc`) and audio samples counted >= 1 | the event is queued at the top of chunk 1 (1619 <= 1364 + 256) and applies only when the clock reaches 1619; chunk 1 ends at 1400 |
 | `after100` | end 470000, event at 47352 | 100 | frames >= 1 and sidecar `audio_boundary_clock` = 98801 | chunk 100 ends near 136500, after the first frame (time_consumed 98801, the `frame-red` figure of `s0-replay`); the tail completes frame 1 at 98801 + 357368 = 456169 |
+| `tone620` | `tone900`: the original non-silent APU guest (`fixtures/s0/diag-s0-tone.spec`), end 900000, event at 47352 | 620 | the snapshot payload's `audio_ring` section (32768 bytes at `sec_off audio_ring`) has a nonzero byte and the straight-through `audio.s16le` up to `4 * audio_samples_total(row 619)` has a nonzero byte | the frame clock is guest-independent: frame 1 completes at 98801, frame 2 at 456169 and frame 3 at 813537, all before chunk 620 ends near 845680; the APU guest's note is present by the end of frame 3 (`apu.ipl-upload-note` runs exactly three frames), so the ring and the resumed tail are nonzero without assuming the first nonzero sample's exact clock |
+
+The `tone620` point sets `RUN_CONTENT` to the tone image and `RUN_AUDIO_OPT` to `--allow-nonsilent-audio` (owner option A, 2026-12-10) for both the straight-through and resumed runs; the flag skips only the per-byte S0 silence gate for this deliberately sounding guest and the resumed run needs it because the gate applies to every chunk. After `compare_resume` succeeds, `run_point` calls `tone_tail_check` on the resumed `audio.s16le` (the exact tail the comparison uses) and fails with the sub-token `snapshot.tone-silent` when every byte is zero, so the audio comparison cannot pass as a constant of zeros.
 
 Comparisons (all derived from the straight-through run, never from the resumed run), per point: (a) the final snapshot file of the straight-through run equals the resumed run's; (b) the
 progress rows of the resumed run equal the straight-through rows from chunk index N on, byte for byte, indices continuing, and the resumed tail is not empty; (c) `audio.s16le` equals the
@@ -1378,12 +1382,19 @@ would not be enough); `wrong-content` (another image: `resume.content-sha256`; t
 `flipped-bytes` (one byte in the header scalars, WRAM, VRAM, ARAM and the trailer: `resume.snapshot-sha256` while the sidecar still holds the old hash, `snapshot.crc` once the hash is
 recomputed, because CRC-32C covers header and payload; flips that keep a valid CRC need a CRC-32C and stay in the contract case `restore-flip-regions`); `recording-mismatch` (a changed
 event time, and a changed trailing event that differs only in the tail: `resume.recording-sha256`, before any output directory exists); `capture-point-empty` (the dma, queued-input and
-after-frame properties refused on a mid-frame snapshot). The control first proves the clean comparison at `mid60` passes.
+after-frame properties refused on a mid-frame snapshot); `tone-silent` (the tone property refuses the all-zero mid120 snapshot, the branch `run_point` maps to `snapshot.capture-point-empty`); `tone-tail-silent`
+(the silent mid120 resumed tail is refused with `snapshot.tone-silent` by the same `tone_tail_check` the tone point calls); `field-swap` (a copy of `snap.inc` with two same-size `SNAP_O_*` values swapped
+must fail the core compile through the per-field static-assert guard; a compile that succeeds is `snapshot.control-passed`, and a compile that fails without the guard message is `snapshot.control-misapplied`).
+The control first proves the clean comparison at `mid60` passes.
 
-Limits (stated): the diagnostic guests send no APU traffic, so the audio bytes and the ring are all zero and the audio comparison proves the sample counts, not waveform content (the audible
-ring is covered at core level by `snap.capture-queued-audible`); the fourth point `after100` was added to the plan's three because a nonzero `audio_boundary_clock` is otherwise never
-exercised; the shell check cannot recompute CRC-32C, so the id predicted for each flip is `snapshot.crc`; nothing here is a hardware, accuracy or compatibility statement, and the WASI half
-is not run.
+Same-size serialized-field guard. `c/core/snap.inc` carries one `_Static_assert` per `SNAP_O_*` offset, pinning every serialized field offset. A same-size reorder of two fields, which the `sizeof`
+pin cannot see, fails the build. A consistent reorder of the sequential writes in `superfriendo_core_sys_write_state`/`snap_commit` that leaves every macro unchanged is NOT detected by this guard
+and remains a stated limitation; detecting it needs a golden serialized vector, which is out of scope here.
+
+Limits (stated): the four original points use the silent diagnostic guests, so their audio bytes and ring are all zero and their audio comparison proves the sample counts, not waveform content (the
+audible ring is also covered at core level by `snap.capture-queued-audible`); the fifth point `tone620` proves nonzero bytes replay identically and the ring is nonzero, not a specific waveform or any
+audio-fidelity claim; the fourth point `after100` was added to the plan's three because a nonzero `audio_boundary_clock` is otherwise never exercised; the shell check cannot recompute CRC-32C, so
+the id predicted for each flip is `snapshot.crc`; nothing here is a hardware, accuracy or compatibility statement, and the WASI half is not run.
 
 ## Phase 11 snapshot mutants (plan 11-04, STA-01)
 
@@ -1584,12 +1595,13 @@ required lane (`claim-check` requires a PASS record for each in the same run).
 
 | claim | statement (short) | cited rows |
 |-------|-------------------|------------|
-| `state-snapshot-001` | snapshot plus replay of the remainder produces the same progress, video and all-zero audio streams as straight-through replay for original S0 guests | `core-tests`, `core-mutants`, `consumer-ctest`, `snapshot-roundtrip` |
+| `state-snapshot-001` | snapshot plus replay of the remainder produces the same progress, video and audio streams as straight-through replay for original S0 guests, one a non-silent APU guest, on the diagnostic-only model | `core-tests`, `core-mutants`, `consumer-ctest`, `snapshot-roundtrip` |
 | `debug-trace-001` | the trace tool reports the first divergence between two runs of an original guest and reports none for identical runs | `core-tests`, `consumer-ctest`, `trace-determinism`, `trace-diff` |
 
 Wording decisions. Every row 11-03 and 11-06 added stayed in the required lane (measured, none moved to scheduled), so no statement was weakened for that reason. The audio part of the
-snapshot statement is worded as an all-zero stream because the diagnostic guests send no APU traffic: the runner comparison proves sample counts of that stream and audible ring
-content is exercised only by core cases. The scheduled fuzz rows (`fuzz-snapshot-parser`, `fuzz-recording-parser`) and every WASI row are not cited and the claims say so.
+snapshot statement names one non-silent APU guest (quick task 261217-081): `tone620` proves the straight-through and resumed audio bytes are nonzero and replay identically, and the snapshot
+payload's `audio_ring` section is nonzero, so the comparison is not a constant of zeros; the four silent points remain count-only, and the claim makes no waveform-fidelity claim. The
+scheduled fuzz rows (`fuzz-snapshot-parser`, `fuzz-recording-parser`) and every WASI row are not cited and the claims say so.
 The long caveat is the first `not_tested` line of each claim (model-state restore of the diagnostic machine only, chunk boundaries only, CRC-32C is accidental-damage protection and
 identity rides on the sidecar SHA-256; a step is one advance call and not an instruction, text of the model machine only, a one-clock shift may not diverge, resumed runs are not
 traced, no hardware trace comparison); the remaining lines carry the D-07 and ADV-18 limits (versions, other profiles, no native-versus-WASM equality, fuzz limits, the runner and trace

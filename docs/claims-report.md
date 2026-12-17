@@ -284,10 +284,10 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: snapshot plus replay of the remainder produces the same progress, video and all-zero audio streams as straight-through replay for original S0 guests on the diagnostic-only model
+- statement: snapshot plus replay of the remainder produces the same progress, video and audio streams as straight-through replay for original S0 guests, one a non-silent APU guest, on the diagnostic-only model
 - evidence: core-tests (inventory rung L0), core-mutants (inventory rung L0), consumer-ctest (inventory rung L0), snapshot-roundtrip (inventory rung L0)
 - not tested (8):
-  - model-state restore of the diagnostic S0 machine only: the snapshot is taken at runner chunk boundaries only (four captured points), audible audio ring content is exercised only at core level (the diagnostic guests send no APU traffic, so the runner comparison proves sample counts of an all-zero stream), restoring a hardware save state or a battery file is not claimed, and the CRC-32C in the file is accidental-damage protection only (identity is carried by the SHA-256 of content and recording in the runner sidecar)
+  - model-state restore of the diagnostic S0 machine only: the snapshot is taken at runner chunk boundaries only (five captured points), the fifth (tone620) proves the straight-through and resumed audio bytes of one original non-silent APU guest are nonzero and replay byte-identically with a nonzero snapshot audio_ring section, with no waveform-fidelity claim, while the four silent points remain count-only (their guests send no APU traffic), restoring a hardware save state or a battery file is not claimed, and the CRC-32C in the file is accidental-damage protection only (identity is carried by the SHA-256 of content and recording in the runner sidecar)
   - this is a model self-consistency statement (L0) about the model machine, not a statement about any hardware, console revision or save-state behaviour of a console
   - other profiles and regions, cartridges with SRAM or coprocessors, commercial or third-party content, hardware save states or battery files
   - snapshots from other builds or versions (the format id is superfriendo-save-v1 and there is no cross-version promise; a mismatch is refused), taking a snapshot at a non-chunk boundary (refused by design), host input timing beyond the recording

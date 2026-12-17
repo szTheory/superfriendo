@@ -83,7 +83,9 @@ successful run writes neither file and prints no `FAULT:` line.
 The current profile reports `hardware_accuracy=model-not-qualified`,
 `audio=dsp-model-native-32khz`, and `ipl=clean-room-original`. The audio payload is the
 raw S16LE stereo stream of the integrated S-DSP model at its native 32 kHz rate, never
-resampled; a recording whose guest sends no APU traffic yields all-zero samples. The IPL is an original
+resampled; a recording whose guest sends no APU traffic yields all-zero samples, while the original
+non-silent tone guest (`fixtures/s0/diag-s0-tone.spec`) yields nonzero samples (nonzero bytes, not a
+waveform-fidelity claim). The IPL is an original
 clean-room routine, not the Nintendo IPL (boot timing and post-boot state are not claimed equivalent), and the DSP
 interpolation is an original B-spline, not the hardware gaussian table. A matching hash
 proves artifact identity only; it does not prove content permission, hardware
@@ -348,7 +350,8 @@ the package-bound record is validated against the installed manifest and exact
 workload bytes. Missing-runner, source-path substitution, copied-prefix,
 tampered-manifest and corrupt-payload controls must be rejected before they can
 produce successful run evidence. The current S0 output is the DSP model's stream
-(all zero for the diagnostic and scenario guests, which send no APU traffic) and model-not-qualified evidence.
+(all zero for the silent diagnostic and scenario guests, which send no APU traffic; nonzero for the
+original non-silent tone guest) and model-not-qualified evidence.
 
 ## WASI second-target determinism check
 
