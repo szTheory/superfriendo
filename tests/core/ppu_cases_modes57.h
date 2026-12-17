@@ -86,6 +86,12 @@
  *   Control CGADSUB = 0x00 -> (3,4) = COL_RED, (2,4) = 0x4000.
  * Pre-fix (no Mode 6 colour math): the odd pixel is the un-mathed main composite COL_RED in both paths, so the 0x0000
  * and 0x087F assertions fail. The restored fixed-colour state re-reads (3,4) 0x087F after one extra unchanged frame.
+ *
+ * Priority-1 path (the packed-layer rule): BG1 word 0 becomes 0x2401 (tile 1 palette 1 priority 1). Mode 6 has no BG2,
+ * so a priority-1 BG1 tile must still take CGADSUB bit 0; reading the map priority as the layer would take bit 1
+ * instead. With the fixed-colour operand still set and CGADSUB = 0x01 (BG1 enable), the odd pixel at (3,4) is
+ * RED (31,0,0) + (5,3,2) = (31,3,2) = 0x087F. Control CGADSUB = 0x02 (BG2 bit) leaves (3,4) the un-mathed COL_RED.
+ * The pre-fix encoding fails both assertions in opposite directions (0x01 gives COL_RED, 0x02 gives 0x087F).
  */
 static void case_ppu_mode6_color_math(void) {
   uint8_t *image;
@@ -128,6 +134,13 @@ static void case_ppu_mode6_color_math(void) {
   CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);
   ppu_run_frames(s, 1u); /* same-pixel re-read after one extra unchanged frame */
   CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);
+  /* Priority-1 path: the map priority bit must not select the colour-math layer (Mode 6 has no BG2). */
+  vram_put(s, 0x0000u, 0x01u, 0x24u); /* BG1 word 0: 0x2401 tile 1 palette 1 priority 1 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu); /* still CGADSUB bit 0: RED + fixed (5,3,2) */
+  pw(s, 0x31u, 0x02u); /* control: CGADSUB bit 1 (BG2) must not enable a priority-1 BG1 tile */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == COL_RED);
   free(snes);
   free(image);
 }

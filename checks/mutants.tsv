@@ -703,7 +703,7 @@ sys-m0-bg16	c/core/sys.c	uint32_t big = (s->snes_ppu_bgmode >> (4u + bg)) & 1u;	
 #     sys-win-empty-swapped are the identity here (W1 is always enabled, logic is never 3 and no window has
 #     left > right).
 sys-m0-bg-count	c/core/sys.c	uint32_t bg_count = mode == 0u ? 4u : (mode == 1u ? 3u : 2u);	uint32_t bg_count = mode == 0u ? 2u : (mode == 1u ? 3u : 2u);	core=ppu.mode0-bg2-4,ppu.mode0-bg16,ppu.mode0-bg4sc,ppu.mode0-math,ppu.mode0-mosaic,ppu.mode0-priority,ppu.mode0-scroll,ppu.mode0-window
-sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u + bg * 2u]	core=ppu.mode0-priority
+sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u + bg * 2u]	core=ppu.mode0-priority,ppu.obj-mode0
 #
 # Task 2 rows (EXPECT_MUTANTS 112):
 #   sys-m0-math-bg4 (`en = (adsub >> layer) & 1u` -> `en = layer == 3u ? 0u : ...`): the layer-3 (BG4) colour-math
@@ -748,3 +748,97 @@ sys-m0-mosaic-mask	c/core/sys.c	mode == 0u ? 0x0Fu :	mode == 0u ? 0x00u :	core=p
 #       nibble 1 is the identity under `& 0x7u`).
 sys-m0-bg34-nba	c/core/sys.c	uint32_t nba = bg < 2u ? s->snes_ppu_bg12nba : s->snes_ppu_bg34nba;	uint32_t nba = s->snes_ppu_bg12nba;	core=ppu.mode0-bg2-4,ppu.mode0-bg4sc
 sys-m0-bg4sc	c/core/sys.c	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg4sc)	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg3sc)	core=ppu.mode0-bg4sc
+#   Phase 60 plan 60-02 task 1 (OBJ-03, OAM priority rotation; 114 -> 116). Both rows were derived by hand from the
+#   ppu.obj-rotation operands before the sweep; no other case enables rotation (every other $2103 write is the
+#   oam_load reload with bit 7 clear, where start = 0 whatever the base), so each set is exactly that one case.
+#   sys-obj-rotation-base (the sprite index read as the word address, >> 1): $2102=$80 stores address 0x100, so the
+#     mutant captures base 0 instead of 64; line 12 starts at 12 and sprite 12 (position 0) beats sprite 5 (120) at
+#     x 20..23, so (21,12) is RED where GREEN is expected.
+#   sys-obj-rotation-advance (the base without the per-line + y): line 12 starts at 64 instead of 76, so sprite 70
+#     (position 6) beats sprite 80 (16) at x 60..63 and (61,12) is BLUE where YELLOW is expected.
+sys-obj-rotation-base	c/core/sys.c	(((s->snes_ppu_oam_addr >> 2) & 0x7Fu) << 3)	(((s->snes_ppu_oam_addr >> 1) & 0x7Fu) << 3)	core=ppu.obj-rotation
+sys-obj-rotation-advance	c/core/sys.c	start = rot != 0u ? (prio_base + y) & 127u : 0u;	start = rot != 0u ? prio_base & 127u : 0u;	core=ppu.obj-rotation
+#   Phase 60 plan 60-02 task 2 (OBJ-04, OBJ-05 flags; 116 -> 121). Each declared set was derived by hand from the
+#   two case scenes and the pass structure before the sweep.
+#   sys-obj-timeover-limit (budget > 34 becomes > 35): ppu.obj-timeover's crowded line allocates 33 before sprite 0,
+#     then 33 + 2 = 35 is admitted, so sprite 0 draws GREEN at (4,12) where the backdrop is expected and time_over
+#     is never set. ppu.obj-rangeover allocates 32 tiles and ppu.obj-limit 32, both under either ceiling.
+#   sys-obj-timeover-order (reverse becomes forward): the crowded line drops at position 18 (35 tiles) with
+#     first_survivor 19 > cut 18, so pass 3 draws nothing and (20,12) is the backdrop instead of sprite 1 RED.
+#     ppu.obj-rangeover (32 selected tiles) and ppu.obj-limit never reach the limit in either direction.
+#   sys-obj-timeover-flag (time_over never set): ppu.obj-timeover asserts bit 0 set and, in control (c), cleared;
+#     no other case reads the bit.
+#   sys-obj-rangeover-flag (range_over never set): ppu.obj-rangeover asserts bit 1 set and, in its control, cleared;
+#     ppu.obj-timeover asserts bit 1 clear in both scenes, so the missing set never reaches it.
+#   sys-obj-flags-clear (the line-0 clear becomes a no-op): ppu.obj-timeover's control (a) asserts time_over clear
+#     after a crowded field and its control (c) asserts both bits clear with every sprite parked; ppu.obj-rangeover's
+#     control asserts range_over clear after the 33-sprite field. Both cases fail; no other case reads the flags.
+sys-obj-timeover-limit	c/core/sys.c	if (budget + t > SNES_OBJ_TIME_LIMIT)	if (budget + t > SNES_OBJ_TIME_LIMIT + 1u)	core=ppu.obj-timeover
+sys-obj-timeover-order	c/core/sys.c	for (p = cut + 1u; p-- > 0u;)	for (p = 0u; p <= cut; p++)	core=ppu.obj-timeover
+sys-obj-timeover-flag	c/core/sys.c	s->snes_ppu_stat |= SNES_PPU_STAT_TIME_OVER;	s->snes_ppu_stat |= 0u;	core=ppu.obj-timeover
+sys-obj-rangeover-flag	c/core/sys.c	s->snes_ppu_stat |= SNES_PPU_STAT_RANGE_OVER;	s->snes_ppu_stat |= 0u;	core=ppu.obj-rangeover
+sys-obj-flags-clear	c/core/sys.c	s->snes_ppu_stat &= ~0x3u;	s->snes_ppu_stat &= ~0u;	core=ppu.obj-rangeover,ppu.obj-timeover
+#   Phase 60 plan 60-03 task 1 (OBJ-01, the per-mode ranked OBJ candidate; 121 -> 123). Both rows were derived by
+#   hand from the ppu.obj-mode2 operands before the sweep.
+#   sys-obj-mode2345-rank (Modes 2-4 select k_m0_rank instead): the only contested priority where the two tables
+#     differ is op=1 (k_mode2345_rank 7, k_m0_rank 6); ppu.obj-mode2's (4,4) OBJ.1 probe ties BG1 low at 6 and loses
+#     (the loop needs rank > best_rank), so the expected RED becomes GREEN. Mode 0 selects k_m0_rank, where the
+#     substitution is the identity, and no Mode 3/4 scene contests op=1.
+#   sys-obj-allmode-call (the unconditional scan becomes the old Mode 1/7 gate): ppu.obj-mode2's OBJ pixels need the
+#     scan in Mode 2, so (4,4) is the BG1 GREEN where RED is expected. Every existing OBJ case is Mode 1 and still
+#     calls the scan; the declared set grows with each later case the gate affects (task 2 adds ppu.obj-mode0,
+#     task 3 adds ppu.obj-mode3 and ppu.obj-mode4, plan 60-04 adds the two hires cases and plan 60-05 ppu.obj-direct).
+sys-obj-mode2345-rank	c/core/sys.c	: k_mode2345_rank[op]);	: k_m0_rank[op]);	core=ppu.obj-mode2
+sys-obj-allmode-call	c/core/sys.c	snes_obj_line(s, y);	if (mode == 1u || mode == 7u) snes_obj_line(s, y);	core=ppu.obj-mode0,ppu.obj-mode2,ppu.obj-mode3,ppu.obj-mode4,ppu.obj-mode5-hires,ppu.obj-mode6-hires,ppu.obj-direct
+#   Phase 60 plan 60-03 task 2 (OBJ-01, the Mode 0 twelve-level order; 123 -> 124).
+#   sys-obj-mode0-rank (the Mode 0 branch selects k_m1_rank[prio3] instead): with row 0, OBJ priority 3 becomes 10, so
+#     ppu.obj-mode0's (20,4) loses to BG1 high (11) and turns GREEN where BLUE is expected (its (4,4) OBJ.2 also drops
+#     from 9 to 7 and loses). No other Mode 0 case enables OBJ in TM, and ppu.obj-mode2 selects k_mode2345_rank.
+#   sys-obj-allmode-call's set above now also names ppu.obj-mode0: its OBJ pixels need the unconditional scan in Mode 0.
+sys-obj-mode0-rank	c/core/sys.c	mode == 0u ? k_m0_rank[op]	mode == 0u ? k_m1_rank[prio3][op]	core=ppu.obj-mode0
+#   Phase 60 plan 60-03 task 3 (OBJ-01, Modes 3 and 4 over 8bpp BG1; no new row). ppu.obj-mode3 and ppu.obj-mode4
+#   contest only OBJ priorities 2 and 3, where k_mode2345_rank and k_m0_rank agree (9 and 12), and their priority-0
+#   controls lose to BG1 low under either table (5 or 3 against 6), so sys-obj-mode2345-rank keeps its one-case set.
+#   Both new cases need the unconditional scan, so sys-obj-allmode-call's set above grew to four cases; it grows again
+#   with plan 60-04's two hires cases and plan 60-05's ppu.obj-direct.
+#   Phase 60 plan 60-04 task 1 (OBJ-01, OBJ-02, the 256-dot hires OBJ at the hires column; 124 -> 127). Each set was
+#   derived by hand from the ppu.obj-mode5-hires operands before the sweep.
+#   sys-obj-hires-column (the hires OBJ candidate reads the scratch at the source column instead of the hires column):
+#     ppu.obj-mode5-hires' sprite sits at model 20..35, so reading snes_line_obj_color[src] (source 10) finds no
+#     sprite and (20,4)/(21,4) stay MAGENTA/GREEN instead of RED. No other case enables OBJ in a hires mode, so its
+#     set is exactly this case (task 2 extends it to ppu.obj-mode6-hires).
+#   sys-obj-256dot (the 256-dot doubling becomes the plain source column): mx = px writes model 10..18 instead of
+#     20..35, so (20,4)/(21,4) stay BG and the sprite never reaches (33,4). Task 2 extends the set to the Mode 6 case.
+#   sys-obj-m5-prio-bit (the Mode 5 packed bit-11 priority carry is dropped): the priority-1 BG1 tile at (33,4) reads
+#     priority 0 -> rank 6, so the sprite's rank 9 wins and (33,4) turns RED where GREEN is expected. Every other Mode
+#     5 case uses priority-0 tiles, where the two returns are identical, so its set is exactly this case.
+sys-obj-hires-column	c/core/sys.c	if ((mode == 5u || mode == 6u) && (s->snes_line_obj_color[x] != 0u) &&	if ((mode == 5u || mode == 6u) && (s->snes_line_obj_color[src] != 0u) &&	core=ppu.obj-mode5-hires,ppu.obj-mode6-hires
+sys-obj-256dot	c/core/sys.c	mx = px * 2u;	mx = px;	core=ppu.obj-mode5-hires,ppu.obj-mode6-hires
+sys-obj-m5-prio-bit	c/core/sys.c	((idx & 0xFFu) | (bg << 8) | (((idx >> 8) & 1u) << 11))	((idx & 0xFFu) | (bg << 8))	core=ppu.obj-mode5-hires
+#   Phase 60 plan 60-04 task 2 (OBJ-01, OBJ-02, the Mode 6 documented order and backdrop rank; 127 -> 128).
+#   sys-obj-m6-backdrop (the Mode 6 backdrop test reads bg == 4u instead of bg == 5u): ppu.obj-mode6-hires' control
+#     (c) places a priority-0 sprite (rank 5) over the cleared BG1 word $0408; the backdrop column reads bg 5, so the
+#     mutant computes k_m6_rank[4 + ((0x500 >> 11) & 1)] = k_m6_rank[4] = 6 and the sprite loses, turning (128,4) from
+#     CYAN to the backdrop. Every other Mode 6 pixel in the case reads bg 0, where both expressions agree. No table-swap
+#     row is declared for k_m6_rank because its six entries are exactly the first six of k_mode2345_rank, so a swap
+#     substitution is the identity and would survive.
+sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + ((packed >> 11) & 1u)]	bg == 4u ? 0u : k_m6_rank[4u + ((packed >> 11) & 1u)]	core=ppu.obj-mode6-hires
+#   Phase 60 plan 60-05 task 2 (the phase-close lane reconciliation). The full required lane's shard 2 observed
+#   sys-m0-rank caught by ppu.mode0-priority AND ppu.obj-mode0, so the declared set gains ppu.obj-mode0. Hand
+#   derivation: the mutant drops the Mode 0 tile-priority bit, so BG1 high (k_m0_rank[5] = 11) reads BG1 low
+#   (k_m0_rank[4] = 8); ppu.obj-mode0's (12,4) expects BG1 high 11 > OBJ2 9 GREEN and becomes RED because OBJ2 9 >
+#   8. The case landed in plan 60-03 after this row's set was written, so the stale set went unnoticed until the
+#   phase-close lane (plans 60-02..60-04 did not run it). No other Mode 0 case changes.
+#
+#   Phase 60 plan 60-05 task 1 (OBJ-05, the direct-colour OBJ gate; 128 -> 129). Derived by hand from the
+#   ppu.obj-direct and ppu.mode7-obj operands before the sweep.
+#   sys-math-direct-obj-gate (the direct-colour gate widens from layer 0 to layer 0 or 4): only an OBJ win (layer 4)
+#     is newly direct-coloured, and the group is 0 for a layer-4 win, so ppu.obj-direct's (4,4) becomes
+#     snes_direct_color(129, 0) = 0x4004 instead of CGRAM 129 RED and ppu.mode7-obj's CGWSEL control (20,20) becomes
+#     snes_direct_color(147, 0) = 0x410C instead of CGRAM 147 YELLOW. No other case combines CGWSEL bit 0 with an OBJ
+#     win: ppu.mode3-direct-color and ppu.mode4-direct-color enable BG1 only, ppu.mode7-extbg wins at BG2 (layer 1),
+#     and ppu.m7-direct-color, ppu.mode1-direct-color-scope and the Mode 3/4 BG1 sub-operand checks win at layer 0
+#     (Mode 1 never sets `direct`), so the widened gate leaves them unchanged. A layer <= 4u substitution is NOT
+#     declared: it would also direct-colour the layer-1 BG2 wins in ppu.mode3-direct-color, ppu.mode4-direct-color and
+#     ppu.mode7-extbg, making the observed set larger than the declared one.
+sys-math-direct-obj-gate	c/core/sys.c	uint32_t main_rgb = (direct != 0u && layer == 0u) ?	uint32_t main_rgb = (direct != 0u && (layer == 0u || layer == 4u)) ?	core=ppu.mode7-obj,ppu.obj-direct
