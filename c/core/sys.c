@@ -2123,8 +2123,11 @@ static uint32_t snes_m1_color(const superfriendo_core_sys *s, uint32_t x, uint32
  * applies the documented hires colour math to the odd (main) pixel only: it is the main-screen target at the
  * source column, so snes_apply_color gives it the sub-screen composite operand when CGWSEL bit 1 is set (otherwise
  * the fixed colour) and its per-channel add/subtract, half, clip/prevent and clamp rules; the even (sub) pixel
- * keeps the raw sub composite. The composition is done once here and the math applied once, never recomposed. Mode 5 and pseudo-hires keep the raw path (the sub screen there is the
- * interleaved second layer, not a colour-math operand). The ares both-parity blend with its one-pixel lag and
+ * keeps the raw sub composite. The composition is done once here and the math applied once, never recomposed. Mode 5
+ * (plan 58-04) applies the documented fixed-colour math to the same main (odd) pixel through snes_apply_color at the
+ * source column; its even (sub) pixel keeps the raw sub composite, and screen add/sub in Mode 5 is not modelled
+ * (the sources say it must not be used). Pseudo-hires keeps the raw path (the sub screen there is the interleaved
+ * second layer, not a colour-math operand). The ares both-parity blend with its one-pixel lag and
  * the wiki "not practical" note are stated not_tested alternatives. */
 static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uint32_t y) {
   uint32_t src = x >> 1;
@@ -2136,7 +2139,7 @@ static uint32_t snes_hires_color(const superfriendo_core_sys *s, uint32_t x, uin
   uint32_t mode = s->snes_ppu_bgmode & 7u;
   uint32_t direct = ((mode == 7u || mode == 3u || mode == 4u) && (cgwsel & 1u) != 0u) ? 1u : 0u;
   uint32_t group = ((mode == 3u || mode == 4u) && layer == 0u) ? ((packed >> 11) & 7u) : 0u;
-  if (mode == 6u && screen == 0u) return snes_apply_color(s, src, y, packed);
+  if ((mode == 5u || mode == 6u) && screen == 0u) return snes_apply_color(s, src, y, packed);
   return (direct != 0u && layer == 0u) ? snes_direct_color(idx, group) : snes_cgram_color(s, idx);
 }
 

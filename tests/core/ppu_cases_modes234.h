@@ -1,5 +1,5 @@
 /*
- * ppu_cases_modes234.h - Modes 2-4 completeness diagnostics (plans 58-02/58-03; MODE-12, MODE-13, MODE-14, MODE-15).
+ * ppu_cases_modes234.h - Modes 2-4 completeness diagnostics (plans 58-02/58-03/58-04; MODE-12, MODE-13, MODE-14, MODE-15, MODE-16, MODE-17).
  * Included by core_tests.c after ppu_cases_mosaic.h. Same rules as the other PPU case headers: original in-test
  * register scripts and tiles
  * (the tiles and colours come from an original generated fixture, replayed by ppu_fixture_apply), hand-derived
@@ -774,6 +774,69 @@ static void case_ppu_mode4_opt_left(void) {
   vram_put(s, 0x0802u, 0x08u, 0x00u); /* bit 14 clear */
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 24u, 4u) == COL_RED);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-16: Mode 5 fixed-colour colour math on the main (odd) hires pixel ----
+ * Documented basis (snes.nesdev.org/wiki/Backgrounds; snes.nesdev.org/wiki/PPU_registers; v1.13 FEATURES §1.2):
+ * Mode 5 is forced hires with BG1 4bpp on the main screen and BG2 2bpp on the sub screen; model column x is hires
+ * column x, the source column is x>>1, even = sub and odd = main. The documented colour-math target is the main
+ * screen, and only the fixed-colour operand is to be used in Mode 5 (screen add/sub "should not be used"). The odd
+ * pixel is therefore the main-screen target at the source column, mathed through snes_apply_color with the fixed
+ * colour operand (CGWSEL bit 1 clear) and its per-channel add/subtract, half, clip/prevent and clamp rules; the even
+ * (sub) pixel keeps the raw sub composite. The composition is done once and the math applied once, never recomposed.
+ * Screen add/sub in Mode 5 is not_tested (the sources forbid it); hardware is not tested.
+ *
+ * Scene: BGMODE=$05, TM=$01 (BG1 main), TS=$02 (BG2 sub), BG1SC=$00, BG2SC=$04, BG12NBA=$32 (BG1 4bpp characters
+ * at $4000, BG2 2bpp at $6000), all scroll zero. The fixture writes CGRAM 0-8 and the BG1 main tile 1 (solid pixel
+ * 1, palette 0 -> CGRAM 1 RED) and the BG2 sub tile 1 (solid pixel 3, palette 0 -> CGRAM 3 BLUE). BG1 row 0 is a
+ * uniform map of entry 0x0001 and BG2 row 0 of entry 0x0001.
+ *
+ * Hand derivation (odd source 1 at (3,4), even source 1 at (2,4); fixed colour (5,3,2); CGADSUB = 0x01 enables
+ * layer 0 = BG1, add, no half):
+ *   (3,4) odd: main composite CGRAM 1 = RED (31,0,0); (31,0,0) + (5,3,2) = (36,3,2) clamped to (31,3,2)
+ *     = 31 + 3*32 + 2*1024 = 0x087F.
+ *   (2,4) even: the raw sub composite = CGRAM 3 = BLUE (0x7C00), never mathed.
+ * Pre-fix (Mode 6-only gate): the odd pixel is the un-mathed main composite RED, so the 0x087F assertion fails.
+ * Controls: CGADSUB = 0x00 makes (3,4) the raw CGRAM 1 RED; changing the fixed green from 3 to 1 moves (3,4) by
+ * exactly that operand to (31,1,2) = 0x083F; neither control moves the even (2,4) pixel. The restored state
+ * re-reads (3,4) 0x087F after one extra unchanged frame (the render path is a pure function of machine state).
+ */
+static void case_ppu_mode5_color_math(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x05u, 0x01u, 0x00u, 0x04u, 0x32u, "ppu-mode5-math", &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x2Du, 0x02u); /* TS: BG2 on the subscreen (the even hires pixel) */
+  ppu_map_fill(s, 0x0000u, 0x0001u, 32u); /* BG1 row 0: tile 1 palette 0 (main) */
+  ppu_map_fill(s, 0x0400u, 0x0001u, 32u); /* BG2 row 0: tile 1 palette 0 (sub) */
+  pw(s, 0x30u, 0x00u); /* CGWSEL: fixed-colour operand, no direct colour */
+  pw(s, 0x32u, 0x25u); /* fixed colour red 5 */
+  pw(s, 0x32u, 0x43u); /* fixed colour green 3 */
+  pw(s, 0x32u, 0x82u); /* fixed colour blue 2 */
+  pw(s, 0x31u, 0x01u); /* CGADSUB: BG1 (layer 0) enable, add, no half */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);  /* odd main RED + (5,3,2) = (31,3,2) */
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE); /* even sub raw CGRAM 3 */
+  /* Control: CGADSUB = 0 -> the odd pixel is the un-mathed main composite; the even pixel does not move. */
+  pw(s, 0x31u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE);
+  /* Changed fixed colour: green 3 -> 1 -> the odd pixel moves by exactly that operand. */
+  pw(s, 0x32u, 0x41u); /* fixed colour green 1 */
+  pw(s, 0x31u, 0x01u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x083Fu);  /* (31,0,0) + (5,1,2) = (31,1,2) */
+  CHECK(ppu_pixel(s, 2u, 4u) == COL_BLUE); /* CGADSUB and the fixed colour never move the even pixel */
+  /* Restore the plan's fixed colour and re-read the same pixel after one extra unchanged frame. */
+  pw(s, 0x32u, 0x43u); /* fixed colour green 3 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);
+  ppu_run_frames(s, 1u);
+  CHECK(ppu_pixel(s, 3u, 4u) == 0x087Fu);
   free(snes);
   free(image);
 }

@@ -198,6 +198,7 @@ ppu.mode4-opt-left
 ppu.mode5-bg16-flip-wrap
 ppu.mode5-bg16-quadrants
 ppu.mode5-bg16-scroll-mapsize
+ppu.mode5-color-math
 ppu.mode5-hires
 ppu.mode6-bg16-flip-wrap
 ppu.mode6-bg16-opt

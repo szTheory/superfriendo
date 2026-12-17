@@ -629,3 +629,12 @@ sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 3
 #       & 0x7u substitution is the identity.
 sys-mode234-mosaic-mask	c/core/sys.c	mode == 1u ? 0x07u : 0x03u	mode == 1u ? 0x07u : 0x00u	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic
 sys-opt-leftmost	c/core/sys.c	if (col == 0u) return 0xFFFFFFFFu;	if (col == 0u) return 0u;	core=ppu.mode2-opt-left,ppu.mode4-opt-left
+#
+# Phase 58 plan 58-04 ruling (MODE-16, MODE-17): this plan adds two rows (105 -> 107); task 1 adds
+#   sys-mode5-math-gate (EXPECT_MUTANTS 106) and task 2 adds sys-modes56-mosaic (107).
+#   sys-mode5-math-gate (`if ((mode == 5u || mode == 6u) && screen == 0u) return snes_apply_color(...)` ->
+#     `if (mode == 6u && screen == 0u) ...`): Mode 5 stops applying the fixed-colour math on its main (odd) hires
+#     pixel, so the odd pixel is the raw CGRAM composite. Only ppu.mode5-color-math enables colour math in a Mode 5
+#     scene (CGADSUB = 0x01); ppu.mode5-hires and every other Mode 5 case leave CGADSUB at 0, where snes_apply_color
+#     returns the same CGRAM colour as the raw path, and ppu.mode6-color-math still takes the Mode 6 branch.
+sys-mode5-math-gate	c/core/sys.c	if ((mode == 5u || mode == 6u) && screen == 0u) return snes_apply_color(s, src, y, packed);	if (mode == 6u && screen == 0u) return snes_apply_color(s, src, y, packed);	core=ppu.mode5-color-math
