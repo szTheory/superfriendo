@@ -357,3 +357,128 @@ static void case_ppu_mode4_bg16(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-13: the 8x8 64x64-map probes shared by the three map64 cases ----
+ * The case writes screen 0/1/2/3 word 0 (0x0000/0x0400/0x0800/0x0C00) with the depth's tiles 0/1/2/3, which are
+ * solid pixels 1/2/3/4 -> CGRAM 1/2/3/4 (RED/GREEN/BLUE/YELLOW), and starts at HOFS=VOFS=0 with BG1SC=$03 (64x64:
+ * hs=vs=2, extent 2 * 256 - 1 = 511 source pixels for 8x8).
+ * Hand derivation (shift 3, so the screen bit is bit 8 of x+HOFS and y+VOFS; screen = hbit + vbit * hs):
+ *   (0,0), HOFS 0, VOFS 0: screen 0 -> word 0x0000 -> RED.
+ *   HOFS 256: x+HOFS = 256 -> bit 8 set -> screen 1 -> word 0x0400 -> GREEN.
+ *   HOFS 0, VOFS 256: y+VOFS = 256 -> bit 8 set -> screen 0 + 2 = 2 -> word 0x0800 -> BLUE. The probe row stays
+ *     y = 0 inside the 224-line frame; the screen row bit comes from y + VOFS.
+ *   HOFS 256, VOFS 256: screen 1 + 2 = 3 -> word 0x0C00 -> YELLOW.
+ * Control: BG1SC bits 1-0 cleared (32x32: hs=vs=1, extent 255); HOFS 256 wraps to 0 -> screen 0 -> RED, and the
+ *   pixel is no longer YELLOW.
+ */
+static void ppu234_map64_probe(superfriendo_core_snes *snes) {
+  superfriendo_core_sys *s = &snes->state;
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x01u); /* HOFS 256 */
+  CHECK(s->snes_ppu_hofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN);
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x00u); /* HOFS 0 */
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x01u); /* VOFS 256 */
+  CHECK(s->snes_ppu_vofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_BLUE);
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x01u); /* HOFS 256 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_YELLOW);
+  /* Control: 32x32 map, HOFS 256 wraps to screen 0. */
+  pw(s, 0x07u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_YELLOW);
+}
+
+/* ---- MODE-13: Mode 2 64x64 maps, including the 16x16 doubled extent ----
+ * BGMODE=$02 (8x8), TM=$01, BG1SC=$03 (64x64), BG12NBA=$31 (BG1 4bpp characters at $2000), all scroll zero. The
+ * fixture writes tiles 0x100-0x103 (solid pixels 1/2/3/4 -> CGRAM 1/2/3/4). The case writes screen 0/1/2/3 word 0 =
+ * 0x0100/0x0101/0x0102/0x0103. The shared probe asserts screen selection and the 32x32 control (see its comment).
+ * 16x16 sub-scene: BGMODE=$12 selects BG1 16x16, so a screen covers 512x512 source pixels and BG1SC=$03 doubles the
+ * extent to 2 * 512 - 1 = 1023. HOFS 512 -> x+HOFS = 512, bit 9 set -> screen 1 -> word 0x0400 = 0x0101, whose
+ * top-left quadrant is tile 0x101 -> pixel 2 -> GREEN. Control: BG1SC=$00 (hs=1, extent 1 * 512 - 1 = 511) makes
+ * HOFS 512 wrap to screen 0 -> word 0x0000 = 0x0100 -> RED, so the doubled extent is what selects screen 1. The
+ * $210D register is 10-bit (the write handler masks with 0x3FF), so a HOFS of 1024 cannot be loaded and the
+ * 1023-pixel wrap point is not reachable by a register write; this is a stated model limit of the probe.
+ */
+static void case_ppu_mode2_map64(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x02u, 0x01u, 0x03u, 0x04u, 0x31u, "ppu-modes234-map64", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x00u, 0x01u); /* screen 0 word 0: tile 0x100 */
+  vram_put(s, 0x0400u, 0x01u, 0x01u); /* screen 1 word 0: tile 0x101 */
+  vram_put(s, 0x0800u, 0x02u, 0x01u); /* screen 2 word 0: tile 0x102 */
+  vram_put(s, 0x0C00u, 0x03u, 0x01u); /* screen 3 word 0: tile 0x103 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  ppu234_map64_probe(snes);
+  /* 16x16 sub-scene: restore the 64x64 map, clear VOFS, set BG1 16x16 and HOFS 512. */
+  pw(s, 0x07u, 0x03u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x00u); /* VOFS 0 */
+  pw(s, 0x05u, 0x12u); /* BG1 16x16 */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x02u); /* HOFS 512 */
+  CHECK(s->snes_ppu_hofs[0] == 512u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN); /* screen 1, tile 0x101 */
+  /* Control: BG1SC=$00 (32x32, extent 512) makes HOFS 512 wrap to screen 0. */
+  pw(s, 0x07u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_GREEN);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-13: Mode 3 64x64 maps ----
+ * BGMODE=$03, TM=$01, BG1SC=$03 (64x64), BG12NBA=$30 (BG1 8bpp characters at $0000). The fixture writes tiles
+ * 0x200-0x203 as solid pixels 1/2/3/4 -> CGRAM 1/2/3/4. The case writes screen 0/1/2/3 word 0 =
+ * 0x0200/0x0201/0x0202/0x0203; the shared probe asserts the same screen arithmetic as ppu.mode2-map64.
+ */
+static void case_ppu_mode3_map64(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x03u, 0x01u, 0x03u, 0x04u, 0x30u, "ppu-modes234-map64", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x00u, 0x02u); /* screen 0 word 0: tile 0x200 */
+  vram_put(s, 0x0400u, 0x01u, 0x02u); /* screen 1 word 0: tile 0x201 */
+  vram_put(s, 0x0800u, 0x02u, 0x02u); /* screen 2 word 0: tile 0x202 */
+  vram_put(s, 0x0C00u, 0x03u, 0x02u); /* screen 3 word 0: tile 0x203 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  ppu234_map64_probe(snes);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-13: Mode 4 64x64 maps ----
+ * BGMODE=$04, TM=$01, BG1SC=$03 (64x64), BG12NBA=$30 (BG1 8bpp characters at $0000). The fixture writes tiles
+ * 0x200-0x203 as solid pixels 1/2/3/4 -> CGRAM 1/2/3/4. The case writes screen 0/1/2/3 word 0 =
+ * 0x0200/0x0201/0x0202/0x0203; the shared probe asserts the same screen arithmetic as ppu.mode2-map64. Mode 4's
+ * BG3 offset table is the BG1 map at word 0, whose entries 0x0200-0x0203 leave bits 13/14 clear, so no OPT override
+ * applies (a stated model rule).
+ */
+static void case_ppu_mode4_map64(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x04u, 0x01u, 0x03u, 0x04u, 0x30u, "ppu-modes234-map64", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x00u, 0x02u); /* screen 0 word 0: tile 0x200 */
+  vram_put(s, 0x0400u, 0x01u, 0x02u); /* screen 1 word 0: tile 0x201 */
+  vram_put(s, 0x0800u, 0x02u, 0x02u); /* screen 2 word 0: tile 0x202 */
+  vram_put(s, 0x0C00u, 0x03u, 0x02u); /* screen 3 word 0: tile 0x203 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  ppu234_map64_probe(snes);
+  free(snes);
+  free(image);
+}

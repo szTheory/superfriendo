@@ -1625,6 +1625,12 @@ static uint32_t snes_bg_cell_planes(uint32_t entry, uint32_t xx, uint32_t yy, ui
   return (entry & 0x03FFu) | (row << 10) | (col << 13);
 }
 
+/* The per-axis scroll extent of a BG map: hs (1 or 2 from BGnSC bit 0/1) screens of 256 (8x8) or 512 (16x16) source
+ * pixels, minus one for the mask. hs is 1 or 2 and big is 0 or 1, so the result is 255/511/1023 and never underflows. */
+static uint32_t snes_bg_cell_extent(uint32_t hs, uint32_t big) {
+  return hs * (big != 0u ? 512u : 256u) - 1u;
+}
+
 /* The 16-bit map entry for the cell holding xx, yy. A 32x32-entry 8x8 map covers 256 pixels per axis and a 16x16
  * map covers 512, so bit 8 (8x8) or bit 9 (16x16) of the masked coordinate selects the screen (index hbit +
  * vbit * hs, order TL/TR/BL/BR). */
@@ -1708,6 +1714,8 @@ static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (s->snes_ppu_bg12nba >> 4);
   uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? 1u : 0u;
+  uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
+  uint32_t vs = (sc & 2u) != 0u ? 2u : 1u;
   uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
   uint32_t hrow = (s->snes_ppu_vofs[2] >> 3) & 31u;
   uint32_t vrow = (hrow + 1u) & 31u;
@@ -1718,8 +1726,8 @@ static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
                        ? ((h_entry & 0x3F8u) | (s->snes_ppu_hofs[bg] & 7u))
                        : s->snes_ppu_hofs[bg];
   uint32_t eff_v = (v_entry & mask) != 0u ? (v_entry & 0x3FFu) : s->snes_ppu_vofs[bg];
-  uint32_t xx = (x + eff_h) & (big != 0u ? 511u : 255u);
-  uint32_t yy = (y + eff_v) & (big != 0u ? 511u : 255u);
+  uint32_t xx = (x + eff_h) & snes_bg_cell_extent(hs, big);
+  uint32_t yy = (y + eff_v) & snes_bg_cell_extent(vs, big);
   uint32_t entry = snes_bg_cell_entry(s, sc, xx, yy, big);
   return snes_bg_cell_pixel(s, entry, xx, yy, big, 4u, (nba & 0x0Fu) << 13);
 }
@@ -1742,8 +1750,10 @@ static uint32_t snes_m3_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
   uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? 1u : 0u;
-  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & (big != 0u ? 511u : 255u);
-  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & (big != 0u ? 511u : 255u);
+  uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
+  uint32_t vs = (sc & 2u) != 0u ? 2u : 1u;
+  uint32_t xx = (x + s->snes_ppu_hofs[bg]) & snes_bg_cell_extent(hs, big);
+  uint32_t yy = (y + s->snes_ppu_vofs[bg]) & snes_bg_cell_extent(vs, big);
   uint32_t entry = snes_bg_cell_entry(s, sc, xx, yy, big);
   if (bg == 0u) return snes_bg_cell_8bpp(s, entry, xx, yy, big, nba << 13);
   return snes_bg_cell_pixel(s, entry, xx, yy, big, 4u, nba << 13);
@@ -1771,6 +1781,8 @@ static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
   uint32_t big = (s->snes_ppu_bgmode & (0x10u << bg)) != 0u ? 1u : 0u;
+  uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
+  uint32_t vs = (sc & 2u) != 0u ? 2u : 1u;
   uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
   uint32_t opt = snes_m2_opt_entry(s, (s->snes_ppu_vofs[2] >> 3) & 31u,
                                    ((x >> 3) + (s->snes_ppu_hofs[2] >> 3)) & 31u);
@@ -1783,8 +1795,8 @@ static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
     if ((opt & 0x8000u) != 0u) eff_v = opt & 0x3FFu;
     else eff_h = (opt & 0x3F8u) | (s->snes_ppu_hofs[bg] & 7u);
   }
-  xx = (x + eff_h) & (big != 0u ? 511u : 255u);
-  yy = (y + eff_v) & (big != 0u ? 511u : 255u);
+  xx = (x + eff_h) & snes_bg_cell_extent(hs, big);
+  yy = (y + eff_v) & snes_bg_cell_extent(vs, big);
   entry = snes_bg_cell_entry(s, sc, xx, yy, big);
   if (bg == 0u) return snes_bg_cell_8bpp(s, entry, xx, yy, big, nba << 13);
   return snes_bg_cell_pixel(s, entry, xx, yy, big, 2u, nba << 13);

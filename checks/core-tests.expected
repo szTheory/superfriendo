@@ -155,13 +155,16 @@ ppu.mode1-bg16-scroll-mapsize
 ppu.mode1-bg16-wrap
 ppu.mode1-direct-color-scope
 ppu.mode2-bg16
+ppu.mode2-map64
 ppu.mode2-opt
 ppu.mode3-bg
 ppu.mode3-bg16
 ppu.mode3-direct-color
+ppu.mode3-map64
 ppu.mode4-bg
 ppu.mode4-bg16
 ppu.mode4-direct-color
+ppu.mode4-map64
 ppu.mode5-bg16-flip-wrap
 ppu.mode5-bg16-quadrants
 ppu.mode5-bg16-scroll-mapsize

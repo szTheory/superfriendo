@@ -601,4 +601,10 @@ sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if
 #     only the 16x16 Modes 2-4 cases see it: ppu.mode2-bg16, ppu.mode3-bg16 and ppu.mode4-bg16 each read the wrong
 #     map word at the named quadrant probes. Every existing Mode 2-4 case is 8x8 and is the identity under it.
 #   The 64x64-map row (sys-bg-cell-screen) is plan 58-02 task 3 and brings EXPECT_MUTANTS to 103.
+#   sys-bg-cell-screen (`screen * 0x400u + ...` -> `0u + ...`): the shared snes_bg_cell_entry never adds the map
+#     screen base, so screens 1-3 alias screen 0. Only the 64x64 map cases read a nonzero screen
+#     (ppu.mode2-map64, ppu.mode3-map64, ppu.mode4-map64); every other Mode 2-4 case stays on screen 0. The old
+#     text carries `cell_shift`, so it is the helper-only form (the bare `(sc & 0xFCu) << 8 + screen * 0x400u +`
+#     prefix also occurs in snes_m1_bg_pixel and snes_m1_bg_pixel16 and would fail mutants.not-applied).
 sys-bg-cell-shift	c/core/sys.c	uint32_t cell_shift = big != 0u ? 4u : 3u;	uint32_t cell_shift = 3u;	core=ppu.mode2-bg16,ppu.mode3-bg16,ppu.mode4-bg16
+sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 32u	0u + ((yy >> cell_shift) & 31u) * 32u	core=ppu.mode2-map64,ppu.mode3-map64,ppu.mode4-map64
