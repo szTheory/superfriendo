@@ -17,8 +17,8 @@ LEDGER_HEADER_COLUMNS="id path bytes sha256 kind origin storage source source_re
 LEDGER=${LEDGER:-fixtures/LEDGER.tsv}
 
 ledger_sha256() {
-  if [ -x /sbin/sha256sum ]; then
-    /sbin/sha256sum < "$1" | cut -d' ' -f1
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum < "$1" | cut -d' ' -f1
   else
     shasum -a 256 < "$1" | cut -d' ' -f1
   fi

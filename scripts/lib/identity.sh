@@ -354,7 +354,7 @@ identity_write() {
     echo "tool.llvm21=$(_identity_tool "${PURITY_LLVM:-/opt/homebrew/opt/llvm@21/bin}/clang" --version)"
     echo "tool.git=$(_identity_tool git --version)"
     echo "tool.os=$(uname -sm)"
-    if [ -x /sbin/sha256sum ]; then echo "tool.sha256=sha256sum"; else echo "tool.sha256=shasum -a 256"; fi
+    if command -v sha256sum >/dev/null 2>&1; then echo "tool.sha256=sha256sum"; else echo "tool.sha256=shasum -a 256"; fi
     echo "profile_id=$(awk -F'\t' '$1 == "machine_profile_id" { print $3; exit }' "$root/docs/identifiers.tsv")"
     echo "seed=$(_identity_log_value "$log" seed)"
     echo "seed_source=$(_identity_log_value "$log" seed_source)"
