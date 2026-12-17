@@ -118,3 +118,7 @@ plan	idle_s	loaded_s
 # updates): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required lane gains no new
 # row (the header-mutant and fuzz rows are scheduled), so the cost is the documentation and checker edits only.
 56-03	150	240
+# Phase 58 plan 58-01 (pure compose and colour refactor: one ranked loop for modes 1-4, the shared snes_bg_cell_*
+# fetch and snes_apply_color): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the
+# required lane gains no new row, so the cost is the refactor's build and test time only.
+58-01	150	240

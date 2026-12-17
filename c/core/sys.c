@@ -1427,6 +1427,20 @@ static uint32_t snes_win_masked(const superfriendo_core_sys *s, uint32_t x, uint
  * shows the pixel at the block's top-left corner. size is always 1..16, so the modulo is safe. */
 static uint32_t snes_mosaic_origin(uint32_t v, uint32_t size) { return v - (v % size); }
 
+/* The mosaic block size ($2106 bits 7-4, always 1..16) and the per-layer enable bit ($2106 bits 0-2). Each rule
+ * lives in one helper so the pinned mutant lines occur exactly once. */
+static uint32_t snes_mosaic_size(const superfriendo_core_sys *s) {
+  uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
+  return msize;
+}
+
+static uint32_t snes_mosaic_enabled(const superfriendo_core_sys *s, uint32_t bg) {
+  if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {
+    return 1u;
+  }
+  return 0u;
+}
+
 /* The ranked BG compose loop for modes 1-4; defined after the per-mode fetches and compositors below. */
 static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, uint32_t y, uint32_t screen,
                                     uint32_t mode);
@@ -1805,7 +1819,7 @@ static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, 
   uint32_t enable = screen == 0u ? s->snes_ppu_tm : s->snes_ppu_ts;
   uint32_t bg_count = mode == 1u ? 3u : 2u;
   uint32_t mosaic_mask = mode == 1u ? 0x07u : 0x00u;
-  uint32_t msize = ((s->snes_ppu_mosaic >> 4) & 0xFu) + 1u;
+  uint32_t msize = snes_mosaic_size(s);
   uint32_t best_rank = 0u;
   uint32_t best_index = 0u;
   uint32_t best_layer = 5u;
@@ -1817,11 +1831,9 @@ static uint32_t snes_compose_ranked(const superfriendo_core_sys *s, uint32_t x, 
     uint32_t fx = x;
     uint32_t fy = y;
     if ((enable & (1u << bg)) == 0u) continue;
-    if ((mosaic_mask & (1u << bg)) != 0u) {
-      if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {
-        fx = snes_mosaic_origin(x, msize);
-        fy = snes_mosaic_origin(y, msize);
-      }
+    if ((mosaic_mask & (1u << bg)) != 0u && snes_mosaic_enabled(s, bg) != 0u) {
+      fx = snes_mosaic_origin(x, msize);
+      fy = snes_mosaic_origin(y, msize);
     }
     p = snes_bg_pixel_mode(s, mode, bg, fx, fy);
     if (p == 0u || snes_win_masked(s, x, bg, screen) != 0u) continue;
