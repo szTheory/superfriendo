@@ -6,12 +6,6 @@ a release, and publishing must depend on them. The platform gates also run weekl
 has changed, and by manual dispatch. The owner authorised this work through the normal pull-request
 flow. Verbatim:
 
-> my computer crashed but its back now u can keep going
-
-> Follow your recommendations.
-
-and, on the CI shape:
-
 > My decision: pull-request CI is Linux only. macOS and Windows don't have to pass on every
 > PR; they must pass before a release, and publishing must depend on them. Also run them nightly
 > or weekly when main has changed, unless you find a reason not to. A Mac app or host may keep a
@@ -73,7 +67,7 @@ ported; that is a real pre-release gate, not a weakened one.
 ```text
 format=phase4-g5-linux-pr-ci-v1
 decision=approved
-owner_reply=Follow your recommendations.
+owner_reply=My decision: pull-request CI is Linux only. macOS and Windows don't have to pass on every PR; they must pass before a release, and publishing must depend on them.
 owner_reply_attribution=owner
 decision_date=2026-12-17
 repository=szTheory/superfriendo
