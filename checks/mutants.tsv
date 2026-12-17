@@ -702,7 +702,7 @@ sys-m0-bg16	c/core/sys.c	uint32_t big = (s->snes_ppu_bgmode >> (4u + bg)) & 1u;	
 #     and sys-win-or-as-and (the W2-only x=6 OR probe). sys-win-noenable-invert, sys-win-xnor-as-xor and
 #     sys-win-empty-swapped are the identity here (W1 is always enabled, logic is never 3 and no window has
 #     left > right).
-sys-m0-bg-count	c/core/sys.c	uint32_t bg_count = mode == 0u ? 4u : (mode == 1u ? 3u : 2u);	uint32_t bg_count = mode == 0u ? 2u : (mode == 1u ? 3u : 2u);	core=ppu.mode0-bg2-4,ppu.mode0-bg16,ppu.mode0-math,ppu.mode0-mosaic,ppu.mode0-priority,ppu.mode0-scroll,ppu.mode0-window
+sys-m0-bg-count	c/core/sys.c	uint32_t bg_count = mode == 0u ? 4u : (mode == 1u ? 3u : 2u);	uint32_t bg_count = mode == 0u ? 2u : (mode == 1u ? 3u : 2u);	core=ppu.mode0-bg2-4,ppu.mode0-bg16,ppu.mode0-bg4sc,ppu.mode0-math,ppu.mode0-mosaic,ppu.mode0-priority,ppu.mode0-scroll,ppu.mode0-window
 sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u + bg * 2u]	core=ppu.mode0-priority
 #
 # Task 2 rows (EXPECT_MUTANTS 112):
@@ -721,3 +721,30 @@ sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u 
 #     size nibble 1 (size 2) is the identity under `& 0x7u`.
 sys-m0-math-bg4	c/core/sys.c	uint32_t en = (adsub >> layer) & 1u;	uint32_t en = layer == 3u ? 0u : ((adsub >> layer) & 1u);	core=ppu.mode0-math
 sys-m0-mosaic-mask	c/core/sys.c	mode == 0u ? 0x0Fu :	mode == 0u ? 0x00u :	core=ppu.mode0-mosaic
+#
+# Task 3 rows and the final count ruling (EXPECT_MUTANTS 114): 107 existing rows + 7 new rows = 114, one row per
+#   rule. The seven new rows are sys-m0-bg16 (plan 59-02 task 3, 107 -> 108), sys-m0-bg-count and sys-m0-rank
+#   (task 1, -> 110), sys-m0-math-bg4 and sys-m0-mosaic-mask (task 2, -> 112), and sys-m0-bg34-nba and sys-m0-bg4sc
+#   (this task, -> 114). No row was dropped, merged or replaced.
+#   sys-m0-bg34-nba (`nba = bg < 2u ? bg12nba : bg34nba` -> `nba = bg12nba`): BG3/BG4 read the BG12NBA byte.
+#     ppu.mode0-bg2-4 sets BG12NBA=$21 and BG34NBA=$43, so BG3's low nibble becomes 1 (char base $2000 instead of
+#     $6000): its tile 0x090 fetches empty VRAM and the (12,4) BLUE assertion fails (and BG4's high nibble becomes 2,
+#     so the (12,8) RED assertion fails too). ppu.mode0-bg4sc sets BG34NBA=$43 (BG4 high nibble 4 -> $8000) and
+#     BG12NBA=$22 (high nibble 2), so BG4 fetches $4000 (empty) instead of tiles A/B and both assertions fail.
+#     Every other Mode 0 case pairs equal nibbles where the substitution is the identity: ppu.mode0-scroll
+#     (BG12NBA=$41, BG34NBA=$43: BG4 high nibble 4 both ways), ppu.mode0-bg16 ($33/$43: BG3 low nibble 3 both ways;
+#     BG4 disabled), ppu.mode0-mapsize (BG1 only), and priority/window/math/mosaic ($22/$22).
+#   sys-m0-bg4sc (the BG4 arm of the four-way sc selection reads bg3sc): only ppu.mode0-bg4sc makes BG4SC differ from
+#     BG3SC. It starts at $0C (both) and writes $210A=$10; the mutant keeps map base $0C00 (tile A RED) where the
+#     case expects tile B GREEN. Every other Mode 0 case pins BG3SC=BG4SC=$08, where the substitution is the identity.
+#   Reconciled rows across the plan (each derived by hand from the case operands, never pasted from a run):
+#     sys-m0-bg-count's final set is the eight cases that assert a BG3 or BG4 pixel: ppu.mode0-bg2-4,
+#       ppu.mode0-bg16, ppu.mode0-bg4sc, ppu.mode0-math, ppu.mode0-mosaic, ppu.mode0-priority, ppu.mode0-scroll and
+#       ppu.mode0-window. ppu.mode0-mapsize asserts only BG1 (TM=$01) and is not in it.
+#     sys-win-tmw-as-tsw, sys-win-edge-left, sys-win-edge-right, sys-win-invert-dropped and sys-win-or-as-and gain
+#       ppu.mode0-window (task 1); sys-win-noenable-invert, sys-win-xnor-as-xor and sys-win-empty-swapped are the
+#       identity there.
+#     sys-mosaic-origin and sys-mosaic-enable gain ppu.mode0-mosaic (task 2); sys-mosaic-size is unchanged (size
+#       nibble 1 is the identity under `& 0x7u`).
+sys-m0-bg34-nba	c/core/sys.c	uint32_t nba = bg < 2u ? s->snes_ppu_bg12nba : s->snes_ppu_bg34nba;	uint32_t nba = s->snes_ppu_bg12nba;	core=ppu.mode0-bg2-4,ppu.mode0-bg4sc
+sys-m0-bg4sc	c/core/sys.c	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg4sc)	(bg == 2u ? s->snes_ppu_bg3sc : s->snes_ppu_bg3sc)	core=ppu.mode0-bg4sc

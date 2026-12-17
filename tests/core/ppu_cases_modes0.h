@@ -571,3 +571,35 @@ static void case_ppu_mode0_mosaic(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-20: $210A selects the Mode 0 BG4 map base (plan 59-03) ----
+ * BGMODE=$00, TM=$08 (BG4 only), BG3SC=$0C and BG4SC=$0C, BG12NBA=$22 and BG34NBA=$43. BG4's character base comes
+ * from BG34NBA's high nibble (4 -> byte $8000), deliberately distinct from BG12NBA's high nibble (2 -> $4000), so a
+ * substitution that reads BG12NBA for BG4 fetches empty VRAM. The fixture reserves tile A (solid pixel 1 -> CGRAM 1
+ * red) at $8000 and tile B (solid pixel 2 -> CGRAM 2 green) at $8010, and fills the $0C map base (words
+ * 0x0C00-0x0C3F) with tile A and the $10 map base (words 0x1000-0x103F) with tile B.
+ *
+ * Hand derivation: BG4SC=$0C -> (0x0C & 0xFC) << 8 = 0x0C00 -> tile A -> CGRAM 1 RED. $210A=$10 -> (0x10 & 0xFC) << 8
+ * = 0x1000 -> tile B -> CGRAM 2 GREEN. The restore control writes $210A=$0C and returns RED.
+ */
+static void case_ppu_mode0_bg4sc(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x08u, 0x00u, 0x04u, 0x0Cu, 0x0Cu, 0x22u, 0x43u, "ppu-mode0-bg4sc", &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(s->snes_ppu_bg4sc == 0x0Cu);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED); /* $0C map base: tile A */
+  pw(s, 0x0Au, 0x10u); /* $210A = $10 */
+  ppu_run_frames(s, 2u);
+  CHECK(s->snes_ppu_bg4sc == 0x10u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN); /* $10 map base: tile B */
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_RED);
+  /* Control: restoring $210A=$0C returns the first tile. */
+  pw(s, 0x0Au, 0x0Cu);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  free(snes);
+  free(image);
+}
