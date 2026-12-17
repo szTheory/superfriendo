@@ -606,8 +606,8 @@ sys-mosaic-enable	c/core/sys.c	if (((s->snes_ppu_mosaic >> bg) & 1u) != 0u) {	if
 #     (ppu.mode2-map64, ppu.mode3-map64, ppu.mode4-map64); every other Mode 2-4 case stays on screen 0. The old
 #     text carries `cell_shift`, so it is the helper-only form (the bare `(sc & 0xFCu) << 8 + screen * 0x400u +`
 #     prefix also occurs in snes_m1_bg_pixel and snes_m1_bg_pixel16 and would fail mutants.not-applied).
-sys-bg-cell-shift	c/core/sys.c	uint32_t cell_shift = big != 0u ? 4u : 3u;	uint32_t cell_shift = 3u;	core=ppu.mode2-bg16,ppu.mode3-bg16,ppu.mode4-bg16
-sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 32u	0u + ((yy >> cell_shift) & 31u) * 32u	core=ppu.mode2-map64,ppu.mode3-map64,ppu.mode4-map64
+sys-bg-cell-shift	c/core/sys.c	uint32_t cell_shift = big != 0u ? 4u : 3u;	uint32_t cell_shift = 3u;	core=ppu.mode0-bg16,ppu.mode2-bg16,ppu.mode3-bg16,ppu.mode4-bg16
+sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 32u	0u + ((yy >> cell_shift) & 31u) * 32u	core=ppu.mode0-mapsize,ppu.mode2-map64,ppu.mode3-map64,ppu.mode4-map64
 #
 # Phase 58 plan 58-03 ruling (MODE-14, MODE-15): this plan adds two rows (103 -> 105); task 1 adds
 #   sys-mode234-mosaic-mask (EXPECT_MUTANTS 104) and task 2 adds sys-opt-leftmost (105).
@@ -667,3 +667,15 @@ sys-modes56-mosaic	c/core/sys.c	return snes_mosaic_origin(x, snes_mosaic_size(s)
 #   Reconciled existing row (derived by hand from the case definition, not pasted from a run):
 #     sys-scroll-vofs-mask gains ppu.mode0-scroll: the case writes $2114 twice (VOFS=512) and asserts
 #       snes_ppu_vofs[3] == 512, so the 0x1FF mask (512 -> 0) fails it as well as ppu.scroll.
+#
+# Phase 59 plan 59-02 task 3 ruling (MODE-18): sys-m0-bg16 brings EXPECT_MUTANTS to 108.
+#   sys-m0-bg16 (`uint32_t big = (s->snes_ppu_bgmode >> (4u + bg)) & 1u;` -> `uint32_t big = 0u;`): every Mode 0
+#     layer is fetched as 8x8, so the 16x16 quadrant probe reads the map column next to the cell instead. Only
+#     ppu.mode0-bg16 sets a Mode 0 size bit (BGMODE=$40); ppu.mode0-bg2-4, ppu.mode0-scroll and ppu.mode0-mapsize
+#     use BGMODE=$00, where big is already 0 and the substitution is the identity.
+#   Reconciled existing rows (derived by hand from the case definitions, not pasted from a run):
+#     sys-bg-cell-shift gains ppu.mode0-bg16: the 8x8 shift reads map word $0801 (the changed-size fallback) at
+#       (12,4) instead of the 16x16 cell's word $0800, so the top-right GREEN assertion fails.
+#     sys-bg-cell-screen gains ppu.mode0-mapsize: removing the screen base makes HOFS=VOFS=256 read screen 0's
+#       word $0000 (RED) instead of screen 3's word $0C00 (GREEN).
+sys-m0-bg16	c/core/sys.c	uint32_t big = (s->snes_ppu_bgmode >> (4u + bg)) & 1u;	uint32_t big = 0u;	core=ppu.mode0-bg16

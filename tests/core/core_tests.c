@@ -5434,6 +5434,8 @@ static const case_entry g_cases[] = {
     {"ppu.mode4-opt-left", case_ppu_mode4_opt_left},
     {"ppu.mode0-bg2-4", case_ppu_mode0_bg2_4},
     {"ppu.mode0-scroll", case_ppu_mode0_scroll},
+    {"ppu.mode0-bg16", case_ppu_mode0_bg16},
+    {"ppu.mode0-mapsize", case_ppu_mode0_mapsize},
     {"ppu.mode3-bg", case_ppu_mode3_bg},
     {"ppu.mode3-direct-color", case_ppu_mode3_direct_color},
     {"ppu.mode4-bg", case_ppu_mode4_bg},

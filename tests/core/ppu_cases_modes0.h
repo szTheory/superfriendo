@@ -266,3 +266,84 @@ static void case_ppu_mode0_scroll(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-18: Mode 0 BG3 16x16 cells through the shared quadrant rule ----
+ * BGMODE=$40 selects Mode 0 with BGMODE bit 6 set (bit 4 BG1, bit 5 BG2, bit 6 BG3, bit 7 BG4), so BG3 is 16x16
+ * and BG1/BG2/BG4 are 8x8. TM=$04 enables BG3 only. BG3SC=$08 (map at word $0800), BG12NBA=$33 (low nibble 3, so
+ * a substitution that reads BG12NBA for BG3 gives the same $6000 character base) and BG34NBA=$43 (BG3 characters
+ * at byte $6000, high nibble 4 for BG4). The fixture's stored map entry names tile 0x080 as the top-left quadrant;
+ * the other quadrants follow +1 (top-right 0x081), +16 (bottom-left 0x090) and +17 (bottom-right 0x091) in
+ * tile-index space. Tile 0x005 (blue) is the 8x8 changed-size fallback.
+ *
+ * Hand derivation (cell at map word $0800; local column x & 15, local row y & 15; qx = (x >> 3) & 1,
+ * qy = (y >> 3) & 1):
+ *   (4,4): qx=0,qy=0 -> 0x080 -> pixel 1 -> CGRAM 1 RED.
+ *   (12,4): qx=1,qy=0 -> 0x081 -> pixel 2 -> CGRAM 2 GREEN.
+ *   (4,12): qx=0,qy=1 -> 0x090 -> pixel 3 -> CGRAM 3 BLUE.
+ *   (12,12): qx=1,qy=1 -> 0x091 -> pixel 1 -> CGRAM 1 RED (2bpp has three non-transparent values, so the
+ *     bottom-right quadrant repeats the top-left colour).
+ * Control (changed size): BGMODE=$00 clears bit 6, so BG3 is 8x8 and (12,4) reads map word $0801 -> tile 0x005
+ *   -> pixel 3 BLUE, not the top-right quadrant GREEN; (4,4) still reads word $0800 -> tile 0x080 -> RED.
+ */
+static void case_ppu_mode0_bg16(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x40u, 0x04u, 0x00u, 0x04u, 0x08u, 0x08u, 0x33u, 0x43u, "ppu-mode0-layers", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0800u, 0x80u, 0x00u); /* BG3 word $0800: tile 0x080 (top-left) */
+  vram_put(s, 0x0801u, 0x05u, 0x00u); /* BG3 word $0801: tile 0x005 (changed-size fallback) */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* TL 0x080 */
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_GREEN);   /* TR 0x081 */
+  CHECK(ppu_pixel(s, 4u, 12u) == COL_BLUE);    /* BL 0x090 */
+  CHECK(ppu_pixel(s, 12u, 12u) == COL_RED);    /* BR 0x091 */
+  /* Control: BGMODE=$00 makes BG3 8x8; (12,4) reads word $0801 -> the fallback tile, not the TR quadrant. */
+  pw(s, 0x05u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 12u, 4u) == COL_BLUE);
+  CHECK(ppu_pixel(s, 12u, 4u) != COL_GREEN);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED); /* word $0800 still names tile 0x080 */
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-18: Mode 0 64x64 maps and the screen-3 selection ----
+ * BGMODE=$00 (8x8), TM=$01, BG1SC=$03 (both map-size bits: hs=vs=2, so the extent is 2 * 256 - 1 = 511 source
+ * pixels per axis), BG12NBA=$01 (BG1 characters at byte $2000) and BG34NBA=$00 (unused). The fixture's tile 0x010
+ * is red and tile 0x011 is green.
+ *
+ * Hand derivation (shift 3, so bit 8 of x + HOFS and y + VOFS selects the map screen; screen = hbit + vbit * hs):
+ *   HOFS=0, VOFS=0: screen 0 -> word $0000 -> tile 0x010 -> CGRAM 1 RED.
+ *   HOFS=256 ($210D twice) and VOFS=256 ($210E twice): x + HOFS = 256 -> hbit 1; y + VOFS = 256 -> vbit 1, so
+ *     screen 1 + 1 * 2 = 3 -> word $0C00 -> tile 0x011 -> CGRAM 2 GREEN.
+ * Control (zero scroll): HOFS=VOFS=0 returns screen 0 -> RED, not GREEN.
+ */
+static void case_ppu_mode0_mapsize(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu_m0_machine(0x00u, 0x01u, 0x03u, 0x04u, 0x08u, 0x08u, 0x01u, 0x00u, "ppu-mode0-layers", &image);
+  superfriendo_core_sys *s = &snes->state;
+  vram_put(s, 0x0000u, 0x10u, 0x00u); /* screen 0 word 0: tile 0x010 */
+  vram_put(s, 0x0C00u, 0x11u, 0x00u); /* screen 3 word 0: tile 0x011 */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED); /* screen 0 */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x01u); /* HOFS 256 */
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x01u); /* VOFS 256 */
+  CHECK(s->snes_ppu_hofs[0] == 256u && s->snes_ppu_vofs[0] == 256u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_GREEN); /* screen 3 */
+  /* Control: zero scroll returns screen 0. */
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Du, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  pw(s, 0x0Eu, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 0u, 0u) == COL_RED);
+  CHECK(ppu_pixel(s, 0u, 0u) != COL_GREEN);
+  free(snes);
+  free(image);
+}
