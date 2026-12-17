@@ -1,0 +1,16 @@
+# checks/release-assets.expected - the owner-approved release asset set (owner decision 2026-12-17).
+#
+# One asset name per line; blank lines and lines starting with '#' are ignored. The release
+# workflow's publish job asserts that the downloaded artifact set is exactly this list before
+# it creates a prerelease, so a missing or extra asset refuses the publish.
+#
+# This set is owner-approved policy, not a description of what the tree builds today: the
+# shared-library packaging pipeline is owner-gated and is not implemented yet, so no release
+# can be created until it lands and every platform gate passes.
+libsuperfriendo-linux-x86_64.so
+libsuperfriendo-linux-x86_64.info
+libsuperfriendo-macos-arm64.dylib
+libsuperfriendo-macos-arm64.info
+SHA256SUMS
+LICENSE
+NOTICE

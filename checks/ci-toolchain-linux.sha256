@@ -1,0 +1,17 @@
+# checks/ci-toolchain-linux.sha256 - the exact LLVM 21.1.8 .deb set the Linux required lane installs.
+#
+# Source: https://apt.llvm.org/noble/dists/llvm-toolchain-noble-21/main/binary-amd64/Packages
+# (llvm-toolchain-21, version 1:21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70).
+# The closure is clang-21 plus the packages it and llvm-21 depend on that are published by
+# apt.llvm.org; system libraries (libc6, libstdc++6, ...) resolve from the Ubuntu noble archive.
+# The workflow downloads each pool path from https://apt.llvm.org/noble, checks the sha256 and
+# installs the verified files. A changed package or version must update this manifest and the
+# PURITY_LLVM version check in scripts/ci-environment.sh together.
+943b013e1f8e0ae4940a41406dd4f63e468e435054cbf5db5951a6dbbd3785ec  pool/main/l/llvm-toolchain-21/clang-21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+8cac87266a164b961d85ebcc583806454957ba05429c74e87c4de5e9de2730aa  pool/main/l/llvm-toolchain-21/libclang-common-21-dev_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+68d5b7f5f1a9e4861f91ef51ea89724214a94caa3703fd311f344b53780c0088  pool/main/l/llvm-toolchain-21/libclang-cpp21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+833be136a58b5ed4706b15dcd75bcb40482e4876a19c7b14435095a241546fb9  pool/main/l/llvm-toolchain-21/libclang1-21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+f1f058fff19f9d711c32b9efe5cd473dd2f0e7d5338d082fa5a25858322048cd  pool/main/l/llvm-toolchain-21/libllvm21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+9c5dab1ac8b64afb4bc7a749f9e1bd0f506570a603bbe3aed78b8d3bf0bec0cc  pool/main/l/llvm-toolchain-21/llvm-21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+f0ffa7684f0f97362ae48f39cacdbd8d791c0cadd4b8ad24956ebac6e95d92b3  pool/main/l/llvm-toolchain-21/llvm-21-linker-tools_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+f1a54eaf7ddca2ee7ea682c1d541f84507a23794ae8ade58a726e2e7a08b409b  pool/main/l/llvm-toolchain-21/llvm-21-runtime_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
