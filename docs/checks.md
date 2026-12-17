@@ -499,8 +499,11 @@ default compiler search finds `/usr/bin/cc` (GCC) first while `CMakeLists.txt` r
 local Linux run of the lane needs the same `CC`. Each shard exports its own evidence directory and
 uploads a retained artifact. The `on:` block has no path filters; the classifier decides whether the full shards run.
 
-Branch protection should require exactly one context: **`CI required`** (the `ci-required` job's
-name). The classifier, the three shards and the aggregator are internal to that verdict.
+Branch protection requires exactly one context: **`CI required`** (the `ci-required` job's name),
+with `strict: true` (a PR must be up to date with `main`) and `enforce_admins: true`; no review is
+required and the classifier, the three shards and the aggregator are internal to that verdict. It
+was applied on 2026-12-17 after the first fully green run of the restructured workflow, so a direct
+push to `main` and a stale or red PR are both refused.
 
 `.github/workflows/platform-gate.yml` runs weekly (`cron: '0 6 * * 1'`), by `workflow_dispatch` and
 by `workflow_call`. A `guard` job compares the last successful platform-gate run on `main` with the
