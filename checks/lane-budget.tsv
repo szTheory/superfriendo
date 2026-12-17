@@ -139,3 +139,11 @@ plan	idle_s	loaded_s
 # loaded (the unchanged phase budget, not raised); the required lane gains no new row, so the cost is the
 # registry reconciliation and the full lane run.
 58-05	150	240
+# Phase 59 (Mode 0 completeness: four 2bpp layers through the shared ranked loop, 16x16 tiles and 64x64 maps,
+# windows, colour math, mosaic, the documented 12-level order and $210A selecting the BG4 map base): required lane
+# 150 s idle / 240 s loaded (the unchanged phase budget, not raised); the required-lane cost is the three fixture
+# builds, their regeneration, the nine new core cases ppu.mode0-bg16 .. ppu.mode0-window and the mutant sweep.
+59-01	150	240
+59-02	150	240
+59-03	150	240
+59-04	150	240
