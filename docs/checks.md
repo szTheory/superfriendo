@@ -224,9 +224,11 @@ shard artifacts must still cover the required inventory exactly once; that cross
 `--selftest`/manual audit, not an automatic CI gate.
 
 Shard 3 is the light lane: `bash32-compat`, `inventory-lint`, `check-rights`, `rights-detectors`,
-`scheduler-adr`, `language-record`, `claim-lint`, `s0-profile` (with its `s0-source` producer),
-`audio-claim-ipl` and `claims-report`. It installs no LLVM, CMake or Wasmtime. `check-names`,
-`claim-check` and `identity-validate` stay on shard 1.
+`language-record`, `claim-lint` and `claims-report`. It installs no LLVM, CMake or Wasmtime.
+`check-names`, `claim-check` and `identity-validate` stay on shard 1, and so does every row a
+claim cites (`scheduler-adr`, `s0-source`, `s0-profile`, `audio-claim-ipl`), because `claim-check`
+requires a PASS record for each cited row in the same run and cannot see another shard's records.
+A claim that cites a shard-2 or shard-3 row fails loudly (`claim.evidence-not-passed`).
 
 Scheduler controls. `scripts/tests/dag-scheduler.sh` (cycle, missing and bad declarations, blocked
 dependents, ordered output, producer record visible before the dependent starts, worker and weight caps,

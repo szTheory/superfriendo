@@ -21,10 +21,13 @@ flow. Verbatim:
   `scripts/classify-changes.sh` over the PR base/head or the push before/after and fails closed
   to `code=true` on any error, empty diff or missing base.
 - The light shard 3 carries `bash32-compat`, `inventory-lint`, `check-rights`, `rights-detectors`,
-  `scheduler-adr`, `language-record`, `claim-lint`, `s0-profile` (with its `s0-source` producer),
-  `audio-claim-ipl` and `claims-report`. Every other required row stays on shard 1 or 2, so the
-  three shards cover the required inventory exactly once. `check-names`, `claim-check` and
-  `identity-validate` do not move.
+  `language-record`, `claim-lint` and `claims-report`. Every other required row stays on shard 1
+  or 2, so the three shards cover the required inventory exactly once. `check-names`,
+  `claim-check` and `identity-validate` do not move. Rows a claim cites stay on shard 1:
+  `scheduler-adr`, `s0-source` (with its `s0-profile` reader) and `audio-claim-ipl` were moved
+  there from the light shard because `claim-check` requires a PASS record for every cited row in
+  the same run and cannot see another shard's records; a future claim that cites a shard-2 or
+  shard-3 row still fails loudly (`claim.evidence-not-passed`), never silently.
 - The Linux toolchain is pinned: LLVM 21.1.8 from apt.llvm.org noble by the checked-in
   `checks/ci-toolchain-linux.sha256` manifest, CMake >= 3.31 from the Kitware archive (key
   fingerprint `4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75`), and Wasmtime
