@@ -25,6 +25,7 @@
  * are emitted in spec order. Exit 0 ok, 1 spec error, 2 I/O.
  */
 #include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,8 +123,9 @@ static void grad_tile(unsigned line, int byte_base, int tile, int bpp, int first
   uint8_t px[8][8];
   unsigned row;
   unsigned col;
-  unsigned mod = 1u << bpp;
+  unsigned mod;
   check_bpp(line, bpp);
+  mod = 1u << (unsigned)bpp;
   if (first < 0 || first >= (int)mod || col_step < 0 || row_step < 0) die(line, "grad values must be non-negative and first must fit the bit depth");
   for (row = 0u; row < 8u; row++)
     for (col = 0u; col < 8u; col++)
@@ -136,7 +138,11 @@ static void map_fill(unsigned line, int word_base, int entry, int count) {
   if (word_base < 0 || word_base >= (int)VRAM_WORDS) die(line, "map word base must be 0..0x7FFF");
   if (entry < 0 || entry > 0xFFFF) die(line, "map entry must be 0..0xFFFF");
   if (count < 1) die(line, "map count must be at least 1");
-  if (word_base + count > (int)VRAM_WORDS) die(line, "map words run past the end of VRAM");
+  /* Unsigned comparison: word_base is already in 0..VRAM_WORDS-1, so the
+   * subtraction cannot underflow, and count is a positive int, so the cast is
+   * safe. An int sum here would overflow (UB) for a huge count before the
+   * range check could reject it. */
+  if ((unsigned)count > VRAM_WORDS - (unsigned)word_base) die(line, "map words run past the end of VRAM");
   for (i = 0; i < count; i++) add_vram_word(line, (unsigned)(word_base + i), (unsigned)entry);
 }
 
@@ -173,6 +179,31 @@ static int write_blob(const char *path) {
   return fclose(f) == 0;
 }
 
+/* Parse one directive line: the keyword `kw` followed by `n` integers.
+ * Returns n when the keyword matches and all n numbers parse as int, else 0.
+ * strtol (base 0) is used so an out-of-range value is a clean rejection; the
+ * previous sscanf("%i") form had undefined behaviour on overflow. Leading
+ * whitespace before a number is skipped and text after the last number is
+ * ignored, matching the old matching rules. */
+static int parse_directive(const char *buf, const char *kw, int *vals, int n) {
+  const char *p = buf;
+  size_t klen = strlen(kw);
+  int i;
+  if (strncmp(p, kw, klen) != 0) return 0;
+  p += klen;
+  for (i = 0; i < n; i++) {
+    char *end;
+    long v;
+    while (*p == ' ' || *p == '\t') p++;
+    errno = 0;
+    v = strtol(p, &end, 0);
+    if (end == p || errno == ERANGE || v < (long)INT_MIN || v > (long)INT_MAX) return 0;
+    vals[i] = (int)v;
+    p = end;
+  }
+  return n;
+}
+
 int main(int argc, char **argv) {
   FILE *in;
   char buf[256];
@@ -188,12 +219,7 @@ int main(int argc, char **argv) {
   }
   while (fgets(buf, (int)sizeof buf, in) != NULL) {
     size_t n = strlen(buf);
-    int a;
-    int b;
-    int c;
-    int d;
-    int e;
-    int f;
+    int v[6];
     line++;
     if (n == 0u || buf[n - 1u] != '\n') {
       fclose(in);
@@ -201,20 +227,20 @@ int main(int argc, char **argv) {
     }
     buf[--n] = '\0';
     if (n == 0u || buf[0] == '#') continue;
-    if (sscanf(buf, "cgram %i %i", &a, &b) == 2) {
-      add_cgram(line, (unsigned)a, (unsigned)b);
-    } else if (sscanf(buf, "vram %i %i", &a, &b) == 2) {
-      add_vram_word(line, (unsigned)a, (unsigned)b);
-    } else if (sscanf(buf, "solid %i %i %i %i", &a, &b, &c, &d) == 4) {
-      solid_tile(line, a, b, c, d);
-    } else if (sscanf(buf, "corner %i %i %i %i", &a, &b, &c, &d) == 4) {
-      corner_tile(line, a, b, c, d);
-    } else if (sscanf(buf, "grad %i %i %i %i %i %i", &a, &b, &c, &d, &e, &f) == 6) {
-      grad_tile(line, a, b, c, d, e, f);
-    } else if (sscanf(buf, "mapword %i %i", &a, &b) == 2) {
-      add_vram_word(line, (unsigned)a, (unsigned)b);
-    } else if (sscanf(buf, "map %i %i %i", &a, &b, &c) == 3) {
-      map_fill(line, a, b, c);
+    if (parse_directive(buf, "cgram", v, 2) == 2) {
+      add_cgram(line, (unsigned)v[0], (unsigned)v[1]);
+    } else if (parse_directive(buf, "vram", v, 2) == 2) {
+      add_vram_word(line, (unsigned)v[0], (unsigned)v[1]);
+    } else if (parse_directive(buf, "solid", v, 4) == 4) {
+      solid_tile(line, v[0], v[1], v[2], v[3]);
+    } else if (parse_directive(buf, "corner", v, 4) == 4) {
+      corner_tile(line, v[0], v[1], v[2], v[3]);
+    } else if (parse_directive(buf, "grad", v, 6) == 6) {
+      grad_tile(line, v[0], v[1], v[2], v[3], v[4], v[5]);
+    } else if (parse_directive(buf, "mapword", v, 2) == 2) {
+      add_vram_word(line, (unsigned)v[0], (unsigned)v[1]);
+    } else if (parse_directive(buf, "map", v, 3) == 3) {
+      map_fill(line, v[0], v[1], v[2]);
     } else {
       fclose(in);
       die(line, "unrecognised line");
