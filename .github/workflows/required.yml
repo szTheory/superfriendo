@@ -99,6 +99,16 @@ jobs:
           done < "$manifest"
           sudo apt-get update
           sudo apt-get install -y "$dir"/pool/main/l/llvm-toolchain-21/*.deb
+          # Ubuntu's driver searches the Debian triple directory; the apt.llvm.org runtime package
+          # installs the upstream linux/ layout. Link the pinned runtimes into the searched path.
+          rt=/usr/lib/llvm-21/lib/clang/21/lib
+          if [ -d "$rt/linux" ] && [ ! -e "$rt/x86_64-pc-linux-gnu/libclang_rt.asan.a" ]; then
+            sudo mkdir -p "$rt/x86_64-pc-linux-gnu"
+            for n in asan asan_static asan_cxx ubsan ubsan_standalone ubsan_minimal; do
+              src="$rt/linux/libclang_rt.${n}-x86_64.a"
+              [ -f "$src" ] && sudo ln -sf "$src" "$rt/x86_64-pc-linux-gnu/libclang_rt.${n}.a"
+            done
+          fi
           [ -x /usr/lib/llvm-21/bin/clang ]
           printf '%s\n' /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
 
@@ -201,6 +211,16 @@ jobs:
           done < "$manifest"
           sudo apt-get update
           sudo apt-get install -y "$dir"/pool/main/l/llvm-toolchain-21/*.deb
+          # Ubuntu's driver searches the Debian triple directory; the apt.llvm.org runtime package
+          # installs the upstream linux/ layout. Link the pinned runtimes into the searched path.
+          rt=/usr/lib/llvm-21/lib/clang/21/lib
+          if [ -d "$rt/linux" ] && [ ! -e "$rt/x86_64-pc-linux-gnu/libclang_rt.asan.a" ]; then
+            sudo mkdir -p "$rt/x86_64-pc-linux-gnu"
+            for n in asan asan_static asan_cxx ubsan ubsan_standalone ubsan_minimal; do
+              src="$rt/linux/libclang_rt.${n}-x86_64.a"
+              [ -f "$src" ] && sudo ln -sf "$src" "$rt/x86_64-pc-linux-gnu/libclang_rt.${n}.a"
+            done
+          fi
           [ -x /usr/lib/llvm-21/bin/clang ]
           printf '%s\n' /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
 
