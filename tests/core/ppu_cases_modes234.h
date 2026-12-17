@@ -640,3 +640,140 @@ static void case_ppu_mode4_mosaic(void) {
   free(snes);
   free(image);
 }
+
+/* ---- MODE-15: the two-rule leftmost OPT exception in Mode 2 ----
+ * Documented basis (snes.nesdev.org/wiki/Offset-per-tile): the leftmost column of tiles is not affected by the
+ * offsets, and the 0th entry applies instead to the second visible column. Both halves land together in
+ * snes_opt_column: visible column 0 returns no override (the layer keeps its normal HOFS/VOFS) and visible column N
+ * >= 1 reads table entry N - 1 + (BG3HOFS >> 3). With 16x16 cells the visible column is x >> 4 (cell-origin
+ * sampling, matching the Mode 6 model rule); the per-8-pixel OPT-column alternative is not tested.
+ *
+ * Scene: BGMODE=$02, TM=$01, BG1SC=$00, BG2SC=$04, BG3SC=$08 (the fixture's OPT table at word $0800), BG12NBA=$31
+ * (BG1 4bpp at $2000, BG2 4bpp at $6000). The fixture holds BG1 row 0 columns 0-4 = 4bpp tiles 0x200-0x204 (solid
+ * pixels 1-5 -> CGRAM 1-5), BG2 row 0 columns 0-4 = tiles 0x300-0x304, and OPT entries 0 = 0x2008 (BG1 H 8),
+ * 1 = 0x2010 (BG1 H 16) and 2 = 0x4008 (BG2 H 8).
+ *
+ * Hand derivation (visible column = x>>3; OPT index = column - 1 + (BG3HOFS>>3); BG1 fetch = x + entry value):
+ *   x=4 (column 0): no override -> map col 0 -> tile 0x200 pixel 1 RED.
+ *   x=8 (column 1): entry 0 -> H 8 -> xx=16 -> map col 2 -> tile 0x202 pixel 3 BLUE.
+ *   x=16 (column 2): entry 1 -> H 16 -> xx=32 -> map col 4 -> tile 0x204 pixel 5 MAGENTA.
+ * Control 1 (entries 0/1/2 cleared): x=8 -> map col 1 -> tile 0x201 pixel 2 GREEN; x=16 -> map col 2 -> BLUE.
+ * Control 2 (BG3HOFS=8 moves the index one entry): x=8 -> entry 1 -> H 16 -> xx=24 -> map col 3 -> tile 0x203
+ *   pixel 4 YELLOW; x=16 -> entry 2 is BG2 (bit 14), so no BG1 override -> map col 2 -> BLUE.
+ * Control 3 (TM=$02, BG2): x=24 (column 3) -> entry 2 -> BG2 H 8 -> xx=32 -> BG2 col 4 -> tile 0x304 pixel 5
+ *   MAGENTA; clearing bit 14 -> xx=24 -> col 3 -> tile 0x303 pixel 4 YELLOW. x=8 -> no BG2 override (entries 0/1
+ *   are BG1) -> col 1 -> tile 0x201 pixel 2 GREEN.
+ * Control 4 (16x16 sub-scene, BGMODE=$12, BG1SC=$0C): the visible column is x>>4. x=4 (column 0) -> no override ->
+ *   xx=4 -> cell 0 (word $0C00, tile 0x110) local col 4 -> RED. x=24 (column 1) -> entry 0 H 8 -> xx=32 -> cell 2
+ *   (word $0C02, tile 0x130) -> MAGENTA. Clearing bit 13 in entry 0 -> x=24 -> xx=24 -> cell 1 (word $0C01, tile
+ *   0x120) local col 8 -> quadrant 0x121 -> YELLOW, so the override crosses the cell boundary. Words $0C03/$0C04
+ *   mirror cells 1/2, so an 8x8-shift fetch reads the same entry and this case adds no kill to sys-bg-cell-shift.
+ */
+static void case_ppu_mode2_opt_left(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x02u, 0x01u, 0x00u, 0x04u, 0x31u, "ppu-modes234-opt-left", &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x09u, 0x08u); /* BG3 map at word $0800: the OPT table */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* column 0: no override */
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_BLUE);     /* column 1: entry 0, H 8 */
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_MAGENTA); /* column 2: entry 1, H 16 */
+  /* Control 1: clear the three entries -> the layers' ordinary zero scroll. */
+  vram_put(s, 0x0800u, 0x00u, 0x00u);
+  vram_put(s, 0x0801u, 0x00u, 0x00u);
+  vram_put(s, 0x0802u, 0x00u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_BLUE);
+  /* Control 2: restore the entries and shift BG3HOFS by one entry. */
+  vram_put(s, 0x0800u, 0x08u, 0x20u);
+  vram_put(s, 0x0801u, 0x10u, 0x20u);
+  vram_put(s, 0x0802u, 0x08u, 0x40u);
+  pw(s, 0x11u, 0x08u);
+  pw(s, 0x11u, 0x00u); /* BG3HOFS 8 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_BLUE);
+  pw(s, 0x11u, 0x00u);
+  pw(s, 0x11u, 0x00u); /* BG3HOFS 0 */
+  /* Control 3: BG2 column 3 reads entry 2 (bit 14). */
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 24u, 4u) == COL_MAGENTA);
+  vram_put(s, 0x0802u, 0x08u, 0x00u); /* bit 14 clear */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 24u, 4u) == COL_YELLOW);
+  vram_put(s, 0x0802u, 0x08u, 0x40u); /* restore */
+  /* Control 4: 16x16 cells sample the OPT column at the cell origin. */
+  pw(s, 0x2Cu, 0x01u);
+  pw(s, 0x05u, 0x12u); /* BGMODE: mode 2, BG1 16x16 */
+  pw(s, 0x07u, 0x0Cu); /* BG1 map at word $0C00 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);
+  CHECK(ppu_pixel(s, 24u, 4u) == COL_MAGENTA);
+  vram_put(s, 0x0800u, 0x08u, 0x00u); /* bit 13 clear: no BG1 override */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 24u, 4u) == COL_YELLOW);
+  free(snes);
+  free(image);
+}
+
+/* ---- MODE-15: the two-rule leftmost OPT exception in Mode 4 ----
+ * BGMODE=$04, TM=$01, BG1SC=$00, BG2SC=$04, BG3SC=$08, BG12NBA=$30 (BG1 8bpp at $0000, BG2 2bpp at $6000). The
+ * fixture holds BG1 row 0 columns 0-4 = 8bpp tiles 0x200-0x204 (solid pixels 1-5 -> CGRAM 1-5), BG2 row 0 columns
+ * 0-4 = 2bpp tiles 0x300-0x304 (pixels 1,2,3,1,3 -> CGRAM 1,2,3,1,3), and OPT entries 0 = 0x2008, 1 = 0x2010 and
+ * 2 = 0x4008. Mode 4 reads one table row and bit 15 selects the axis, so all three entries are horizontal.
+ *
+ * Hand derivation (visible column = x>>3; OPT index = column - 1 + (BG3HOFS>>3); fetch = x + entry value):
+ *   x=4 (column 0): no override -> tile 0x200 pixel 1 RED.
+ *   x=8 (column 1): entry 0 -> H 8 -> xx=16 -> col 2 -> tile 0x202 pixel 3 BLUE.
+ *   x=16 (column 2): entry 1 -> H 16 -> xx=32 -> col 4 -> tile 0x204 pixel 5 MAGENTA.
+ * Control 1 (entries cleared): x=8 -> col 1 -> tile 0x201 pixel 2 GREEN; x=16 -> col 2 -> BLUE.
+ * Control 2 (BG3HOFS=8): x=8 -> entry 1 -> H 16 -> xx=24 -> col 3 -> tile 0x203 pixel 4 YELLOW.
+ * Control 3 (TM=$02, 2bpp BG2): x=24 (column 3) -> entry 2 -> BG2 H 8 -> xx=32 -> col 4 -> tile 0x304 pixel 3 ->
+ *   CGRAM 3 BLUE; clearing bit 14 -> xx=24 -> col 3 -> tile 0x303 pixel 1 -> CGRAM 1 RED. x=8 -> no BG2 override
+ *   (entries 0/1 are BG1) -> col 1 -> tile 0x301 pixel 2 -> CGRAM 2 GREEN.
+ */
+static void case_ppu_mode4_opt_left(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes =
+      ppu234_machine(0x04u, 0x01u, 0x00u, 0x04u, 0x30u, "ppu-modes234-opt-left", &image);
+  superfriendo_core_sys *s = &snes->state;
+  pw(s, 0x09u, 0x08u); /* BG3 map at word $0800: the OPT table */
+  pw(s, 0x00u, 0x0Fu);
+  ppu_run_frames(s, 3u);
+  CHECK(ppu_pixel(s, 4u, 4u) == COL_RED);      /* column 0: no override */
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_BLUE);     /* column 1: entry 0, H 8 */
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_MAGENTA); /* column 2: entry 1, H 16 */
+  /* Control 1: clear the three entries -> the layers' ordinary zero scroll. */
+  vram_put(s, 0x0800u, 0x00u, 0x00u);
+  vram_put(s, 0x0801u, 0x00u, 0x00u);
+  vram_put(s, 0x0802u, 0x00u, 0x00u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_BLUE);
+  /* Control 2: restore the entries and shift BG3HOFS by one entry. */
+  vram_put(s, 0x0800u, 0x08u, 0x20u);
+  vram_put(s, 0x0801u, 0x10u, 0x20u);
+  vram_put(s, 0x0802u, 0x08u, 0x40u);
+  pw(s, 0x11u, 0x08u);
+  pw(s, 0x11u, 0x00u); /* BG3HOFS 8 */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_YELLOW);
+  CHECK(ppu_pixel(s, 16u, 4u) == COL_BLUE);
+  pw(s, 0x11u, 0x00u);
+  pw(s, 0x11u, 0x00u); /* BG3HOFS 0 */
+  /* Control 3: the 2bpp BG2 layer reads entry 2 at column 3. */
+  pw(s, 0x2Cu, 0x02u);
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 8u, 4u) == COL_GREEN);
+  CHECK(ppu_pixel(s, 24u, 4u) == COL_BLUE);
+  vram_put(s, 0x0802u, 0x08u, 0x00u); /* bit 14 clear */
+  ppu_run_frames(s, 2u);
+  CHECK(ppu_pixel(s, 24u, 4u) == COL_RED);
+  free(snes);
+  free(image);
+}

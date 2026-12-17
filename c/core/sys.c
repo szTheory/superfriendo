@@ -1706,10 +1706,22 @@ static uint32_t snes_m2_opt_entry(const superfriendo_core_sys *s, uint32_t row, 
          ((uint32_t)s->snes_vram[(byte + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] << 8);
 }
 
+/* The documented leftmost-column OPT exception (snes.nesdev.org/wiki/Offset-per-tile: the leftmost column of tiles
+ * is not affected by the offsets, and the 0th entry applies instead to the second visible column). Both halves land
+ * together: visible column 0 returns the no-override sentinel so the layer keeps its normal HOFS/VOFS, and visible
+ * column N >= 1 reads table entry N - 1 (+ BG3HOFS >> 3). With 16x16 cells the visible column is x >> 4 (cell-origin
+ * sampling, matching the Mode 6 model rule); the per-8-pixel OPT-column alternative is not tested. */
+static uint32_t snes_opt_column(uint32_t x, uint32_t big, uint32_t hofs2) {
+  uint32_t col = x >> (big != 0u ? 4u : 3u);
+  if (col == 0u) return 0xFFFFFFFFu;
+  return ((col - 1u) + (hofs2 >> 3u)) & 31u;
+}
+
 /* One Mode 2 BG pixel: 4bpp BG1/BG2 fetched through the shared cell fetch with the per-tile-column offset applied;
  * BGMODE bit 4 (BG1) or bit 5 (BG2) selects 16x16 cells, which resolve their +1/+16/+17 quadrants through the
- * shared snes_hires_cell rule. CGRAM index in bits 7:0 and the tile priority bit in bit 8 (0 when transparent), as
- * snes_m1_bg_pixel. */
+ * shared snes_hires_cell rule. The offset column comes from snes_opt_column, so the first visible tile column keeps
+ * the layer's normal scroll and entry 0 applies to the second visible column. CGRAM index in bits 7:0 and the tile
+ * priority bit in bit 8 (0 when transparent), as snes_m1_bg_pixel. */
 static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? s->snes_ppu_bg12nba : (s->snes_ppu_bg12nba >> 4);
@@ -1719,9 +1731,9 @@ static uint32_t snes_m2_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
   uint32_t hrow = (s->snes_ppu_vofs[2] >> 3) & 31u;
   uint32_t vrow = (hrow + 1u) & 31u;
-  uint32_t tcol = ((x >> 3) + (s->snes_ppu_hofs[2] >> 3)) & 31u;
-  uint32_t h_entry = snes_m2_opt_entry(s, hrow, tcol);
-  uint32_t v_entry = snes_m2_opt_entry(s, vrow, tcol);
+  uint32_t tcol = snes_opt_column(x, big, s->snes_ppu_hofs[2]);
+  uint32_t h_entry = tcol == 0xFFFFFFFFu ? 0u : snes_m2_opt_entry(s, hrow, tcol);
+  uint32_t v_entry = tcol == 0xFFFFFFFFu ? 0u : snes_m2_opt_entry(s, vrow, tcol);
   uint32_t eff_h = (h_entry & mask) != 0u
                        ? ((h_entry & 0x3F8u) | (s->snes_ppu_hofs[bg] & 7u))
                        : s->snes_ppu_hofs[bg];
@@ -1775,8 +1787,10 @@ static uint32_t snes_m3_compose(const superfriendo_core_sys *s, uint32_t x, uint
  * BG3 supplies the offset-per-tile table: the row is selected by BG3VOFS, the entry column by
  * the model column plus BG3HOFS, bit 15 selects horizontal (0) or vertical (1), bit 14 overrides BG2, bit 13
  * overrides BG1 and bits 9-0 are the value. Horizontal uses bits 9-3 plus the layer's fine HOFS, vertical
- * replaces VOFS, and one entry applies to a whole tile column. ares fetchNameTable reads a second row for the
- * vertical value; this model follows the documented one-row form and that ares variant is not tested. */
+ * replaces VOFS, and one entry applies to a whole tile column. The column comes from snes_opt_column, so the first
+ * visible tile column keeps the layer's normal scroll and entry 0 applies to the second visible column. ares
+ * fetchNameTable reads a second row for the vertical value; this model follows the documented one-row form and that
+ * ares variant is not tested. */
 static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, uint32_t x, uint32_t y) {
   uint32_t sc = bg == 0u ? s->snes_ppu_bg1sc : s->snes_ppu_bg2sc;
   uint32_t nba = bg == 0u ? (s->snes_ppu_bg12nba & 0x0Fu) : ((s->snes_ppu_bg12nba >> 4) & 0x0Fu);
@@ -1784,8 +1798,10 @@ static uint32_t snes_m4_bg_pixel(const superfriendo_core_sys *s, uint32_t bg, ui
   uint32_t hs = (sc & 1u) != 0u ? 2u : 1u;
   uint32_t vs = (sc & 2u) != 0u ? 2u : 1u;
   uint32_t mask = bg == 0u ? 0x2000u : 0x4000u;
-  uint32_t opt = snes_m2_opt_entry(s, (s->snes_ppu_vofs[2] >> 3) & 31u,
-                                   ((x >> 3) + (s->snes_ppu_hofs[2] >> 3)) & 31u);
+  uint32_t tcol = snes_opt_column(x, big, s->snes_ppu_hofs[2]);
+  uint32_t opt = tcol == 0xFFFFFFFFu
+                     ? 0u
+                     : snes_m2_opt_entry(s, (s->snes_ppu_vofs[2] >> 3) & 31u, tcol);
   uint32_t eff_h = s->snes_ppu_hofs[bg];
   uint32_t eff_v = s->snes_ppu_vofs[bg];
   uint32_t xx;

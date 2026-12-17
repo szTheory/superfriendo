@@ -611,6 +611,11 @@ sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 3
 #
 # Phase 58 plan 58-03 ruling (MODE-14, MODE-15): this plan adds two rows (103 -> 105); task 1 adds
 #   sys-mode234-mosaic-mask (EXPECT_MUTANTS 104) and task 2 adds sys-opt-leftmost (105).
+#   sys-opt-leftmost (`if (col == 0u) return 0xFFFFFFFFu;` -> `return 0u;`): visible column 0 stops returning the
+#     no-override sentinel and reads table entry 0 instead, so the first visible column takes the OPT offset. Only
+#     ppu.mode2-opt-left and ppu.mode4-opt-left probe visible column 0 with a nonzero entry 0 (x=4 in both, and the
+#     16x16 sub-scene's x=4 probe); ppu.mode2-opt and ppu.mode4-bg probe columns 2/4/6 only, and every other Mode 2-4
+#     case leaves the OPT entries clear.
 #   sys-mode234-mosaic-mask (`mode == 1u ? 0x07u : 0x03u` -> `mode == 1u ? 0x07u : 0x00u`): the ranked loop stops
 #     applying mosaic to Modes 2-4. Only the three new mosaic cases enable $2106 in a Mode 2-4 scene and assert the
 #     origin-sampled pixels (ppu.mode2-mosaic, ppu.mode3-mosaic, ppu.mode4-mosaic); every other Mode 2-4 case leaves
@@ -623,3 +628,4 @@ sys-bg-cell-screen	c/core/sys.c	screen * 0x400u + ((yy >> cell_shift) & 31u) * 3
 #     sys-mosaic-size keeps ppu.mosaic-size only: the new cases use size nibbles 1 and 2 (sizes 2 and 3), where the
 #       & 0x7u substitution is the identity.
 sys-mode234-mosaic-mask	c/core/sys.c	mode == 1u ? 0x07u : 0x03u	mode == 1u ? 0x07u : 0x00u	core=ppu.mode2-mosaic,ppu.mode3-mosaic,ppu.mode4-mosaic
+sys-opt-leftmost	c/core/sys.c	if (col == 0u) return 0xFFFFFFFFu;	if (col == 0u) return 0u;	core=ppu.mode2-opt-left,ppu.mode4-opt-left

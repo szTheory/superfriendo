@@ -183,6 +183,7 @@ ppu.mode2-bg16
 ppu.mode2-map64
 ppu.mode2-mosaic
 ppu.mode2-opt
+ppu.mode2-opt-left
 ppu.mode3-bg
 ppu.mode3-bg16
 ppu.mode3-direct-color
@@ -193,6 +194,7 @@ ppu.mode4-bg16
 ppu.mode4-direct-color
 ppu.mode4-map64
 ppu.mode4-mosaic
+ppu.mode4-opt-left
 ppu.mode5-bg16-flip-wrap
 ppu.mode5-bg16-quadrants
 ppu.mode5-bg16-scroll-mapsize

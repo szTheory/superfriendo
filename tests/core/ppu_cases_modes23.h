@@ -50,17 +50,22 @@ static void ppu_map_fill(superfriendo_core_sys *s, uint32_t word_base, uint32_t 
  * CGRAM 2 GREEN.
  * BG2 map: every entry tile 1 palette 1 (0x0401); map word $0406 (row 0 col 6) = 0x0402 (tile 2). BG2
  * tile 1 = solid pixel 1 -> palette 1 -> CGRAM 17 MAGENTA; tile 2 = solid pixel 2 -> CGRAM 18 CYAN.
- * OPT table (BG3 map word $0800): H row 0, V row 1 (word $0820). H col 2 = 0x2008 (bit 13 + 8) -> BG1 H +8;
- * H col 4 = 0x4010 (bit 14 + 16) -> BG2 H +16; V col 6 (word $0826) = 0x2010 (bit 13 + 16) -> BG1 V +16.
+ * OPT table (BG3 map word $0800): H row 0, V row 1 (word $0820). The documented leftmost exception makes visible
+ * column N read table entry N-1 (column 0 keeps the layer's normal scroll): visible column 2 (x 16) reads entry 1,
+ * column 4 (x 32) entry 3 and column 6 (x 48) entry 5. H entry 1 = 0x2008 (bit 13 + 8) -> BG1 H +8; H entry 3 =
+ * 0x4010 (bit 14 + 16) -> BG2 H +16; V entry 5 (word $0825) = 0x2010 (bit 13 + 16) -> BG1 V +16.
  *
- * Hand derivation (tc = x>>3, tcol = tc + (BG3HOFS>>3) = tc, hrow = BG3VOFS>>3 = 0, vrow = 1):
- *  BG1 H: x 16 -> tcol 2 entry 0x2008, bit 13 set -> eff_h = (0x2008 & 0x3F8) | (HOFS1 & 7) = 8;
- *    xx = 24 -> map col 3 -> tile 2 -> GREEN (no OPT: xx 16 -> map col 2 -> tile 1 -> RED).
- *  BG2 H: x 32 -> tcol 4 entry 0x4010, bit 14 set -> eff_h = 16; xx = 48 -> BG2 map col 6 -> tile 2
- *    palette 1 -> CGRAM 18 CYAN (no OPT: map col 4 -> tile 1 -> CGRAM 17 MAGENTA).
- *  BG1 V: x 48 -> tcol 6 entry 0x2010, bit 13 set -> eff_v = 0x10 = 16; yy = 20 -> map row 2 col 6 ->
- *    word $0046 tile 2 -> GREEN (no OPT: row 0 col 6 -> tile 1 -> RED).
- * Controls: clearing bit 13/14 in each entry reverts its own pixel to the layer's ordinary scroll.
+ * Hand derivation (visible column = x>>3, OPT index = column - 1 + (BG3HOFS>>3) = column - 1, hrow = BG3VOFS>>3 = 0,
+ * vrow = 1):
+ *  BG1 H: x 16 -> visible column 2 -> OPT index 1 entry 0x2008, bit 13 set ->
+ *    eff_h = (0x2008 & 0x3F8) | (HOFS1 & 7) = 8; xx = 24 -> map col 3 -> tile 2 -> GREEN
+ *    (no OPT: xx 16 -> map col 2 -> tile 1 -> RED).
+ *  BG2 H: x 32 -> visible column 4 -> OPT index 3 entry 0x4010, bit 14 set -> eff_h = 16; xx = 48 -> BG2 map col 6
+ *    -> tile 2 palette 1 -> CGRAM 18 CYAN (no OPT: map col 4 -> tile 1 -> CGRAM 17 MAGENTA).
+ *  BG1 V: x 48 -> visible column 6 -> OPT index 5 entry 0x2010, bit 13 set -> eff_v = 0x10 = 16; yy = 20 -> map
+ *    row 2 col 6 -> word $0046 tile 2 -> GREEN (no OPT: row 0 col 6 -> tile 1 -> RED).
+ * Controls: clearing bit 13/14 in each entry reverts its own pixel to the layer's ordinary scroll. Visible columns
+ * 0 and 1 stay on the ordinary scroll: column 0 returns no override and column 1 reads entry 0, unwritten here.
  */
 static void case_ppu_mode2_opt(void) {
   uint8_t *image;
@@ -87,10 +92,10 @@ static void case_ppu_mode2_opt(void) {
   pw(s, 0x2Cu, 0x02u); /* TM=BG2 */
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 32u, 4u) == COL_MAGENTA);
-  /* Write the three OPT entries: H col 2 (BG1), H col 4 (BG2) and V col 6 (BG1). */
-  vram_put(s, 0x0802u, 0x08u, 0x20u); /* 0x2008: bit 13, value 8 */
-  vram_put(s, 0x0804u, 0x10u, 0x40u); /* 0x4010: bit 14, value 16 */
-  vram_put(s, 0x0826u, 0x10u, 0x20u); /* 0x2010: bit 13, value 16 */
+  /* Write the three OPT entries: H entry 1 (BG1), H entry 3 (BG2) and V entry 5 (BG1). */
+  vram_put(s, 0x0801u, 0x08u, 0x20u); /* 0x2008: bit 13, value 8 */
+  vram_put(s, 0x0803u, 0x10u, 0x40u); /* 0x4010: bit 14, value 16 */
+  vram_put(s, 0x0825u, 0x10u, 0x20u); /* 0x2010: bit 13, value 16 */
   pw(s, 0x2Cu, 0x01u); /* TM=BG1 */
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 16u, 4u) == COL_GREEN); /* BG1 H +8 */
@@ -99,18 +104,18 @@ static void case_ppu_mode2_opt(void) {
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 32u, 4u) == COL_CYAN); /* BG2 H +16 */
   /* Control 1: BG1 H entry with bit 13 clear (0x0008) -> (16,4) reverts to RED; (48,4) stays GREEN. */
-  vram_put(s, 0x0802u, 0x08u, 0x00u);
+  vram_put(s, 0x0801u, 0x08u, 0x00u);
   pw(s, 0x2Cu, 0x01u);
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 16u, 4u) == COL_RED);
   CHECK(ppu_pixel(s, 48u, 4u) == COL_GREEN);
   /* Control 2: BG2 H entry with bit 14 clear (0x0010) -> (32,4) reverts to MAGENTA. */
-  vram_put(s, 0x0804u, 0x10u, 0x00u);
+  vram_put(s, 0x0803u, 0x10u, 0x00u);
   pw(s, 0x2Cu, 0x02u);
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 32u, 4u) == COL_MAGENTA);
   /* Control 3: BG1 V entry with bit 13 clear (0x0010) -> (48,4) reverts to RED. */
-  vram_put(s, 0x0826u, 0x10u, 0x00u);
+  vram_put(s, 0x0825u, 0x10u, 0x00u);
   pw(s, 0x2Cu, 0x01u);
   ppu_run_frames(s, 2u);
   CHECK(ppu_pixel(s, 48u, 4u) == COL_RED);
