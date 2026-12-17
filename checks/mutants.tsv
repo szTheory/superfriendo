@@ -651,3 +651,14 @@ sys-mode5-math-gate	c/core/sys.c	if ((mode == 5u || mode == 6u) && screen == 0u)
 #       (mosaic & 1u) substitution reads as disabled and leaves the BG2 sub layer unmosaicked, so the (2,0)
 #       RED assertion fails. ppu.mode6-mosaic uses only bit 0 (bg = 0), where the substitution is the identity.
 sys-modes56-mosaic	c/core/sys.c	return snes_mosaic_origin(x, snes_mosaic_size(s));	return x;	core=ppu.mode5-mosaic,ppu.mode6-mosaic
+#
+# Phase 58 plan 58-05 close-out ruling (MODE-12..MODE-17): no row is added or changed by this plan. The phase
+#   adds six rows (101 existing + 6 new = 107, one row per rule): sys-bg-cell-shift and sys-bg-cell-screen
+#   (MODE-12, MODE-13), sys-mode234-mosaic-mask and sys-opt-leftmost (MODE-14, MODE-15), sys-mode5-math-gate
+#   and sys-modes56-mosaic (MODE-16, MODE-17). EXPECT_MUTANTS is 107 in checks/core-mutants.sh and in its
+#   header/--expect text, and the --param-control shard counts derive from EXPECT_MUTANTS, so no literal here
+#   binds to the table count. The five Phase 22 pinned rows (sys-m1-bg16-quadrant, sys-m1-bg16-flip,
+#   sys-mosaic-origin, sys-mosaic-size, sys-mosaic-enable) keep their single-occurrence old/new text; only
+#   sys-mosaic-origin and sys-mosaic-enable carry reconciled declared sets (each gained the three new mosaic
+#   cases) and sys-mosaic-size keeps ppu.mosaic-size only (the new cases use sizes 2-3, where its & 0x7u
+#   substitution is the identity).

@@ -134,3 +134,8 @@ plan	idle_s	loaded_s
 # 240 s loaded (the unchanged phase budget, not raised); the required lane gains no new row, so the cost is the two new
 # fixture builds, their regeneration and the three new core cases.
 58-04	150	240
+# Phase 58 plan 58-05 (evidence close-out: the reconciled case, mutant, fixture and claim registries, the
+# claims-report regeneration and the full required lane on a clean tree): required lane 150 s idle / 240 s
+# loaded (the unchanged phase budget, not raised); the required lane gains no new row, so the cost is the
+# registry reconciliation and the full lane run.
+58-05	150	240
