@@ -7,38 +7,67 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 
 WORKFLOW=.github/workflows/required.yml
+WORKFLOW_PLATFORM=.github/workflows/platform-gate.yml
+WORKFLOW_RELEASE=.github/workflows/release.yml
 WORKFLOW_NAME_A=Super
 WORKFLOW_NAME_B=friend
 WORKFLOW_TITLE="${WORKFLOW_NAME_A}${WORKFLOW_NAME_B}o required checks"
+PLATFORM_WORKFLOW_TITLE='Superfriendo platform gate'
+RELEASE_WORKFLOW_TITLE='Superfriendo release'
 G5=docs/decisions/G5-hosting.md
 WINDOWS=docs/decisions/phase4-runtime-windows.md
 CHECKOUT_SHA=3d3c42e5aac5ba805825da76410c181273ba90b1
 UPLOAD_SHA=cf430e030ddbb5b0abf93d22962f4752f3646cd9
+DOWNLOAD_SHA=d3f86a106a0bac45b974a628896c90dbdf5c8093
 LLVM_FORMULA_REF=dd6e54abecf3241795c49082ca071e041e9dbf47
 LLVM_FORMULA_SHA=2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff
 LLVM_BOTTLE_SHA=63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3
 WASMTIME_SHA=960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8
 WASMTIME_VERSION='wasmtime 50.0.1 (c307ec81d 2026-10-29)'
 WASMTIME_URL='https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz'
+WASMTIME_LINUX_SHA=685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5
+WASMTIME_LINUX_URL='https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz'
+LINUX_LLVM_MANIFEST=checks/ci-toolchain-linux.sha256
+LINUX_PURITY_LLVM=/usr/lib/llvm-21/bin
+KITWARE_KEY_FPR=4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75
+KITWARE_KEY_URL='https://apt.kitware.com/keys/kitware-archive-latest.asc'
+KITWARE_REPO='deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main'
 REQUIRED_COMMAND='/bin/bash scripts/check.sh --lane required --require-clean'
-REQUIRED_COMMAND_1='/bin/bash scripts/check.sh --lane required --require-clean --shard 1/2'
-REQUIRED_COMMAND_2='/bin/bash scripts/check.sh --lane required --require-clean --shard 2/2'
-REQUIRED_JOB_1='required'
+REQUIRED_COMMAND_1='/bin/bash scripts/check.sh --lane required --require-clean --shard 1/3'
+REQUIRED_COMMAND_2='/bin/bash scripts/check.sh --lane required --require-clean --shard 2/3'
+REQUIRED_COMMAND_3='/bin/bash scripts/check.sh --lane required --require-clean --shard 3/3'
+CLASSIFY_JOB='classify'
+CLASSIFY_NAME='Classify change'
+REQUIRED_JOB_1='required-shard-1'
 REQUIRED_JOB_2='required-shard-2'
-REQUIRED_JOB_NAME_1='Canonical required lane (shard 1 of 2)'
-REQUIRED_JOB_NAME_2='Canonical required lane (shard 2 of 2)'
-REQUIRED_LANE_STEP_1='Run the required lane (shard 1 of 2)'
-REQUIRED_LANE_STEP_2='Run the required lane (shard 2 of 2)'
-COLLECT_COMMAND_1='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 1/2'
-COLLECT_COMMAND_2='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 2/2'
+REQUIRED_JOB_3='required-shard-3'
+AGGREGATOR_JOB='ci-required'
+AGGREGATOR_NAME='CI required'
+REQUIRED_JOB_NAME_1='Canonical required lane (shard 1 of 3)'
+REQUIRED_JOB_NAME_2='Canonical required lane (shard 2 of 3)'
+REQUIRED_JOB_NAME_3='Light required lane (shard 3 of 3)'
+REQUIRED_LANE_STEP_1='Run the required lane (shard 1 of 3)'
+REQUIRED_LANE_STEP_2='Run the required lane (shard 2 of 3)'
+REQUIRED_LANE_STEP_3='Run the required lane (shard 3 of 3)'
+COLLECT_COMMAND_1='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 1/3'
+COLLECT_COMMAND_2='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 2/3'
+COLLECT_COMMAND_3='/bin/bash checks/ci-workflow.sh --collect-evidence --shard 3/3'
+SHARD_COUNT=3
 LANE_TARGET_SECONDS=240
 LANE_STEP_TIMEOUT_MINUTES=20
+LIGHT_LANE_STEP_TIMEOUT_MINUTES=15
 LLVM_STEP_TIMEOUT_MINUTES=10
+CMAKE_STEP_TIMEOUT_MINUTES=5
 WASMTIME_STEP_TIMEOUT_MINUTES=2
 MAX_JOB_MINUTES=35
+LIGHT_MAX_JOB_MINUTES=20
+CLASSIFY_JOB_MINUTES=5
+AGGREGATOR_JOB_MINUTES=5
 ARTIFACT_RETENTION_DAYS=7
 CONCURRENCY_GROUP='  group: required-${{ github.workflow }}-${{ github.ref }}'
 CONCURRENCY_CANCEL='  cancel-in-progress: true'
+PLATFORM_CONCURRENCY_GROUP='  group: platform-gate-${{ github.workflow }}-${{ github.ref }}'
+RELEASE_CONCURRENCY_GROUP='  group: release-${{ github.ref }}'
 reason=""
 SELFTEST_TMP=""
 TAB=$(printf '\t')
@@ -58,19 +87,22 @@ count_exact() {
   awk -v wanted="$1" '$0 == wanted { n++ } END { print n + 0 }' "$2"
 }
 
-# The exact required-lane command for shard I of N (N defaults to 2, the workflow's shard count).
+# The exact required-lane command for shard I of N (N defaults to 3, the workflow's shard count).
 shard_command() {  # I [N]
-  case "${2:-2}:$1" in
-    2:1) printf '%s' "$REQUIRED_COMMAND_1" ;;
-    2:2) printf '%s' "$REQUIRED_COMMAND_2" ;;
-    *) printf '/bin/bash scripts/check.sh --lane required --require-clean --shard %s/%s' "$1" "${2:-2}" ;;
+  case "${2:-3}:$1" in
+    3:1) printf '%s' "$REQUIRED_COMMAND_1" ;;
+    3:2) printf '%s' "$REQUIRED_COMMAND_2" ;;
+    3:3) printf '%s' "$REQUIRED_COMMAND_3" ;;
+    *) printf '/bin/bash scripts/check.sh --lane required --require-clean --shard %s/%s' "$1" "${2:-3}" ;;
   esac
 }
 
-# The job id GitHub reports for shard I (the first job keeps the historical id `required`).
+# The job id GitHub reports for shard I.
 shard_job_id() {  # I
   case "$1" in
-    1) printf 'required' ;;
+    1) printf '%s' "$REQUIRED_JOB_1" ;;
+    2) printf '%s' "$REQUIRED_JOB_2" ;;
+    3) printf '%s' "$REQUIRED_JOB_3" ;;
     *) printf 'required-shard-%s' "$1" ;;
   esac
 }
@@ -124,11 +156,9 @@ step_line() {
 # second job's header (between its id line and its steps: line). Empty when none.
 job_header_runner_expression() {
   awk '
-    {
-      if ($0 ~ /[$][{][{][^}]*runner[.[]/ && (!seen_steps || injob2)) { print NR; exit }
-      if ($0 == "    steps:") { seen_steps = 1; injob2 = 0 }
-      if ($0 == "  required-shard-2:") injob2 = 1
-    }
+    /^  [a-z0-9-]+:$/ { injob = 1; next }
+    injob && /^    steps:$/ { injob = 0; next }
+    injob && /[$][{][{][^}]*runner[.[]/ { print NR; exit }
   ' "$1"
 }
 
@@ -143,9 +173,10 @@ export_step_body() {  # FILE [INDEX]
 }
 
 # Execute one export step body against a scratch RUNNER_TEMP and GITHUB_ENV and require the
-# exact three expected lines, naming that shard's evidence directory.
-check_export_body() {  # FILE INDEX
-  local file=$1 idx=$2 scratch body_file expected_file rc=0
+# exact expected lines, naming that shard's evidence directory. Shards 1 and 2 also export the
+# Wasmtime path; the light shard 3 does not install Wasmtime.
+check_export_body() {  # FILE INDEX [WITH_WASMTIME]
+  local file=$1 idx=$2 with_wasmtime=${3:-yes} scratch body_file expected_file rc=0
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-ci-export.XXXXXX") || { reason="workflow.export-step:scratch"; return 1; }
   body_file=$scratch/body.sh
   expected_file=$scratch/expected
@@ -156,7 +187,7 @@ check_export_body() {  # FILE INDEX
     return 1
   fi
   {
-    echo "WASMTIME=$scratch/rt/wasmtime/wasmtime"
+    [ "$with_wasmtime" != yes ] || echo "WASMTIME=$scratch/rt/wasmtime/wasmtime"
     echo "CI_EVIDENCE_DIR=$scratch/rt/ci-required-evidence-shard-$idx"
     echo "CI_ENV_REPORT=$scratch/rt/ci-required-evidence-shard-$idx/environment.tsv"
   } > "$expected_file"
@@ -172,12 +203,18 @@ check_export_body() {  # FILE INDEX
   return "$rc"
 }
 
-# Both jobs' export steps must write their own shard-specific evidence directory.
+# All three shard jobs export their own shard-specific evidence directory.
 export_step_check() {  # FILE
   local file=$1
-  check_export_body "$file" 1 || return 1
-  check_export_body "$file" 2 || return 1
+  check_export_body "$file" 1 yes || return 1
+  check_export_body "$file" 2 yes || return 1
+  check_export_body "$file" 3 no || return 1
   return 0
+}
+
+# Print the name of the first step in job ID.
+block_first_step() {  # FILE ID
+  job_block "$1" "$2" | awk '/^      - name: / { sub(/^      - name: /, ""); print; exit }'
 }
 
 # Parse the workflow the way GitHub does, when actionlint is available. Missing tool is an
@@ -240,12 +277,12 @@ EOF
 # carrying the exact per-ref group and cancel-in-progress: true. A changed group or a disabled
 # cancel refuses with its own reason, so a superseded run cannot silently stop being cancelled.
 concurrency_check() {
-  local file=$1 count pos_permissions pos_concurrency pos_jobs value
+  local file=$1 group=${2:-$CONCURRENCY_GROUP} cancel=${3:-$CONCURRENCY_CANCEL} count pos_permissions pos_concurrency pos_jobs value
   count=$(awk '$0 == "concurrency:" { n++ } END { print n + 0 }' "$file")
   [ "$count" -eq 1 ] || { reason="workflow.concurrency:block"; return 1; }
-  count=$(awk -v wanted="$CONCURRENCY_GROUP" '$0 == wanted { n++ } END { print n + 0 }' "$file")
+  count=$(awk -v wanted="$group" '$0 == wanted { n++ } END { print n + 0 }' "$file")
   [ "$count" -eq 1 ] || { reason="workflow.concurrency:group"; return 1; }
-  count=$(awk -v wanted="$CONCURRENCY_CANCEL" '$0 == wanted { n++ } END { print n + 0 }' "$file")
+  count=$(awk -v wanted="$cancel" '$0 == wanted { n++ } END { print n + 0 }' "$file")
   [ "$count" -eq 1 ] || { reason="workflow.concurrency:cancel"; return 1; }
   pos_permissions=$(awk '$0 == "permissions:" { print NR; exit }' "$file")
   pos_concurrency=$(awk '$0 == "concurrency:" { print NR; exit }' "$file")
@@ -261,142 +298,173 @@ concurrency_check() {
   return 0
 }
 
+# Print the lines of job ID (a two-space-indented key) from a workflow file.
+job_block() {  # FILE ID
+  awk -v id="  $2:" '
+    $0 == id { inside = 1; print; next }
+    inside && /^  [^ ]/ { exit }
+    inside { print }
+  ' "$1"
+}
+
+# Number of jobs declared under jobs:.
+job_count_of() {  # FILE
+  awk '/^jobs:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [^ ]+:$/ { n++ } END { print n + 0 }' "$1"
+}
+
+block_count_exact() {  # FILE ID LINE
+  job_block "$1" "$2" | awk -v wanted="$3" '$0 == wanted { n++ } END { print n + 0 }'
+}
+
+block_count_contains() {  # FILE ID FRAGMENT
+  job_block "$1" "$2" | awk -v wanted="$3" 'index($0, wanted) { n++ } END { print n + 0 }'
+}
+
+block_expect_exact() {  # FILE ID LINE COUNT
+  local observed
+  observed=$(block_count_exact "$1" "$2" "$3")
+  [ "$observed" -eq "$4" ] || { reason="workflow.block-line:$2:$3:$observed"; return 1; }
+  return 0
+}
+
+block_expect_contains() {  # FILE ID FRAGMENT COUNT
+  local observed
+  observed=$(block_count_contains "$1" "$2" "$3")
+  [ "$observed" -eq "$4" ] || { reason="workflow.block-fragment:$2:$3:$observed"; return 1; }
+  return 0
+}
+
+# Reject the safety-relevant tokens that must never appear in a PR-gating or platform workflow.
+forbidden_tokens() {  # FILE
+  local file=$1 forbidden
+  for forbidden in \
+    'pull_request_target' 'workflow_run' 'release:' 'secrets.' \
+    'write-all' 'contents: write' 'packages: write' 'id-token: write' \
+    'actions/cache' 'cache:' 'strategy:' 'container:' 'services:' \
+    'self-hosted' 'continue-on-error:' '|| true' 'paths:' 'paths-ignore:'; do
+    if grep -Fq -- "$forbidden" "$file"; then
+      reason="workflow.forbidden:$forbidden"
+      return 1
+    fi
+  done
+  return 0
+}
+
 workflow_check() {
-  local file=${1:-$WORKFLOW} line forbidden job_count permission_count if_count
-  local actual_events expected_events export_line wasmtime_line idx
+  local file=${1:-$WORKFLOW} job_count permission_count if_count id
   [ -f "$file" ] && [ ! -L "$file" ] || { reason=workflow_missing; return 1; }
   expect_exact "name: $WORKFLOW_TITLE" "$file" 1 || return 1
   expect_exact 'permissions:' "$file" 1 || return 1
   expect_exact '  contents: read' "$file" 1 || return 1
   expect_exact 'jobs:' "$file" 1 || return 1
-  # Exactly two required jobs. Checked before the per-job pins so a one- or three-job
-  # workflow refuses with the job-count reason rather than a downstream line-count.
-  job_count=$(awk '/^jobs:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [^ ]+:$/ { n++ } END { print n + 0 }' "$file")
-  [ "$job_count" -eq 2 ] || { reason="workflow.job-count:$job_count"; return 1; }
-  expect_exact '  required:' "$file" 1 || return 1
-  expect_exact '  required-shard-2:' "$file" 1 || return 1
+  job_count=$(job_count_of "$file")
+  [ "$job_count" -eq 5 ] || { reason="workflow.job-count:$job_count"; return 1; }
+  local runner_line
+  runner_line=$(job_header_runner_expression "$file")
+  [ -z "$runner_line" ] || { reason="workflow.job-level-runner-context:$runner_line"; return 1; }
+  for id in "$CLASSIFY_JOB" "$REQUIRED_JOB_1" "$REQUIRED_JOB_2" "$REQUIRED_JOB_3" "$AGGREGATOR_JOB"; do
+    expect_exact "  $id:" "$file" 1 || return 1
+  done
+  expect_exact "    name: $CLASSIFY_NAME" "$file" 1 || return 1
   expect_exact "    name: $REQUIRED_JOB_NAME_1" "$file" 1 || return 1
   expect_exact "    name: $REQUIRED_JOB_NAME_2" "$file" 1 || return 1
-  expect_exact '    runs-on: macos-15' "$file" 2 || return 1
+  expect_exact "    name: $REQUIRED_JOB_NAME_3" "$file" 1 || return 1
+  expect_exact "    name: $AGGREGATOR_NAME" "$file" 1 || return 1
+  expect_exact '    runs-on: ubuntu-24.04' "$file" 5 || return 1
   expect_exact "    timeout-minutes: $MAX_JOB_MINUTES" "$file" 2 || return 1
+  expect_exact "    timeout-minutes: $LIGHT_MAX_JOB_MINUTES" "$file" 1 || return 1
   expect_exact "        timeout-minutes: $LLVM_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
-  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $CMAKE_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
   expect_exact "        timeout-minutes: $WASMTIME_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $LANE_STEP_TIMEOUT_MINUTES" "$file" 2 || return 1
+  expect_exact "        timeout-minutes: $LIGHT_LANE_STEP_TIMEOUT_MINUTES" "$file" 1 || return 1
   expect_exact '        timeout-minutes: 4' "$file" 0 || return 1
-  expect_exact '    timeout-minutes: 20' "$file" 0 || return 1
-  for idx in 1 2; do
-    step_timeout_pin "$file" 'Install the pinned LLVM 21 bottle' "$LLVM_STEP_TIMEOUT_MINUTES" "$idx" || return 1
-    step_timeout_pin "$file" 'Install the pinned Wasmtime release' "$WASMTIME_STEP_TIMEOUT_MINUTES" "$idx" || return 1
-  done
+  step_timeout_pin "$file" 'Install the pinned LLVM 21 toolchain' "$LLVM_STEP_TIMEOUT_MINUTES" 1 || return 1
+  step_timeout_pin "$file" 'Install the pinned CMake from the Kitware archive' "$CMAKE_STEP_TIMEOUT_MINUTES" 1 || return 1
+  step_timeout_pin "$file" 'Install the pinned Wasmtime release' "$WASMTIME_STEP_TIMEOUT_MINUTES" 1 || return 1
   step_timeout_pin "$file" "$REQUIRED_LANE_STEP_1" "$LANE_STEP_TIMEOUT_MINUTES" 1 || return 1
   step_timeout_pin "$file" "$REQUIRED_LANE_STEP_2" "$LANE_STEP_TIMEOUT_MINUTES" 1 || return 1
-  line=$(job_header_runner_expression "$file")
-  [ -z "$line" ] || { reason="workflow.job-level-runner-context:$line"; return 1; }
-  line=$(first_step_name "$file")
-  [ "$line" = "$EXPORT_STEP_NAME" ] || { reason="workflow.step-order:$line"; return 1; }
-  export_line=$(step_line "$file" "$EXPORT_STEP_NAME")
-  wasmtime_line=$(step_line "$file" "$WASMTIME_STEP_NAME")
-  { [ -n "$export_line" ] && [ -n "$wasmtime_line" ] && [ "$export_line" -lt "$wasmtime_line" ]; } || { reason="workflow.step-order:export-not-before-wasmtime"; return 1; }
-  expect_contains '>> "$GITHUB_ENV"' "$file" 6 || return 1
-  export_step_check "$file" || return 1
+  step_timeout_pin "$file" "$REQUIRED_LANE_STEP_3" "$LIGHT_LANE_STEP_TIMEOUT_MINUTES" 1 || return 1
   expect_exact "        run: $REQUIRED_COMMAND_1" "$file" 1 || return 1
   expect_exact "        run: $REQUIRED_COMMAND_2" "$file" 1 || return 1
+  expect_exact "        run: $REQUIRED_COMMAND_3" "$file" 1 || return 1
   expect_exact "        run: $COLLECT_COMMAND_1" "$file" 1 || return 1
   expect_exact "        run: $COLLECT_COMMAND_2" "$file" 1 || return 1
-  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 2 || return 1
-  expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 2 || return 1
-  expect_exact '          persist-credentials: false' "$file" 2 || return 1
-  expect_exact '          fetch-depth: 0' "$file" 2 || return 1
-  expect_exact '          retention-days: 7' "$file" 2 || return 1
-  expect_exact '          if-no-files-found: error' "$file" 2 || return 1
-  expect_exact '        if: always()' "$file" 4 || return 1
+  expect_exact "        run: $COLLECT_COMMAND_3" "$file" 1 || return 1
+  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 4 || return 1
+  expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 3 || return 1
+  expect_exact '          persist-credentials: false' "$file" 4 || return 1
+  expect_exact '          fetch-depth: 0' "$file" 4 || return 1
+  expect_exact '          retention-days: 7' "$file" 3 || return 1
+  expect_exact '          if-no-files-found: error' "$file" 3 || return 1
+  expect_exact '        if: always()' "$file" 6 || return 1
   if_count=$(count_contains 'if:' "$file")
-  [ "$if_count" -eq 4 ] || { reason="workflow.if-count:$if_count"; return 1; }
-  expect_contains 'actions/checkout@' "$file" 2 || return 1
-  expect_contains 'actions/upload-artifact@' "$file" 2 || return 1
-  expect_contains 'PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin' "$file" 2 || return 1
-  expect_contains "$LLVM_FORMULA_REF/Formula/l/llvm@21.rb" "$file" 2 || return 1
-  expect_contains "$LLVM_FORMULA_SHA" "$file" 2 || return 1
-  expect_contains "$LLVM_BOTTLE_SHA" "$file" 4 || return 1
-  expect_contains "$WASMTIME_URL" "$file" 2 || return 1
-  expect_contains "$WASMTIME_SHA" "$file" 2 || return 1
+  [ "$if_count" -eq 9 ] || { reason="workflow.if-count:$if_count"; return 1; }
+  expect_contains "PURITY_LLVM: $LINUX_PURITY_LLVM" "$file" 2 || return 1
+  expect_contains "manifest=$LINUX_LLVM_MANIFEST" "$file" 2 || return 1
+  expect_contains "$WASMTIME_LINUX_URL" "$file" 2 || return 1
+  expect_contains "$WASMTIME_LINUX_SHA" "$file" 2 || return 1
   expect_contains "$WASMTIME_VERSION" "$file" 2 || return 1
-  expect_contains 'HOMEBREW_NO_AUTO_UPDATE: "1"' "$file" 2 || return 1
-  expect_contains 'brew list --versions zstd' "$file" 2 || return 1
-  expect_contains 'brew install --force-bottle' "$file" 2 || return 1
-  # Local trusted tap install path proven by hosted probe 2 (run 46769920283).
-  expect_exact '          brew tap-new --no-git superfriendo/local' "$file" 2 || return 1
-  expect_exact '          brew trust superfriendo/local' "$file" 2 || return 1
-  expect_exact '          tap_dir=$(brew --repository superfriendo/local)' "$file" 2 || return 1
-  expect_exact '          mkdir -p "$tap_dir/Formula"' "$file" 2 || return 1
-  expect_exact '          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"' "$file" 2 || return 1
-  expect_exact '          formula_ref=superfriendo/local/llvm@21' "$file" 2 || return 1
-  expect_exact '          bottle_cache=$(brew --cache --force-bottle "$formula_ref")' "$file" 2 || return 1
-  expect_exact '          brew install --force-bottle --formula "$formula_ref"' "$file" 2 || return 1
-  expect_contains 'brew tap' "$file" 2 || return 1
-  expect_contains 'brew trust' "$file" 2 || return 1
-  expect_contains 'brew --cache' "$file" 2 || return 1
-  expect_contains 'brew --repository' "$file" 2 || return 1
-  expect_contains 'brew extract' "$file" 0 || return 1
-  expect_contains 'formula_path' "$file" 8 || return 1
-  expect_contains '"$formula_ref"' "$file" 4 || return 1
-  expect_contains 'pull_header' "$file" 8 || return 1
-  expect_contains 'LLVM-STEP:' "$file" 6 || return 1
-  expect_contains 'du -sk /opt/homebrew/Cellar/llvm@21 |' "$file" 2 || return 1
-  # Installed disk usage is measured WITHOUT following symlinks (the dereferencing form
-  # counted 5,221,488 KB against a real 1,598,436 KB in hosted run 46772683523).
-  expect_exact '          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '"'"'{ print $1 }'"'"')' "$file" 2 || return 1
-  expect_exact '          case "$installed_kb" in '"''"'|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac' "$file" 2 || return 1
-  expect_contains 'du -skL /opt/homebrew' "$file" 0 || return 1
-  expect_contains 'du -skL' "$file" 2 || return 1
-  expect_contains '/usr/bin/du ' "$file" 4 || return 1
-  expect_contains 'du -sk -L' "$file" 0 || return 1
-  expect_contains '--dereference' "$file" 0 || return 1
-  expect_contains '/opt/homebrew/Cellar/llvm@21/' "$file" 0 || return 1
-  expect_contains 'case "$installed_kb" in' "$file" 2 || return 1
-  expect_exact '          set -eu' "$file" 6 || return 1
-  expect_contains 'set -' "$file" 6 || return 1
-  expect_contains 'xtrace' "$file" 0 || return 1
-  expect_contains '--verbose' "$file" 0 || return 1
-  expect_contains '--trace' "$file" 0 || return 1
-  llvm_order_check "$file" || return 1
-  expect_contains '--proto-redir' "$file" 8 || return 1
-  expect_contains '--disable' "$file" 8 || return 1
-  expect_contains '--retry 0' "$file" 8 || return 1
+  expect_contains "$KITWARE_KEY_FPR" "$file" 2 || return 1
+  expect_contains "$KITWARE_REPO" "$file" 2 || return 1
+  expect_contains 'sudo apt-get install -y "$dir"/pool/main/l/llvm-toolchain-21/*.deb' "$file" 2 || return 1
+  expect_contains 'sha256sum --check -' "$file" 4 || return 1
   expect_contains 'ci-environment.sh --check' "$file" 2 || return 1
-  expect_contains 'ci-workflow.sh --collect-evidence' "$file" 2 || return 1
-  expect_contains 'ci-required-evidence' "$file" 8 || return 1
+  expect_contains 'ci-workflow.sh --collect-evidence' "$file" 3 || return 1
+  expect_contains 'ci-required-evidence' "$file" 12 || return 1
   expect_contains 'ci-required-evidence-shard-1' "$file" 3 || return 1
   expect_contains 'ci-required-evidence-shard-2' "$file" 3 || return 1
-  expect_contains 'CI_JOB_STATUS: ${{ job.status }}' "$file" 2 || return 1
+  expect_contains 'ci-required-evidence-shard-3' "$file" 3 || return 1
+  expect_contains 'CI_JOB_STATUS: ${{ job.status }}' "$file" 3 || return 1
+  expect_contains '>> "$GITHUB_ENV"' "$file" 8 || return 1
+  # The classifier resolves the PR base/head or the push before/after and emits code=.
+  block_expect_exact "$file" "$CLASSIFY_JOB" "    timeout-minutes: $CLASSIFY_JOB_MINUTES" 1 || return 1
+  block_expect_exact "$file" "$CLASSIFY_JOB" '    outputs:' 1 || return 1
+  block_expect_exact "$file" "$CLASSIFY_JOB" '      code: ${{ steps.classify.outputs.code }}' 1 || return 1
+  block_expect_exact "$file" "$CLASSIFY_JOB" '        id: classify' 1 || return 1
+  block_expect_contains "$file" "$CLASSIFY_JOB" 'scripts/classify-changes.sh --base "$base" --head "$head"' 1 || return 1
+  block_expect_contains "$file" "$CLASSIFY_JOB" '>> "$GITHUB_OUTPUT"' 1 || return 1
+  # The full shards gate on the classifier; the light shard always runs and installs nothing.
+  for id in "$REQUIRED_JOB_1" "$REQUIRED_JOB_2"; do
+    block_expect_exact "$file" "$id" '    needs: classify' 1 || return 1
+    block_expect_exact "$file" "$id" "    if: needs.classify.outputs.code == 'true'" 1 || return 1
+    block_expect_contains "$file" "$id" 'Install the pinned LLVM 21 toolchain' 1 || return 1
+    block_expect_contains "$file" "$id" 'Install the pinned CMake from the Kitware archive' 1 || return 1
+    block_expect_contains "$file" "$id" 'Install the pinned Wasmtime release' 1 || return 1
+    block_expect_contains "$file" "$id" 'ci-environment.sh --check' 1 || return 1
+  done
+  for id in "$REQUIRED_JOB_1" "$REQUIRED_JOB_2" "$REQUIRED_JOB_3"; do
+    [ "$(block_first_step "$file" "$id")" = "$EXPORT_STEP_NAME" ] || { reason="workflow.step-order:$id"; return 1; }
+  done
+  export_step_check "$file" || return 1
+  block_expect_exact "$file" "$REQUIRED_JOB_3" '    needs: classify' 0 || return 1
+  block_expect_exact "$file" "$REQUIRED_JOB_3" "    if: needs.classify.outputs.code == 'true'" 0 || return 1
+  block_expect_contains "$file" "$REQUIRED_JOB_3" 'Install the pinned LLVM' 0 || return 1
+  block_expect_contains "$file" "$REQUIRED_JOB_3" 'Install the pinned CMake' 0 || return 1
+  block_expect_contains "$file" "$REQUIRED_JOB_3" 'Install the pinned Wasmtime' 0 || return 1
+  block_expect_contains "$file" "$REQUIRED_JOB_3" 'ci-environment.sh --check' 0 || return 1
+  # The single required context: every shard result is evaluated explicitly.
+  block_expect_exact "$file" "$AGGREGATOR_JOB" '    needs: [classify, required-shard-1, required-shard-2, required-shard-3]' 1 || return 1
+  block_expect_exact "$file" "$AGGREGATOR_JOB" '    if: always()' 1 || return 1
+  block_expect_exact "$file" "$AGGREGATOR_JOB" "    timeout-minutes: $AGGREGATOR_JOB_MINUTES" 1 || return 1
+  block_expect_contains "$file" "$AGGREGATOR_JOB" 'CLASSIFY: ${{ needs.classify.result }}' 1 || return 1
+  block_expect_contains "$file" "$AGGREGATOR_JOB" 'SHARD1: ${{ needs.required-shard-1.result }}' 1 || return 1
+  block_expect_contains "$file" "$AGGREGATOR_JOB" 'SHARD2: ${{ needs.required-shard-2.result }}' 1 || return 1
+  block_expect_contains "$file" "$AGGREGATOR_JOB" 'SHARD3: ${{ needs.required-shard-3.result }}' 1 || return 1
+  block_expect_contains "$file" "$AGGREGATOR_JOB" 'skipped' 2 || return 1
   permission_count=$(awk '/^permissions:$/ { inside=1; next } inside && /^[^ ]/ { inside=0 } inside && /^  [a-z_]+: (read|write|none)$/ { n++ } END { print n + 0 }' "$file")
   [ "$permission_count" -eq 1 ] || { reason="workflow.permission-count:$permission_count"; return 1; }
-
-  for forbidden in \
-    'pull_request_target' 'workflow_run' 'schedule:' 'release:' 'secrets.' \
-    'write-all' 'contents: write' 'packages: write' 'id-token: write' \
-    'actions/cache' 'cache:' 'strategy:' 'container:' 'services:' \
-    'self-hosted' 'continue-on-error:' '|| true'; do
-    if grep -Fq "$forbidden" "$file"; then
-      reason="workflow.forbidden:$forbidden"
-      return 1
-    fi
-  done
-
-  # Compare the complete trigger block so extra events and widened filters refuse.
+  forbidden_tokens "$file" || return 1
+  # The PR workflow has no scheduled lane; that belongs to platform-gate.yml.
+  grep -Fq 'schedule:' "$file" && { reason="workflow.forbidden:schedule:"; return 1; }
+  local actual_events expected_events
   actual_events=$(sed -n '/^on:$/,/^permissions:$/p' "$file" | sed '$d')
   expected_events=$(cat <<'EOF'
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '.planning'
-      - '.planning/**'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '.planning'
-      - '.planning/**'
   workflow_dispatch:
 
 EOF
@@ -406,8 +474,118 @@ EOF
     return 1
   fi
   concurrency_check "$file" || return 1
-  rm -f "${TMPDIR:-/tmp}/superfriendo-ci-events.$$"
   reason=""
+  return 0
+}
+
+platform_gate_check() {
+  local file=${1:-$WORKFLOW_PLATFORM} job_count id
+  [ -f "$file" ] && [ ! -L "$file" ] || { reason=platform.missing; return 1; }
+  expect_exact "name: $PLATFORM_WORKFLOW_TITLE" "$file" 1 || return 1
+  expect_exact 'permissions:' "$file" 1 || return 1
+  expect_exact '  contents: read' "$file" 1 || return 1
+  expect_exact '  actions: read' "$file" 1 || return 1
+  expect_exact 'jobs:' "$file" 1 || return 1
+  job_count=$(job_count_of "$file")
+  [ "$job_count" -eq 3 ] || { reason="platform.job-count:$job_count"; return 1; }
+  for id in guard macos windows; do expect_exact "  $id:" "$file" 1 || return 1; done
+  expect_exact '    runs-on: ubuntu-24.04' "$file" 1 || return 1
+  expect_exact '    runs-on: macos-15' "$file" 1 || return 1
+  expect_exact '    runs-on: windows-latest' "$file" 1 || return 1
+  expect_exact '  schedule:' "$file" 1 || return 1
+  expect_contains 'cron:' "$file" 1 || return 1
+  expect_contains 'workflow_dispatch:' "$file" 1 || return 1
+  expect_contains 'workflow_call:' "$file" 1 || return 1
+  # The guard compares the last successful run with the main head and skips when it already covers it.
+  block_expect_exact "$file" guard '    outputs:' 1 || return 1
+  block_expect_exact "$file" guard '      needed: ${{ steps.guard.outputs.needed }}' 1 || return 1
+  block_expect_contains "$file" guard 'gh run list --workflow platform-gate.yml' 1 || return 1
+  block_expect_contains "$file" guard 'needed=false' 1 || return 1
+  block_expect_contains "$file" guard 'needed=true' 1 || return 1
+  # The macOS job runs all three shards with the pinned Homebrew bottle and aarch64 Wasmtime.
+  block_expect_exact "$file" macos '    needs: guard' 1 || return 1
+  block_expect_exact "$file" macos "    if: needs.guard.outputs.needed == 'true'" 1 || return 1
+  block_expect_contains "$file" macos "PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin" 1 || return 1
+  block_expect_contains "$file" macos "$LLVM_FORMULA_REF/Formula/l/llvm@21.rb" 1 || return 1
+  block_expect_contains "$file" macos "$LLVM_BOTTLE_SHA" 2 || return 1
+  block_expect_contains "$file" macos "$WASMTIME_URL" 1 || return 1
+  block_expect_contains "$file" macos "$WASMTIME_SHA" 1 || return 1
+  block_expect_contains "$file" macos '--out build/check/platform-shard-1 --shard 1/3' 1 || return 1
+  block_expect_contains "$file" macos '--out build/check/platform-shard-2 --shard 2/3' 1 || return 1
+  block_expect_contains "$file" macos '--out build/check/platform-shard-3 --shard 3/3' 1 || return 1
+  # The Windows job is a compile-only probe and is not labelled a required lane.
+  block_expect_exact "$file" windows '    needs: guard' 1 || return 1
+  block_expect_exact "$file" windows "    if: needs.guard.outputs.needed == 'true'" 1 || return 1
+  block_expect_contains "$file" windows 'Windows compile probe (not a required lane)' 1 || return 1
+  block_expect_contains "$file" windows 'cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang' 1 || return 1
+  block_expect_contains "$file" windows 'cmake --build build' 1 || return 1
+  block_expect_contains "$file" windows 'ctest --test-dir build' 1 || return 1
+  forbidden_tokens "$file" || return 1
+  concurrency_check "$file" "$PLATFORM_CONCURRENCY_GROUP" || return 1
+  reason=""
+  return 0
+}
+
+release_check() {
+  local file=${1:-$WORKFLOW_RELEASE} job_count id permission_count forbidden
+  [ -f "$file" ] && [ ! -L "$file" ] || { reason=release.missing; return 1; }
+  expect_exact "name: $RELEASE_WORKFLOW_TITLE" "$file" 1 || return 1
+  expect_exact 'jobs:' "$file" 1 || return 1
+  job_count=$(job_count_of "$file")
+  [ "$job_count" -eq 4 ] || { reason="release.job-count:$job_count"; return 1; }
+  for id in linux macos windows publish; do expect_exact "  $id:" "$file" 1 || return 1; done
+  expect_exact '    runs-on: ubuntu-24.04' "$file" 2 || return 1
+  expect_exact '    runs-on: macos-15' "$file" 1 || return 1
+  expect_exact '    runs-on: windows-latest' "$file" 1 || return 1
+  expect_contains 'tags:' "$file" 1 || return 1
+  expect_contains "'v*'" "$file" 1 || return 1
+  expect_contains 'workflow_dispatch:' "$file" 1 || return 1
+  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 4 || return 1
+  expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 2 || return 1
+  expect_exact "        uses: actions/download-artifact@$DOWNLOAD_SHA" "$file" 1 || return 1
+  # Each platform reruns its own gate from scratch before any asset is staged.
+  for id in linux macos; do
+    block_expect_contains "$file" "$id" 'scripts/check.sh --lane required --require-clean --out build/check/release-' 1 || return 1
+    block_expect_contains "$file" "$id" 'build/release is absent' 1 || return 1
+  done
+  block_expect_contains "$file" windows 'cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang' 1 || return 1
+  # The publish job depends on every platform, refuses skipped/cancelled, verifies every checksum,
+  # asserts the owner-approved asset list and only then creates a prerelease.
+  block_expect_exact "$file" publish '    needs: [linux, macos, windows]' 1 || return 1
+  block_expect_exact "$file" publish '    if: always()' 1 || return 1
+  block_expect_exact "$file" publish '    permissions:' 1 || return 1
+  block_expect_exact "$file" publish '      contents: write' 1 || return 1
+  block_expect_contains "$file" publish 'LINUX: ${{ needs.linux.result }}' 1 || return 1
+  block_expect_contains "$file" publish 'MACOS: ${{ needs.macos.result }}' 1 || return 1
+  block_expect_contains "$file" publish 'WINDOWS: ${{ needs.windows.result }}' 1 || return 1
+  block_expect_contains "$file" publish 'skipped and cancelled refuse' 1 || return 1
+  block_expect_contains "$file" publish "find dist -mindepth 2 -maxdepth 2 -name 'SHA256SUMS-*'" 1 || return 1
+  block_expect_contains "$file" publish 'sha256sum --check --strict' 2 || return 1
+  block_expect_contains "$file" publish 'checks/release-assets.expected' 2 || return 1
+  block_expect_contains "$file" publish 'vars.RELEASE_OWNER_APPROVED' 2 || return 1
+  block_expect_contains "$file" publish 'gh release create "$TAG" --prerelease --verify-tag' 1 || return 1
+  # contents: write is the only write permission and only the publish job has it.
+  permission_count=$(grep -Fc 'contents: write' "$file")
+  [ "$permission_count" -eq 1 ] || { reason="release.write-permission-count:$permission_count"; return 1; }
+  expect_exact '  contents: read' "$file" 1 || return 1
+  for forbidden in \
+    'pull_request_target' 'workflow_run' 'secrets.' 'write-all' 'packages: write' \
+    'id-token: write' 'actions/cache' 'cache:' 'strategy:' 'container:' 'services:' \
+    'self-hosted' 'continue-on-error:' '|| true'; do
+    if grep -Fq -- "$forbidden" "$file"; then
+      reason="release.forbidden:$forbidden"
+      return 1
+    fi
+  done
+  concurrency_check "$file" "$RELEASE_CONCURRENCY_GROUP" '  cancel-in-progress: false' || return 1
+  reason=""
+  return 0
+}
+
+workflow_check_all() {
+  workflow_check "$WORKFLOW" || return 1
+  platform_gate_check "$WORKFLOW_PLATFORM" || return 1
+  release_check "$WORKFLOW_RELEASE" || return 1
   return 0
 }
 
@@ -465,8 +643,8 @@ authority_check() {
     "workflow_sha256=$workflow_sha" \
     "checkout_action_sha=$CHECKOUT_SHA" \
     "upload_action_sha=$UPLOAD_SHA" \
-    'runner_label=macos-15' \
-    'runner_arch=ARM64' \
+    'runner_label=ubuntu-24.04' \
+    'runner_arch=X64' \
     'max_job_minutes=35' \
     'max_required_step_minutes=20' \
     'lane_target_seconds=240' \
@@ -474,7 +652,7 @@ authority_check() {
     'amended_max_run_cost_usd=1.55' \
     'max_runs=one' \
     'workflow_triggers=push-main,pull-request-main,workflow_dispatch' \
-    'push_paths_ignore=.planning,.planning/**' \
+    'push_paths_ignore=none' \
     'concurrency=per-ref-cancel-in-progress' \
     'repository_actions=disabled-until-runtime-window' \
     'enable_actions=after-window-approval' \
@@ -482,10 +660,20 @@ authority_check() {
     'account_billing=unknown-accepted' \
     'artifact_retention_days=7' \
     'core_mutants_row_timeout_seconds=900' \
-    'required_jobs=2' \
-    'shard_count=2' \
+    'required_jobs=5' \
+    'shard_count=3' \
     'core_mutants_b_row_timeout_seconds=900' \
-    'shard_assignment=core-mutants:1,core-mutants-b:2' \
+    'shard_assignment=core-mutants:1,core-mutants-b:2,light-lane:3' \
+    'pr_ci=linux-only' \
+    'required_context=CI required' \
+    'platform_gate=weekly-on-main-change' \
+    'release_publish=owner-gated' \
+    'light_lane_shard=3' \
+    'linux_llvm_manifest=checks/ci-toolchain-linux.sha256' \
+    'wasmtime_linux_asset=wasmtime-v50.0.1-x86_64-linux.tar.xz' \
+    "wasmtime_linux_asset_sha256=$WASMTIME_LINUX_SHA" \
+    "kitware_key_fingerprint=$KITWARE_KEY_FPR" \
+    'release_assets_file=checks/release-assets.expected' \
     "llvm_formula_ref=$LLVM_FORMULA_REF" \
     "llvm_formula_sha256=$LLVM_FORMULA_SHA" \
     "llvm_bottle_sha256=$LLVM_BOTTLE_SHA" \
@@ -535,7 +723,15 @@ authority_check() {
   latest=$(latest_window_record "$windows")
   printf '%s\n' "$latest" | grep -Eq '^decision=approved$' || { reason=authority.runtime-window-not-approved; return 1; }
   printf '%s\n' "$latest" | grep -Eq '^hosted_runs=1$' || { reason=authority.runtime-window-scope; return 1; }
-  printf '%s\n' "$latest" | grep -Eq '^hosted_consumed=no$' || { reason=authority.runtime-window-consumed; return 1; }
+  # The 2026-12-17 Linux PR-CI owner decision supersedes the one-shot hosted-window model. When the
+  # G5 record points at that decision, the consumed-window requirement is replaced by the new
+  # record's binding (which carries the same owner attribution and a fresh workflow hash). Without
+  # the pointer the old one-window gate still applies.
+  if [ -n "$(g5_superseded_by "$g5")" ]; then
+    linux_pr_ci_check "$(g5_superseded_by "$g5")" || return 1
+  else
+    printf '%s\n' "$latest" | grep -Eq '^hosted_consumed=no$' || { reason=authority.runtime-window-consumed; return 1; }
+  fi
   grep -Eq '^correction_owner_reply=.+$' "$windows" || { reason=authority.runtime-window-correction-missing; return 1; }
   printf '%s\n' "$latest" | grep -Eq '^install_fix_owner_reply=.+$' || { reason=authority.runtime-window-install-fix-missing; return 1; }
   g5_seq=$(sed -n 's/^runtime_window_sequence=//p' "$g5")
@@ -548,13 +744,61 @@ authority_check() {
   return 0
 }
 
+# Print the decision file named by the G5 record's runtime_window_superseded_by field, if any.
+g5_superseded_by() {  # G5
+  sed -n 's/^runtime_window_superseded_by=//p' "$1"
+}
+
+# The Linux PR-CI decision that supersedes the one-shot hosted-window model. It is bound to the
+# current required workflow bytes and to the same repository, owner and pin set.
+linux_pr_ci_check() {
+  local file=${1:-docs/decisions/G5-linux-pr-ci-2026-12-17.md} workflow_sha actual
+  [ -f "$file" ] && [ ! -L "$file" ] || { reason=authority.linux-pr-missing; return 1; }
+  workflow_sha=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }') || { reason=authority.workflow-hash; return 1; }
+  for actual in \
+    'format=phase4-g5-linux-pr-ci-v1' \
+    'decision=approved' \
+    'repository=szTheory/superfriendo' \
+    "workflow=$WORKFLOW" \
+    "workflow_sha256=$workflow_sha" \
+    'runner_label=ubuntu-24.04' \
+    'runner_arch=X64' \
+    'required_context=CI required' \
+    'pr_ci=linux-only' \
+    'platform_gate=weekly-on-main-change' \
+    'release_publish=owner-gated' \
+    'shard_count=3' \
+    'required_jobs=5' \
+    'workflow_triggers=push-main,pull-request-main,workflow_dispatch' \
+    'push_paths_ignore=none' \
+    "checkout_action_sha=$CHECKOUT_SHA" \
+    "upload_action_sha=$UPLOAD_SHA" \
+    "download_action_sha=$DOWNLOAD_SHA" \
+    "linux_llvm_manifest=$LINUX_LLVM_MANIFEST" \
+    'wasmtime_linux_asset=wasmtime-v50.0.1-x86_64-linux.tar.xz' \
+    "wasmtime_linux_asset_sha256=$WASMTIME_LINUX_SHA" \
+    "kitware_key_fingerprint=$KITWARE_KEY_FPR" \
+    'release_assets_file=checks/release-assets.expected' \
+    'supersedes=runtime-window-one-shot-model'; do
+    if ! record_field "$file" "${actual%%=*}" "${actual#*=}"; then
+      reason=authority.linux-pr-scope-mismatch
+      return 1
+    fi
+  done
+  grep -Eq '^owner_reply=.+$' "$file" || { reason=authority.linux-pr-owner-reply; return 1; }
+  grep -Eq '^owner_reply_attribution=owner$' "$file" || { reason=authority.linux-pr-owner-attribution; return 1; }
+  grep -Eq '^decision_date=2026-12-17$' "$file" || { reason=authority.linux-pr-date; return 1; }
+  reason=""
+  return 0
+}
+
 # Hosted-candidate delta allowlist: paths that may differ from the locally qualified tree.
 # Arguments are repo-relative paths; the first path outside the allowlist refuses.
 delta_paths_allowed() {
   local path
   for path in "$@"; do
     case "$path" in
-      .github/workflows/required.yml|checks/ci-workflow.sh|docs/decisions/G5-hosting.md|docs/decisions/phase4-runtime-windows.md|docs/decisions/phase4-hosted-probe-2026-12-01.md|docs/performance.md) ;;
+      .github/workflows/required.yml|.github/workflows/platform-gate.yml|.github/workflows/release.yml|checks/ci-workflow.sh|checks/ci-toolchain-linux.sha256|checks/release-assets.expected|checks/dag.tsv|scripts/classify-changes.sh|docs/checks.md|docs/decisions/G5-hosting.md|docs/decisions/G5-linux-pr-ci-2026-12-17.md|docs/decisions/phase4-runtime-windows.md|docs/decisions/phase4-hosted-probe-2026-12-01.md|docs/performance.md) ;;
       .planning/*) ;;
       *) reason="authority.delta-out-of-scope:$path"; return 1 ;;
     esac
@@ -974,27 +1218,41 @@ evidence_check_all() {
 write_review_report() {
   local dir=${1:-build/check/ci-workflow}
   mkdir -p "$dir" || { reason=review-report-directory; return 1; }
-  workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  workflow_check_all || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
   {
     echo 'format=superfriendo-ci-review-v1'
     echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
+    echo "platform_workflow_sha256=$(shasum -a 256 "$WORKFLOW_PLATFORM" | awk '{ print $1 }')"
+    echo "release_workflow_sha256=$(shasum -a 256 "$WORKFLOW_RELEASE" | awk '{ print $1 }')"
     echo "inventory_sha256=$(shasum -a 256 checks/inventory.tsv | awk '{ print $1 }')"
     echo "required_command_1=$REQUIRED_COMMAND_1"
     echo "required_command_2=$REQUIRED_COMMAND_2"
-    echo 'required_command_count=2'
-    echo 'job_count=2'
-    echo 'runner=macos-15'
+    echo "required_command_3=$REQUIRED_COMMAND_3"
+    echo 'required_command_count=3'
+    echo 'job_count=5'
+    echo 'classify_job=classify'
+    echo 'aggregator_job=ci-required'
+    echo 'aggregator_name=CI required'
+    echo 'runner=ubuntu-24.04'
+    echo 'platform_runners=macos-15,windows-latest'
     echo 'contents_permission=read'
     echo "checkout_action_sha=$CHECKOUT_SHA"
     echo "upload_action_sha=$UPLOAD_SHA"
+    echo "download_action_sha=$DOWNLOAD_SHA"
+    echo "linux_llvm_manifest=$LINUX_LLVM_MANIFEST"
+    echo "wasmtime_linux_asset_sha256=$WASMTIME_LINUX_SHA"
+    echo "kitware_key_fingerprint=$KITWARE_KEY_FPR"
     echo "llvm21_formula_ref=$LLVM_FORMULA_REF"
     echo "llvm21_formula_sha256=$LLVM_FORMULA_SHA"
     echo "llvm21_bottle_sha256=$LLVM_BOTTLE_SHA"
     echo "wasmtime_version=$WASMTIME_VERSION"
     echo "wasmtime_asset_sha256=$WASMTIME_SHA"
+    echo 'release_assets_file=checks/release-assets.expected'
+    echo 'release_publish=owner-gated'
     echo "lane_target_seconds=$LANE_TARGET_SECONDS"
     echo 'lane_target_enforcement=reported-not-enforced'
     echo "lane_step_timeout_minutes=$LANE_STEP_TIMEOUT_MINUTES"
+    echo "light_lane_step_timeout_minutes=$LIGHT_LANE_STEP_TIMEOUT_MINUTES"
     echo "job_timeout_minutes=$MAX_JOB_MINUTES"
     echo "artifact_retention_days=$ARTIFACT_RETENTION_DAYS"
     echo 'selection=all-required-in-inventory-order'
@@ -1109,106 +1367,94 @@ selftest() {
   temp=$SELFTEST_TMP
   trap 'if [ -n "$SELFTEST_TMP" ]; then rm -rf "$SELFTEST_TMP"; fi' EXIT HUP INT TERM
   workflow_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  platform_gate_check "$WORKFLOW_PLATFORM" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  release_check "$WORKFLOW_RELEASE" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
   actionlint_check "$WORKFLOW" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  actionlint_check "$WORKFLOW_PLATFORM" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
+  actionlint_check "$WORKFLOW_RELEASE" || { echo "FAIL-REASON: ci.$reason" >&2; return 1; }
   timeout_allowed 240 "$LANE_TARGET_SECONDS" || { fail timeout-equality; return 1; }
   if timeout_allowed 241 "$LANE_TARGET_SECONDS"; then fail timeout-overrun; return 1; fi
 
+  # required.yml: a duplicated lane command, a skipped job, a duplicated or removed job each refuse.
   awk -v command="        run: $REQUIRED_COMMAND_1" '{ print; if ($0 == command) print }' "$WORKFLOW" > "$temp/duplicate-command.yml"
   workflow_check "$temp/duplicate-command.yml" >/dev/null 2>&1 && { fail selftest-duplicate-command-passed; return 1; }
   case "$reason" in workflow.line-count:*) ;; *) fail selftest-duplicate-command-reason; return 1 ;; esac
-  awk '/^  required:$/ { print; print "    if: false"; next } { print }' "$WORKFLOW" > "$temp/skipped-job.yml"
+  awk '/^  classify:$/ { print; print "    if: false"; next } { print }' "$WORKFLOW" > "$temp/skipped-job.yml"
   workflow_check "$temp/skipped-job.yml" >/dev/null 2>&1 && { fail selftest-skipped-job-passed; return 1; }
-  [ "$reason" = workflow.if-count:5 ] || { fail selftest-skipped-job-reason; return 1; }
-  awk '/^  required:$/ { print; print "  extra:"; next } { print }' "$WORKFLOW" > "$temp/duplicate-job.yml"
+  [ "$reason" = workflow.if-count:10 ] || { fail selftest-skipped-job-reason; return 1; }
+  awk '/^  classify:$/ { print; print "  extra:"; next } { print }' "$WORKFLOW" > "$temp/duplicate-job.yml"
   workflow_check "$temp/duplicate-job.yml" >/dev/null 2>&1 && { fail selftest-duplicate-job-passed; return 1; }
-  [ "$reason" = workflow.job-count:3 ] || { fail selftest-duplicate-job-reason; return 1; }
-  # Two-job shape: a one-job workflow refuses with the job-count reason; a lane command with the
-  # wrong or missing --shard and both jobs pinned to shard 1 each refuse.
-  awk '/^  required-shard-2:$/ { skip = 1; next } skip { next } { print }' "$WORKFLOW" > "$temp/one-job.yml"
-  workflow_check "$temp/one-job.yml" >/dev/null 2>&1 && { fail selftest-one-job-passed; return 1; }
-  [ "$reason" = workflow.job-count:1 ] || { fail selftest-one-job-reason; return 1; }
-  sed 's#--shard 1/2#--shard 2/2#g' "$WORKFLOW" > "$temp/wrong-shard.yml"
+  [ "$reason" = workflow.job-count:6 ] || { fail selftest-duplicate-job-reason; return 1; }
+  awk '/^  required-shard-3:$/ { skip = 1; next } skip && /^  [^ ]/ { skip = 0 } skip { next } { print }' "$WORKFLOW" > "$temp/missing-job.yml"
+  workflow_check "$temp/missing-job.yml" >/dev/null 2>&1 && { fail selftest-missing-job-passed; return 1; }
+  [ "$reason" = workflow.job-count:4 ] || { fail selftest-missing-job-reason; return 1; }
+  # A wrong or missing --shard refuses.
+  sed 's#--shard 1/3#--shard 2/3#g' "$WORKFLOW" > "$temp/wrong-shard.yml"
   workflow_check "$temp/wrong-shard.yml" >/dev/null 2>&1 && { fail selftest-wrong-shard-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.fragment-count:*) ;; *) fail selftest-wrong-shard-reason; return 1 ;; esac
-  sed 's#--require-clean --shard 1/2#--require-clean#' "$WORKFLOW" > "$temp/missing-shard.yml"
+  sed 's#--require-clean --shard 1/3#--require-clean#' "$WORKFLOW" > "$temp/missing-shard.yml"
   workflow_check "$temp/missing-shard.yml" >/dev/null 2>&1 && { fail selftest-missing-shard-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.fragment-count:*) ;; *) fail selftest-missing-shard-reason; return 1 ;; esac
-  sed 's#--shard 2/2#--shard 1/2#g' "$WORKFLOW" > "$temp/both-shard-one.yml"
-  workflow_check "$temp/both-shard-one.yml" >/dev/null 2>&1 && { fail selftest-both-shard-one-passed; return 1; }
-  case "$reason" in workflow.line-count:*|workflow.fragment-count:*) ;; *) fail selftest-both-shard-one-reason; return 1 ;; esac
+  # Permissions, triggers and path filters.
   awk '/^  contents: read$/ { print; print "  actions: read"; next } { print }' "$WORKFLOW" > "$temp/expanded-permissions.yml"
   workflow_check "$temp/expanded-permissions.yml" >/dev/null 2>&1 && { fail selftest-expanded-permissions-passed; return 1; }
   [ "$reason" = workflow.permission-count:2 ] || { fail selftest-expanded-permissions-reason; return 1; }
   awk '/^  workflow_dispatch:$/ { print "  workflow_call:" } { print }' "$WORKFLOW" > "$temp/extra-trigger.yml"
   workflow_check "$temp/extra-trigger.yml" >/dev/null 2>&1 && { fail selftest-extra-trigger-passed; return 1; }
   [ "$reason" = workflow.event-block ] || { fail selftest-extra-trigger-reason; return 1; }
-  sed 's/branches: \[main\]/branches: [\*]/' "$WORKFLOW" > "$temp/widened-trigger.yml"
+  sed 's/branches: \[main\]/branches: [*]/' "$WORKFLOW" > "$temp/widened-trigger.yml"
   workflow_check "$temp/widened-trigger.yml" >/dev/null 2>&1 && { fail selftest-widened-trigger-passed; return 1; }
   [ "$reason" = workflow.event-block ] || { fail selftest-widened-trigger-reason; return 1; }
-  # Trigger-filter and concurrency controls: a removed paths-ignore, a filter widened to **,
-  # a disabled cancel and a changed group must each refuse with their own reason.
-  awk '
-    /^    paths-ignore:$/ { skip = 1; next }
-    skip && /^      - / { next }
-    { skip = 0; print }' "$WORKFLOW" > "$temp/no-paths-ignore.yml"
-  workflow_check "$temp/no-paths-ignore.yml" >/dev/null 2>&1 && { fail selftest-no-paths-ignore-passed; return 1; }
-  [ "$reason" = workflow.event-block ] || { fail selftest-no-paths-ignore-reason; return 1; }
-  sed "s#      - '\.planning/\*\*'#      - '**'#" "$WORKFLOW" > "$temp/widened-paths-ignore.yml"
-  workflow_check "$temp/widened-paths-ignore.yml" >/dev/null 2>&1 && { fail selftest-widened-paths-ignore-passed; return 1; }
-  [ "$reason" = workflow.event-block ] || { fail selftest-widened-paths-ignore-reason; return 1; }
+  awk '/^    branches: \[main\]$/ { n++; print; if (n == 1) print "    paths: [\"src/**\"]"; next } { print }' "$WORKFLOW" > "$temp/added-paths.yml"
+  workflow_check "$temp/added-paths.yml" >/dev/null 2>&1 && { fail selftest-added-paths-passed; return 1; }
+  case "$reason" in workflow.forbidden:paths:*|workflow.event-block) ;; *) fail selftest-added-paths-reason; return 1 ;; esac
   sed 's#^  cancel-in-progress: true$#  cancel-in-progress: false#' "$WORKFLOW" > "$temp/concurrency-cancel-off.yml"
   workflow_check "$temp/concurrency-cancel-off.yml" >/dev/null 2>&1 && { fail selftest-concurrency-cancel-passed; return 1; }
   case "$reason" in workflow.concurrency:*) ;; *) fail selftest-concurrency-cancel-reason; return 1 ;; esac
   sed 's#^  group: required-.*$#  group: required-branch#' "$WORKFLOW" > "$temp/concurrency-group-changed.yml"
   workflow_check "$temp/concurrency-group-changed.yml" >/dev/null 2>&1 && { fail selftest-concurrency-group-passed; return 1; }
   case "$reason" in workflow.concurrency:*) ;; *) fail selftest-concurrency-group-reason; return 1 ;; esac
+  # Pinned action SHAs and the pinned Linux toolchain.
   sed "s/$CHECKOUT_SHA/0000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-checkout-pin.yml"
   workflow_check "$temp/wrong-checkout-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-checkout-pin-passed; return 1; }
   case "$reason" in workflow.line-count:*) ;; *) fail selftest-wrong-checkout-pin-reason; return 1 ;; esac
   sed "s/$UPLOAD_SHA/0000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-upload-pin.yml"
   workflow_check "$temp/wrong-upload-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-upload-pin-passed; return 1; }
   case "$reason" in workflow.line-count:*) ;; *) fail selftest-wrong-upload-pin-reason; return 1 ;; esac
-  sed "s/$LLVM_BOTTLE_SHA/0000000000000000000000000000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-llvm-pin.yml"
-  workflow_check "$temp/wrong-llvm-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-llvm-pin-passed; return 1; }
-  case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-llvm-pin-reason; return 1 ;; esac
-  sed "s/$WASMTIME_SHA/0000000000000000000000000000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-wasmtime-pin.yml"
+  sed 's#manifest=checks/ci-toolchain-linux.sha256#manifest=checks/other.sha256#' "$WORKFLOW" > "$temp/wrong-llvm-manifest.yml"
+  workflow_check "$temp/wrong-llvm-manifest.yml" >/dev/null 2>&1 && { fail selftest-wrong-llvm-manifest-passed; return 1; }
+  case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-llvm-manifest-reason; return 1 ;; esac
+  sed "s/$WASMTIME_LINUX_SHA/0000000000000000000000000000000000000000000000000000000000000000/" "$WORKFLOW" > "$temp/wrong-wasmtime-pin.yml"
   workflow_check "$temp/wrong-wasmtime-pin.yml" >/dev/null 2>&1 && { fail selftest-wrong-wasmtime-pin-passed; return 1; }
   case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-wrong-wasmtime-pin-reason; return 1 ;; esac
-
-  # Enforced step caps: old four-minute value, 11 minutes and swapped caps each refuse.
-  awk '/^      - name: Run the required lane \(shard 1 of 2\)$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
+  # Enforced step caps: old four-minute value, 21 minutes and swapped caps each refuse.
+  awk '/^      - name: Run the required lane \(shard 1 of 3\)$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 4"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-old-cap.yml"
   workflow_check "$temp/lane-old-cap.yml" >/dev/null 2>&1 && { fail selftest-lane-old-cap-passed; return 1; }
   case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-old-cap-reason; return 1 ;; esac
-  awk '/^      - name: Run the required lane \(shard 1 of 2\)$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 21"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-11.yml"
-  workflow_check "$temp/lane-cap-11.yml" >/dev/null 2>&1 && { fail selftest-lane-cap-11-passed; return 1; }
-  case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-cap-11-reason; return 1 ;; esac
+  awk '/^      - name: Run the required lane \(shard 1 of 3\)$/ { lane=1 } lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 21"; lane=0; next } { print }' "$WORKFLOW" > "$temp/lane-cap-21.yml"
+  workflow_check "$temp/lane-cap-21.yml" >/dev/null 2>&1 && { fail selftest-lane-cap-21-passed; return 1; }
+  case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-lane-cap-21-reason; return 1 ;; esac
   awk '
     /^      - name: Install the pinned Wasmtime release$/ { wc++; if (wc == 1) wasm = 1 }
-    /^      - name: Run the required lane \(shard 1 of 2\)$/ { lane=1 }
+    /^      - name: Run the required lane \(shard 1 of 3\)$/ { lane=1 }
     wasm && $0 == "        timeout-minutes: 2" { print "        timeout-minutes: 20"; wasm=0; next }
     lane && $0 == "        timeout-minutes: 20" { print "        timeout-minutes: 2"; lane=0; next }
     { print }' "$WORKFLOW" > "$temp/swapped-caps.yml"
   workflow_check "$temp/swapped-caps.yml" >/dev/null 2>&1 && { fail selftest-swapped-caps-passed; return 1; }
-  case "$reason" in workflow.step-timeout:*) ;; *) fail selftest-swapped-caps-reason; return 1 ;; esac
-  # Job-level runner context (the defect GitHub rejected with HTTP 422), export-step pins and
-  # the actionlint gate each refuse their own negative control.
+  case "$reason" in workflow.line-count:*|workflow.step-timeout:*) ;; *) fail selftest-swapped-caps-reason; return 1 ;; esac
+  # Job-level runner context (the defect GitHub rejected with HTTP 422).
   awk '{ print } /^      PURITY_LLVM: / { print "      WASMTIME: ${{ runner.temp }}/wasmtime/wasmtime" }' "$WORKFLOW" > "$temp/job-runner-context.yml"
   workflow_check "$temp/job-runner-context.yml" >/dev/null 2>&1 && { fail selftest-job-runner-context-passed; return 1; }
   case "$reason" in workflow.job-level-runner-context:*) ;; *) fail selftest-job-runner-context-reason; return 1 ;; esac
-  awk '{ print } /^      PURITY_LLVM: / { print "      WASMTIME: ${{runner.temp}}/wasmtime/wasmtime" }' "$WORKFLOW" > "$temp/job-runner-context-nospace.yml"
-  workflow_check "$temp/job-runner-context-nospace.yml" >/dev/null 2>&1 && { fail selftest-job-runner-nospace-passed; return 1; }
-  case "$reason" in workflow.job-level-runner-context:*) ;; *) fail selftest-job-runner-nospace-reason; return 1 ;; esac
   if command -v actionlint >/dev/null 2>&1; then
     actionlint_check "$temp/job-runner-context.yml" >/dev/null 2>&1 && { fail selftest-actionlint-defect-passed; return 1; }
     [ "$reason" = workflow.actionlint-failed ] || { fail selftest-actionlint-defect-reason; return 1; }
   else
     echo "ci-workflow: NOTICE actionlint not installed; actionlint negative control SKIPPED" >&2
   fi
-  awk -v step="      - name: $EXPORT_STEP_NAME" -v validate="      - name: Validate the host toolchain" '
-    $0 == step { grab = 1; buf = $0 "\n"; next }
-    grab && /^      - name:/ { grab = 0 }
-    grab { buf = buf $0 "\n"; next }
-    $0 == validate { printf "%s", buf }
+  # Export step order and body.
+  awk -v step="      - name: $EXPORT_STEP_NAME" '
+    $0 == step { print "      - name: Moved earlier"; print; next }
     { print }' "$WORKFLOW" > "$temp/export-moved.yml"
   workflow_check "$temp/export-moved.yml" >/dev/null 2>&1 && { fail selftest-export-moved-passed; return 1; }
   case "$reason" in workflow.step-order:*) ;; *) fail selftest-export-moved-reason; return 1 ;; esac
@@ -1218,10 +1464,26 @@ selftest() {
     skip { next }
     { print }' "$WORKFLOW" > "$temp/export-deleted.yml"
   workflow_check "$temp/export-deleted.yml" >/dev/null 2>&1 && { fail selftest-export-deleted-passed; return 1; }
-  case "$reason" in workflow.step-order:*|workflow.export-step:*) ;; *) fail selftest-export-deleted-reason; return 1 ;; esac
+  case "$reason" in workflow.step-order:*|workflow.export-step:*|workflow.fragment-count:*|workflow.line-count:*) ;; *) fail selftest-export-deleted-reason; return 1 ;; esac
   sed 's#RUNNER_TEMP/wasmtime/wasmtime#RUNNER_TEMP/wasmtime/other#' "$WORKFLOW" > "$temp/export-altered.yml"
   workflow_check "$temp/export-altered.yml" >/dev/null 2>&1 && { fail selftest-export-altered-passed; return 1; }
   case "$reason" in workflow.export-step:*) ;; *) fail selftest-export-altered-reason; return 1 ;; esac
+  # The classifier, the light-shard exclusion and the aggregator each have a control.
+  sed '/      code: \${{ steps.classify.outputs.code }}/d' "$WORKFLOW" > "$temp/no-classify-output.yml"
+  workflow_check "$temp/no-classify-output.yml" >/dev/null 2>&1 && { fail selftest-no-classify-output-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*|workflow.block-line:*) ;; *) fail selftest-no-classify-output-reason; return 1 ;; esac
+  awk '/^  required-shard-3:$/ { print; print "    steps:"; print "      - name: Install the pinned LLVM 21 toolchain"; next } { print }' "$WORKFLOW" > "$temp/shard3-installs.yml"
+  workflow_check "$temp/shard3-installs.yml" >/dev/null 2>&1 && { fail selftest-shard3-installs-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*|workflow.block-line:*|workflow.step-order:*) ;; *) fail selftest-shard3-installs-reason; return 1 ;; esac
+  awk '/^  required-shard-1:$/ { injob = 1; print; next } injob && /^    needs: classify$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW" > "$temp/shard1-no-needs.yml"
+  workflow_check "$temp/shard1-no-needs.yml" >/dev/null 2>&1 && { fail selftest-shard1-no-needs-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-shard1-no-needs-reason; return 1 ;; esac
+  sed '/SHARD3: \${{ needs.required-shard-3.result }}/d' "$WORKFLOW" > "$temp/aggregator-weak.yml"
+  workflow_check "$temp/aggregator-weak.yml" >/dev/null 2>&1 && { fail selftest-aggregator-weak-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-aggregator-weak-reason; return 1 ;; esac
+  awk '/^jobs:$/ { print; print "  # continue-on-error: true"; next } { print }' "$WORKFLOW" > "$temp/forbidden-token.yml"
+  workflow_check "$temp/forbidden-token.yml" >/dev/null 2>&1 && { fail selftest-forbidden-token-passed; return 1; }
+  case "$reason" in workflow.forbidden:*) ;; *) fail selftest-forbidden-token-reason; return 1 ;; esac
   SUPERFRIENDO_REQUIRE_ACTIONLINT=0 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>"$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-default; return 1; }
   grep -q 'NOTICE actionlint not installed' "$temp/actionlint-notice.txt" || { fail selftest-actionlint-missing-notice; return 1; }
   SUPERFRIENDO_REQUIRE_ACTIONLINT=1 actionlint_check "$WORKFLOW" /nonexistent/actionlint 2>/dev/null && { fail selftest-actionlint-required-passed; return 1; }
@@ -1231,43 +1493,43 @@ selftest() {
   if step_cap_covers_target 3; then fail selftest-step-cap-3-passed; return 1; fi
   if step_cap_covers_target ''; then fail selftest-step-cap-empty-passed; return 1; fi
 
-  # Local-tap LLVM install controls: each regression of the proven install path must refuse.
-  sed 's/--formula "\$formula_ref"/--formula "$formula_path"/' "$WORKFLOW" > "$temp/llvm-path-install.yml"
-  expect_llvm_refusal llvm-path-install "$temp/llvm-path-install.yml" || return 1
-  sed 's/^          brew trust superfriendo\/local$/          brew trust other\/tap/' "$WORKFLOW" > "$temp/llvm-trust-other.yml"
-  expect_llvm_refusal llvm-trust-other "$temp/llvm-trust-other.yml" || return 1
-  insert_after "$WORKFLOW" '          brew trust superfriendo/local' '          brew trust other/tap' > "$temp/llvm-trust-extra.yml"
-  expect_llvm_refusal llvm-trust-extra "$temp/llvm-trust-extra.yml" || return 1
-  sed '/^          brew trust superfriendo\/local$/d' "$WORKFLOW" > "$temp/llvm-trust-missing.yml"
-  expect_llvm_refusal llvm-trust-missing "$temp/llvm-trust-missing.yml" || return 1
-  sed 's/brew tap-new --no-git superfriendo\/local/brew tap-new superfriendo\/local/' "$WORKFLOW" > "$temp/llvm-tap-git.yml"
-  expect_llvm_refusal llvm-tap-git "$temp/llvm-tap-git.yml" || return 1
-  move_line_before "$WORKFLOW" '          brew trust superfriendo/local' '          brew tap-new --no-git superfriendo/local' > "$temp/llvm-trust-first.yml"
-  expect_llvm_refusal llvm-trust-first "$temp/llvm-trust-first.yml" || return 1
-  move_line_before "$WORKFLOW" '          brew tap-new --no-git superfriendo/local' '          formula_path="$RUNNER_TEMP/llvm@21.rb"' > "$temp/llvm-tap-before-digest.yml"
-  expect_llvm_refusal llvm-tap-before-digest "$temp/llvm-tap-before-digest.yml" || return 1
-  sed 's/^          set -eu$/          set -eux/' "$WORKFLOW" > "$temp/llvm-eux.yml"
-  expect_llvm_refusal llvm-eux "$temp/llvm-eux.yml" || return 1
-  insert_after "$WORKFLOW" '          brew trust superfriendo/local' '          set -x' > "$temp/llvm-xtrace.yml"
-  expect_llvm_refusal llvm-xtrace "$temp/llvm-xtrace.yml" || return 1
-  insert_after "$WORKFLOW" '            --output "$bottle_cache"' '          echo "$pull_header"' > "$temp/llvm-token-echo.yml"
-  expect_llvm_refusal llvm-token-echo "$temp/llvm-token-echo.yml" || return 1
-  sed 's#Cellar/llvm@21 |#Cellar/llvm@21/21.1.8 |#' "$WORKFLOW" > "$temp/llvm-old-du.yml"
-  expect_llvm_refusal llvm-old-du "$temp/llvm-old-du.yml" || return 1
-  sed '/^          case "\$installed_kb" in/d' "$WORKFLOW" > "$temp/llvm-no-guard.yml"
-  expect_llvm_refusal llvm-no-guard "$temp/llvm-no-guard.yml" || return 1
-  # Installed-size measurement controls: no symlink dereferencing, the right directory, a guard that aborts.
-  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -skL /opt/homebrew/Cellar/llvm@21 |#' "$WORKFLOW" > "$temp/llvm-du-deref.yml"
-  expect_llvm_refusal llvm-du-deref "$temp/llvm-du-deref.yml" || return 1
-  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -sk -L /opt/homebrew/Cellar/llvm@21 |#' "$WORKFLOW" > "$temp/llvm-du-deref-split.yml"
-  expect_llvm_refusal llvm-du-deref-split "$temp/llvm-du-deref-split.yml" || return 1
-  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@18 |#' "$WORKFLOW" > "$temp/llvm-du-other-dir.yml"
-  expect_llvm_refusal llvm-du-other-dir "$temp/llvm-du-other-dir.yml" || return 1
-  sed 's#/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 |#/usr/bin/du -sk /opt/homebrew/Cellar |#' "$WORKFLOW" > "$temp/llvm-du-parent-dir.yml"
-  expect_llvm_refusal llvm-du-parent-dir "$temp/llvm-du-parent-dir.yml" || return 1
-  sed '/^          case "\$installed_kb" in/s/exit 2/exit 0/' "$WORKFLOW" > "$temp/llvm-guard-no-abort.yml"
-  expect_llvm_refusal llvm-guard-no-abort "$temp/llvm-guard-no-abort.yml" || return 1
+  # platform-gate.yml: the guard, the read-only permissions and the non-required Windows probe.
+  awk '/^  macos:$/ { injob = 1; print; next } injob && /^    needs: guard$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW_PLATFORM" > "$temp/platform-no-guard-needs.yml"
+  platform_gate_check "$temp/platform-no-guard-needs.yml" >/dev/null 2>&1 && { fail selftest-platform-guard-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-platform-guard-reason; return 1 ;; esac
+  awk '/^  contents: read$/ { print; print "  contents: write"; next } { print }' "$WORKFLOW_PLATFORM" > "$temp/platform-write.yml"
+  platform_gate_check "$temp/platform-write.yml" >/dev/null 2>&1 && { fail selftest-platform-write-passed; return 1; }
+  case "$reason" in workflow.forbidden:*) ;; *) fail selftest-platform-write-reason; return 1 ;; esac
+  sed '/^  schedule:$/d; /^    - cron:/d' "$WORKFLOW_PLATFORM" > "$temp/platform-no-schedule.yml"
+  platform_gate_check "$temp/platform-no-schedule.yml" >/dev/null 2>&1 && { fail selftest-platform-no-schedule-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-platform-no-schedule-reason; return 1 ;; esac
+  sed 's#Windows compile probe (not a required lane)#Windows required lane#' "$WORKFLOW_PLATFORM" > "$temp/platform-windows-required.yml"
+  platform_gate_check "$temp/platform-windows-required.yml" >/dev/null 2>&1 && { fail selftest-platform-windows-required-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-platform-windows-required-reason; return 1 ;; esac
+  sed '/gh run list --workflow platform-gate.yml/d' "$WORKFLOW_PLATFORM" > "$temp/platform-no-guard-run.yml"
+  platform_gate_check "$temp/platform-no-guard-run.yml" >/dev/null 2>&1 && { fail selftest-platform-no-guard-run-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-platform-no-guard-run-reason; return 1 ;; esac
 
+  # release.yml: publish depends on every platform, verifies checksums, asserts the asset list,
+  # is owner-gated and is the only job with a write permission.
+  awk '/^  publish:$/ { injob = 1; print; next } injob && /^    needs: \[linux, macos, windows\]$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-needs.yml"
+  release_check "$temp/release-no-needs.yml" >/dev/null 2>&1 && { fail selftest-release-needs-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-needs-reason; return 1 ;; esac
+  sed 's#^    if: always()$#    if: success()#' "$WORKFLOW_RELEASE" > "$temp/release-no-always.yml"
+  release_check "$temp/release-no-always.yml" >/dev/null 2>&1 && { fail selftest-release-always-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-always-reason; return 1 ;; esac
+  awk '/^jobs:$/ { print; print "  # token: ${{ secrets.TOKEN }}"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-secret.yml"
+  release_check "$temp/release-secret.yml" >/dev/null 2>&1 && { fail selftest-release-secret-passed; return 1; }
+  case "$reason" in release.forbidden:*) ;; *) fail selftest-release-secret-reason; return 1 ;; esac
+  sed '/vars.RELEASE_OWNER_APPROVED/d' "$WORKFLOW_RELEASE" > "$temp/release-no-owner-gate.yml"
+  release_check "$temp/release-no-owner-gate.yml" >/dev/null 2>&1 && { fail selftest-release-owner-gate-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-owner-gate-reason; return 1 ;; esac
+  awk '/^  linux:$/ { injob = 1; print; next } injob && /^    runs-on:/ { print "    permissions:"; print "      contents: write"; injob = 0 } { print }' "$WORKFLOW_RELEASE" > "$temp/release-write-linux.yml"
+  release_check "$temp/release-write-linux.yml" >/dev/null 2>&1 && { fail selftest-release-write-linux-passed; return 1; }
+  case "$reason" in release.write-permission-count:*) ;; *) fail selftest-release-write-linux-reason; return 1 ;; esac
+  sed 's#--prerelease --verify-tag#--verify-tag#' "$WORKFLOW_RELEASE" > "$temp/release-no-prerelease.yml"
+  release_check "$temp/release-no-prerelease.yml" >/dev/null 2>&1 && { fail selftest-release-prerelease-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-prerelease-reason; return 1 ;; esac
   mkdir -p "$temp/authority"
   {
     echo 'decision=approved'
@@ -1278,8 +1540,8 @@ selftest() {
     echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
     echo "checkout_action_sha=$CHECKOUT_SHA"
     echo "upload_action_sha=$UPLOAD_SHA"
-    echo 'runner_label=macos-15'
-    echo 'runner_arch=ARM64'
+    echo 'runner_label=ubuntu-24.04'
+    echo 'runner_arch=X64'
     echo 'max_job_minutes=35'
     echo 'max_required_step_minutes=20'
     echo 'lane_target_seconds=240'
@@ -1287,7 +1549,7 @@ selftest() {
     echo 'amended_max_run_cost_usd=1.55'
     echo 'max_runs=one'
     echo 'workflow_triggers=push-main,pull-request-main,workflow_dispatch'
-    echo 'push_paths_ignore=.planning,.planning/**'
+    echo 'push_paths_ignore=none'
     echo 'concurrency=per-ref-cancel-in-progress'
     echo 'repository_actions=disabled-until-runtime-window'
     echo 'enable_actions=after-window-approval'
@@ -1295,10 +1557,20 @@ selftest() {
     echo 'account_billing=unknown-accepted'
     echo 'artifact_retention_days=7'
     echo 'core_mutants_row_timeout_seconds=900'
-    echo 'required_jobs=2'
-    echo 'shard_count=2'
+    echo 'required_jobs=5'
+    echo 'shard_count=3'
     echo 'core_mutants_b_row_timeout_seconds=900'
-    echo 'shard_assignment=core-mutants:1,core-mutants-b:2'
+    echo 'shard_assignment=core-mutants:1,core-mutants-b:2,light-lane:3'
+    echo 'pr_ci=linux-only'
+    echo 'required_context=CI required'
+    echo 'platform_gate=weekly-on-main-change'
+    echo 'release_publish=owner-gated'
+    echo 'light_lane_shard=3'
+    echo "linux_llvm_manifest=$LINUX_LLVM_MANIFEST"
+    echo 'wasmtime_linux_asset=wasmtime-v50.0.1-x86_64-linux.tar.xz'
+    echo "wasmtime_linux_asset_sha256=$WASMTIME_LINUX_SHA"
+    echo "kitware_key_fingerprint=$KITWARE_KEY_FPR"
+    echo 'release_assets_file=checks/release-assets.expected'
     echo "llvm_formula_ref=$LLVM_FORMULA_REF"
     echo "llvm_formula_sha256=$LLVM_FORMULA_SHA"
     echo "llvm_bottle_sha256=$LLVM_BOTTLE_SHA"
@@ -1487,6 +1759,55 @@ selftest() {
   if execution_guard "$temp/authority/g5.tsv" "$temp/authority/windows.tsv"; then fail selftest-executor-guard-passed; return 1; fi
   [ "$reason" = external-executor-unavailable ] || { fail selftest-executor-guard-reason; return 1; }
 
+  # The 2026-12-17 Linux PR-CI decision supersedes the one-shot window: a consumed window no
+  # longer refuses, but the new record must carry the owner attribution and the current hash.
+  {
+    echo 'format=phase4-g5-linux-pr-ci-v1'
+    echo 'decision=approved'
+    echo 'repository=szTheory/superfriendo'
+    echo "workflow=$WORKFLOW"
+    echo "workflow_sha256=$(shasum -a 256 "$WORKFLOW" | awk '{ print $1 }')"
+    echo 'runner_label=ubuntu-24.04'
+    echo 'runner_arch=X64'
+    echo 'required_context=CI required'
+    echo 'pr_ci=linux-only'
+    echo 'platform_gate=weekly-on-main-change'
+    echo 'release_publish=owner-gated'
+    echo 'shard_count=3'
+    echo 'required_jobs=5'
+    echo 'workflow_triggers=push-main,pull-request-main,workflow_dispatch'
+    echo 'push_paths_ignore=none'
+    echo "checkout_action_sha=$CHECKOUT_SHA"
+    echo "upload_action_sha=$UPLOAD_SHA"
+    echo "download_action_sha=$DOWNLOAD_SHA"
+    echo "linux_llvm_manifest=$LINUX_LLVM_MANIFEST"
+    echo 'wasmtime_linux_asset=wasmtime-v50.0.1-x86_64-linux.tar.xz'
+    echo "wasmtime_linux_asset_sha256=$WASMTIME_LINUX_SHA"
+    echo "kitware_key_fingerprint=$KITWARE_KEY_FPR"
+    echo 'release_assets_file=checks/release-assets.expected'
+    echo 'supersedes=runtime-window-one-shot-model'
+    echo 'owner_reply=synthetic selftest fixture only'
+    echo 'owner_reply_attribution=owner'
+    echo 'decision_date=2026-12-17'
+  } > "$temp/authority/linux-pr.tsv"
+  cp "$temp/authority/g5.tsv" "$temp/authority/g5-superseded.tsv"
+  printf '%s\n' "runtime_window_superseded_by=$temp/authority/linux-pr.tsv" >> "$temp/authority/g5-superseded.tsv"
+  authority_check "$temp/authority/g5-superseded.tsv" "$temp/authority/windows-consumed.tsv" || { echo "FAIL-REASON: ci.selftest-supersede-positive:$reason" >&2; return 1; }
+  sed '/^supersedes=/d' "$temp/authority/linux-pr.tsv" > "$temp/authority/linux-pr-no-supersedes.tsv"
+  cp "$temp/authority/g5.tsv" "$temp/authority/g5-superseded-no.tsv"
+  printf '%s\n' "runtime_window_superseded_by=$temp/authority/linux-pr-no-supersedes.tsv" >> "$temp/authority/g5-superseded-no.tsv"
+  if authority_check "$temp/authority/g5-superseded-no.tsv" "$temp/authority/windows.tsv"; then fail selftest-supersede-no-flag-passed; return 1; fi
+  [ "$reason" = authority.linux-pr-scope-mismatch ] || { fail selftest-supersede-no-flag-reason; return 1; }
+  sed 's/^owner_reply_attribution=owner$/owner_reply_attribution=agent/' "$temp/authority/linux-pr.tsv" > "$temp/authority/linux-pr-bad-owner.tsv"
+  cp "$temp/authority/g5.tsv" "$temp/authority/g5-superseded-bad-owner.tsv"
+  printf '%s\n' "runtime_window_superseded_by=$temp/authority/linux-pr-bad-owner.tsv" >> "$temp/authority/g5-superseded-bad-owner.tsv"
+  if authority_check "$temp/authority/g5-superseded-bad-owner.tsv" "$temp/authority/windows.tsv"; then fail selftest-supersede-bad-owner-passed; return 1; fi
+  [ "$reason" = authority.linux-pr-owner-attribution ] || { fail selftest-supersede-bad-owner-reason; return 1; }
+  cp "$temp/authority/g5.tsv" "$temp/authority/g5-superseded-missing.tsv"
+  printf '%s\n' "runtime_window_superseded_by=$temp/authority/no-such-decision.tsv" >> "$temp/authority/g5-superseded-missing.tsv"
+  if authority_check "$temp/authority/g5-superseded-missing.tsv" "$temp/authority/windows.tsv"; then fail selftest-supersede-missing-passed; return 1; fi
+  [ "$reason" = authority.linux-pr-missing ] || { fail selftest-supersede-missing-reason; return 1; }
+
   make_fixture "$temp/results.tsv" || { fail selftest-fixture; return 1; }
   source_tree=$(/bin/bash scripts/tree-hash.sh) || { fail selftest-tree-hash; return 1; }
   source_tree=${source_tree%% *}
@@ -1610,34 +1931,43 @@ selftest() {
   [ "$reason" = evidence.source-tree-mismatch ] || { fail selftest-collect-idtree-reason; return 1; }
   # 8. Shard mode: shard 1 owns the identity record (identity=present, the tree) and names its
   #    shard command; shard 2 has no identity and records identity=absent without failing.
-  GITHUB_JOB=required
-  collect_evidence "$temp/s1" "$temp/layout" 1/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard1:$reason" >&2; return 1; }
-  grep -Fxq 'shard=1/2' "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-field; return 1; }
+  GITHUB_JOB=required-shard-1
+  collect_evidence "$temp/s1" "$temp/layout" 1/3 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard1:$reason" >&2; return 1; }
+  grep -Fxq 'shard=1/3' "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-field; return 1; }
   grep -Fxq "required_command=$REQUIRED_COMMAND_1" "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-command; return 1; }
   grep -Fxq 'identity=present' "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-identity; return 1; }
   grep -Fxq "source_tree_sha256=$source_tree" "$temp/s1/hosted.tsv" || { fail selftest-collect-shard1-tree; return 1; }
   cp -R "$temp/layout" "$temp/layout-noid2"
   rm -f "$temp/layout-noid2/run-identity.txt"
   GITHUB_JOB=required-shard-2
-  collect_evidence "$temp/s2" "$temp/layout-noid2" 2/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard2:$reason" >&2; return 1; }
-  grep -Fxq 'shard=2/2' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-field; return 1; }
+  collect_evidence "$temp/s2" "$temp/layout-noid2" 2/3 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard2:$reason" >&2; return 1; }
+  grep -Fxq 'shard=2/3' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-field; return 1; }
   grep -Fxq "required_command=$REQUIRED_COMMAND_2" "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-command; return 1; }
   grep -Fxq 'identity=absent' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-identity; return 1; }
   grep -Fxq 'source_tree_sha256=missing' "$temp/s2/hosted.tsv" || { fail selftest-collect-shard2-tree; return 1; }
-  # 9. Merged two-shard evidence: both shard artifacts together cover the required inventory
+  GITHUB_JOB=required-shard-3
+  collect_evidence "$temp/s3" "$temp/layout-noid2" 3/3 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-collect-shard3:$reason" >&2; return 1; }
+  grep -Fxq 'shard=3/3' "$temp/s3/hosted.tsv" || { fail selftest-collect-shard3-field; return 1; }
+  grep -Fxq "required_command=$REQUIRED_COMMAND_3" "$temp/s3/hosted.tsv" || { fail selftest-collect-shard3-command; return 1; }
+  grep -Fxq 'identity=absent' "$temp/s3/hosted.tsv" || { fail selftest-collect-shard3-identity; return 1; }
+  grep -Fxq 'source_tree_sha256=missing' "$temp/s3/hosted.tsv" || { fail selftest-collect-shard3-tree; return 1; }
+  # 9. Merged three-shard evidence: the three artifacts together cover the required inventory
   #    exactly once, and each refusal below is a distinct negative control.
-  make_shard_layout "$temp/shard1" 1 2 "$source_tree" "$collect_head" yes || { fail selftest-shard-layout; return 1; }
-  make_shard_layout "$temp/shard2" 2 2 "$source_tree" "$collect_head" no || { fail selftest-shard-layout; return 1; }
-  GITHUB_JOB=required
-  collect_evidence "$temp/ev1" "$temp/shard1" 1/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect1:$reason" >&2; return 1; }
+  make_shard_layout "$temp/shard1" 1 3 "$source_tree" "$collect_head" yes || { fail selftest-shard-layout; return 1; }
+  make_shard_layout "$temp/shard2" 2 3 "$source_tree" "$collect_head" no || { fail selftest-shard-layout; return 1; }
+  make_shard_layout "$temp/shard3" 3 3 "$source_tree" "$collect_head" no || { fail selftest-shard-layout; return 1; }
+  GITHUB_JOB=required-shard-1
+  collect_evidence "$temp/ev1" "$temp/shard1" 1/3 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect1:$reason" >&2; return 1; }
   GITHUB_JOB=required-shard-2
-  collect_evidence "$temp/ev2" "$temp/shard2" 2/2 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect2:$reason" >&2; return 1; }
-  evidence_check_merged "$temp/ev1" "$temp/ev2" >/dev/null || { echo "FAIL-REASON: ci.selftest-shard-positive:$reason" >&2; return 1; }
+  collect_evidence "$temp/ev2" "$temp/shard2" 2/3 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect2:$reason" >&2; return 1; }
+  GITHUB_JOB=required-shard-3
+  collect_evidence "$temp/ev3" "$temp/shard3" 3/3 >/dev/null 2>&1 || { echo "FAIL-REASON: ci.selftest-shard-collect3:$reason" >&2; return 1; }
+  evidence_check_merged "$temp/ev1" "$temp/ev2" "$temp/ev3" >/dev/null || { echo "FAIL-REASON: ci.selftest-shard-positive:$reason" >&2; return 1; }
   # The --evidence-check dispatch accepts a set of shard artifacts and routes to the union check.
-  EVIDENCE_DIRS=("$temp/ev1" "$temp/ev2"); EVIDENCE_COUNT=2
+  EVIDENCE_DIRS=("$temp/ev1" "$temp/ev2" "$temp/ev3"); EVIDENCE_COUNT=3
   evidence_check_all >/dev/null || { echo "FAIL-REASON: ci.selftest-shard-dispatch:$reason" >&2; return 1; }
   # a missing shard artifact
-  evidence_check_merged "$temp/ev1" >/dev/null 2>&1 && { fail selftest-shard-missing-artifact-passed; return 1; }
+  evidence_check_merged "$temp/ev1" "$temp/ev2" >/dev/null 2>&1 && { fail selftest-shard-missing-artifact-passed; return 1; }
   case "$reason" in evidence.shard-set:*) ;; *) fail selftest-shard-missing-artifact-reason; return 1 ;; esac
   # a row missing from its assigned shard artifact (drop core-mutants-b and keep the counts honest)
   cp -R "$temp/ev2" "$temp/ev2-missing"
@@ -1645,36 +1975,37 @@ selftest() {
     /^RUN-COMPLETE/ { next }
     $2 == "core-mutants-b" { next }
     { print }
-    END { print "RUN-COMPLETE shard=2/2 assigned=1 run=1 passed=1" }
+    END { print "RUN-COMPLETE shard=2/3 assigned=1 run=2 passed=2" }
   ' "$temp/ev2/required/results.tsv" > "$temp/ev2-missing/required/results.tmp"
   mv "$temp/ev2-missing/required/results.tmp" "$temp/ev2-missing/required/results.tsv"
-  evidence_check_merged "$temp/ev1" "$temp/ev2-missing" >/dev/null 2>&1 && { fail selftest-shard-missing-row-passed; return 1; }
+  evidence_check_merged "$temp/ev1" "$temp/ev2-missing" "$temp/ev3" >/dev/null 2>&1 && { fail selftest-shard-missing-row-passed; return 1; }
   case "$reason" in evidence.shard-row-missing:*|evidence.shard-run-count:*|evidence.shard-passed-count:*) ;; *) fail selftest-shard-missing-row-reason; return 1 ;; esac
   # a failed producer re-run (s0-source is a producer in shard 2, not assigned there)
   cp -R "$temp/ev2" "$temp/ev2-producer"
-  awk -F '\t' -v OFS='\t' '
-    /^RUN-COMPLETE/ { print "RUN-COMPLETE shard=2/2 assigned=1 run=2 passed=1"; next }
+  rows=$(awk -F '\t' 'NF == 8 && $1 !~ /^RUN-COMPLETE/ && $1 !~ /^#/ { n++ } END { print n + 0 }' "$temp/ev2/required/results.tsv")
+  awk -F '\t' -v OFS='\t' -v run="$rows" '
+    /^RUN-COMPLETE/ { print "RUN-COMPLETE shard=2/3 assigned=1 run=" run " passed=" (run - 1); next }
     $2 == "s0-source" { $3="FAIL"; $4="1"; $5="fixture.failure"; $8="FAIL" }
     { print }
   ' "$temp/ev2/required/results.tsv" > "$temp/ev2-producer/required/results.tsv"
-  evidence_check_merged "$temp/ev1" "$temp/ev2-producer" >/dev/null 2>&1 && { fail selftest-shard-producer-passed; return 1; }
+  evidence_check_merged "$temp/ev1" "$temp/ev2-producer" "$temp/ev3" >/dev/null 2>&1 && { fail selftest-shard-producer-passed; return 1; }
   case "$reason" in evidence.shard-row-failed:*|evidence.shard-producer-failed:*) ;; *) fail selftest-shard-producer-reason; return 1 ;; esac
   # a missing identity record
   cp -R "$temp/ev1" "$temp/ev1-noid"
   rm -f "$temp/ev1-noid/required/run-identity.txt"
-  evidence_check_merged "$temp/ev1-noid" "$temp/ev2" >/dev/null 2>&1 && { fail selftest-shard-noid-passed; return 1; }
+  evidence_check_merged "$temp/ev1-noid" "$temp/ev2" "$temp/ev3" >/dev/null 2>&1 && { fail selftest-shard-noid-passed; return 1; }
   [ "$reason" = evidence.shard-identity-missing ] || { fail selftest-shard-noid-reason; return 1; }
   # a duplicated identity record
   cp -R "$temp/ev2" "$temp/ev2-dup"
   cp "$temp/ev1/required/run-identity.txt" "$temp/ev2-dup/required/run-identity.txt"
-  evidence_check_merged "$temp/ev1" "$temp/ev2-dup" >/dev/null 2>&1 && { fail selftest-shard-dup-identity-passed; return 1; }
+  evidence_check_merged "$temp/ev1" "$temp/ev2-dup" "$temp/ev3" >/dev/null 2>&1 && { fail selftest-shard-dup-identity-passed; return 1; }
   [ "$reason" = evidence.shard-identity-duplicate ] || { fail selftest-shard-dup-identity-reason; return 1; }
   # mismatched shard identities (the identity names a commit no artifact shares)
   cp -R "$temp/ev1" "$temp/ev1-mismatch"
   sed 's/^source_commit=.*/source_commit=3333333333333333333333333333333333333333/' \
     "$temp/ev1/required/run-identity.txt" > "$temp/ev1-mismatch/required/identity.tmp"
   mv "$temp/ev1-mismatch/required/identity.tmp" "$temp/ev1-mismatch/required/run-identity.txt"
-  evidence_check_merged "$temp/ev1-mismatch" "$temp/ev2" >/dev/null 2>&1 && { fail selftest-shard-identity-mismatch-passed; return 1; }
+  evidence_check_merged "$temp/ev1-mismatch" "$temp/ev2" "$temp/ev3" >/dev/null 2>&1 && { fail selftest-shard-identity-mismatch-passed; return 1; }
   case "$reason" in evidence.shard-identity-commit-mismatch*) ;; *) fail selftest-shard-identity-mismatch-reason; return 1 ;; esac
   unset GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_EVENT_NAME GITHUB_WORKFLOW GITHUB_JOB RUNNER_OS RUNNER_ARCH GITHUB_SHA CI_JOB_STATUS CI_ENV_REPORT
 
@@ -1712,7 +2043,19 @@ if [ "$EVIDENCE_COUNT" -eq 0 ] && [ -n "$EVIDENCE_DIR" ]; then EVIDENCE_DIRS[0]=
 case "$MODE" in
   --selftest) selftest ;;
   --authority-check)
-    if authority_check && delta_check; then echo 'ci-workflow: authority records match the local proposal'; else echo "FAIL-REASON: ci.$reason" >&2; exit 1; fi
+    if authority_check; then
+      if [ -n "$(g5_superseded_by "$G5")" ]; then
+        # The superseding decision replaces the one-shot hosted-candidate delta check with its own
+        # workflow-hash, pin and owner binding (already validated by linux_pr_ci_check).
+        echo 'ci-workflow: authority records match the current Linux PR-CI decision'
+      elif delta_check; then
+        echo 'ci-workflow: authority records match the local proposal'
+      else
+        echo "FAIL-REASON: ci.$reason" >&2; exit 1
+      fi
+    else
+      echo "FAIL-REASON: ci.$reason" >&2; exit 1
+    fi
     ;;
   --execute-approved)
     # This local proposal deliberately has no network dispatcher. Approval is still

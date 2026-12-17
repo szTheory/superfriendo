@@ -1,0 +1,373 @@
+name: Superfriendo release
+
+# OWNER-GATED: the automated publish job is a separate owner decision (2026-12-17). The job is
+# implemented and refuses to publish unless vars.RELEASE_OWNER_APPROVED is 'true', every platform
+# gate succeeded (never skipped or cancelled), every SHA256SUMS verifies and the downloaded asset
+# set matches checks/release-assets.expected exactly. No release is created by this change.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (v*)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Release gate (linux-x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PURITY_LLVM: /usr/lib/llvm-21/bin
+    steps:
+      - name: Export runner temp paths for later steps
+        run: |
+          set -eu
+          printf 'WASMTIME=%s\n' "$RUNNER_TEMP/wasmtime/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Check out the release tag without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Install the pinned LLVM 21 toolchain
+        timeout-minutes: 10
+        run: |
+          set -eu
+          manifest=checks/ci-toolchain-linux.sha256
+          base=https://apt.llvm.org/noble
+          dir="$RUNNER_TEMP/llvm-debs"
+          mkdir -p "$dir"
+          while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            sha=${line%%  *}
+            path=${line#*  }
+            out="$dir/$path"
+            mkdir -p "${out%/*}"
+            curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1073741824 \
+              "$base/$path" --output "$out"
+            printf '%s  %s\n' "$sha" "$out" | sha256sum --check -
+          done < "$manifest"
+          sudo apt-get update
+          sudo apt-get install -y "$dir"/pool/main/l/llvm-toolchain-21/*.deb
+          [ -x /usr/lib/llvm-21/bin/clang ]
+          printf '%s\n' /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
+
+      - name: Install the pinned CMake from the Kitware archive
+        timeout-minutes: 5
+        run: |
+          set -eu
+          key="$RUNNER_TEMP/kitware.asc"
+          gpgfile="$RUNNER_TEMP/kitware.gpg"
+          curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            https://apt.kitware.com/keys/kitware-archive-latest.asc --output "$key"
+          gpg --show-keys --with-colons "$key" | grep -Fq '4DBEBE3EEC96E7B8C6EC5BE99E92FDC6C5B9BA75'
+          gpg --batch --yes --dearmor --output "$gpgfile" "$key"
+          sudo install -m 0644 "$gpgfile" /usr/share/keyrings/kitware-archive-keyring.gpg
+          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ noble main' \
+            | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y cmake
+          cmake --version | head -n 1 | grep -Eq '^cmake version (3\.(3[1-9]|[4-9][0-9])|[4-9][0-9]*)\.'
+
+      - name: Install the pinned Wasmtime release
+        timeout-minutes: 2
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-x86_64-linux.tar.xz"
+          curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 67108864 \
+            'https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz' \
+            --output "$archive"
+          printf '%s  %s\n' '685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5' "$archive" \
+            | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/wasmtime"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime" --strip-components=1
+          [ -x "$WASMTIME" ]
+          "$WASMTIME" --version | grep -Fx 'wasmtime 50.0.1 (c307ec81d 2026-10-29)'
+          printf '%s\n' "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
+
+      - name: Validate the host toolchain
+        run: /bin/bash scripts/ci-environment.sh --check
+
+      - name: Rerun the full required lane from scratch
+        timeout-minutes: 25
+        run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/release-linux
+
+      - name: Stage the owner-approved release assets
+        run: |
+          set -eu
+          # The shared-library packaging pipeline is owner-gated and not implemented yet.
+          # Refuse to continue with an empty or partial set so publish never runs without it.
+          if [ ! -d build/release ]; then
+            echo "RELEASE: build/release is absent; shared-library packaging is owner-gated and not implemented" >&2
+            exit 2
+          fi
+          mkdir -p "$RUNNER_TEMP/release-linux"
+          cp build/release/libsuperfriendo-linux-x86_64.so "$RUNNER_TEMP/release-linux/"
+          cp build/release/libsuperfriendo-linux-x86_64.info "$RUNNER_TEMP/release-linux/"
+          (cd "$RUNNER_TEMP/release-linux" && sha256sum libsuperfriendo-linux-x86_64.so libsuperfriendo-linux-x86_64.info > SHA256SUMS-linux)
+          (cd "$RUNNER_TEMP/release-linux" && sha256sum --check --strict SHA256SUMS-linux)
+
+      - name: Upload the linux release assets
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-linux
+          path: ${{ runner.temp }}/release-linux
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: false
+
+  macos:
+    name: Release gate (macos-arm64)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
+    steps:
+      - name: Export runner temp paths for later steps
+        run: |
+          set -eu
+          printf 'WASMTIME=%s\n' "$RUNNER_TEMP/wasmtime/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Check out the release tag without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Install the pinned LLVM 21 bottle
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -eu
+          if ! brew list --versions zstd >/dev/null 2>&1; then
+            echo "ENV: pinned LLVM bottle dependency zstd is absent; refusing extra package acquisition" >&2
+            exit 2
+          fi
+          if brew list --versions llvm@21 >/dev/null 2>&1; then
+            echo "ENV: runner image already contains llvm@21; review its provenance before changing this workflow" >&2
+            exit 2
+          fi
+          if [ "$(/bin/df -Pk "$RUNNER_TEMP" | /usr/bin/awk 'END { print $4 }')" -lt 4194304 ]; then
+            echo "ENV: less than 4 GiB free for the pinned LLVM toolchain" >&2
+            exit 2
+          fi
+          formula_path="$RUNNER_TEMP/llvm@21.rb"
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            "https://raw.githubusercontent.com/Homebrew/homebrew-core/dd6e54abecf3241795c49082ca071e041e9dbf47/Formula/l/llvm@21.rb" \
+            --output "$formula_path"
+          /usr/bin/printf '%s  %s\n' '2ba944badd13923d5403ecd413fb9e53513363c748905299ed331557b80b39ff' "$formula_path" \
+            | /usr/bin/shasum -a 256 --check -
+          echo "LLVM-STEP: local tap"
+          brew tap-new --no-git superfriendo/local
+          # Trust is limited to this freshly created local tap, which holds only the sha256-verified formula.
+          brew trust superfriendo/local
+          tap_dir=$(brew --repository superfriendo/local)
+          mkdir -p "$tap_dir/Formula"
+          cp "$formula_path" "$tap_dir/Formula/llvm@21.rb"
+          formula_ref=superfriendo/local/llvm@21
+          echo "LLVM-STEP: bottle cache path"
+          bottle_cache=$(brew --cache --force-bottle "$formula_ref")
+          # This is an anonymous, read-only token for the public bottle, not an owner credential.
+          pull_header=$(/usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            'https://ghcr.io/token?scope=repository:homebrew/core/llvm/21:pull' \
+            | /usr/bin/python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["token"])')
+          [ -n "$pull_header" ]
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 1073741824 \
+            --header "$pull_header" \
+            'https://ghcr.io/v2/homebrew/core/llvm/21/blobs/sha256:63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' \
+            --output "$bottle_cache"
+          unset pull_header
+          /usr/bin/printf '%s  %s\n' '63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3' "$bottle_cache" \
+            | /usr/bin/shasum -a 256 --check -
+          echo "LLVM-STEP: install"
+          brew install --force-bottle --formula "$formula_ref"
+          installed_kb=$(/usr/bin/du -sk /opt/homebrew/Cellar/llvm@21 | /usr/bin/awk '{ print $1 }')
+          case "$installed_kb" in ''|*[!0-9]*) echo "ENV: cannot measure the pinned LLVM installation size" >&2; exit 2 ;; esac
+          if [ "$installed_kb" -gt 4194304 ]; then
+            echo "ENV: pinned LLVM installation exceeds 4 GiB" >&2
+            exit 2
+          fi
+
+      - name: Install the pinned Wasmtime release
+        timeout-minutes: 2
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/wasmtime-v50.0.1-aarch64-macos.tar.xz"
+          /usr/bin/curl --disable --fail --location --silent --show-error --retry 0 --proto '=https' --proto-redir '=https' --max-filesize 67108864 \
+            'https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-aarch64-macos.tar.xz' \
+            --output "$archive"
+          /usr/bin/printf '%s  %s\n' '960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8' "$archive" \
+            | /usr/bin/shasum -a 256 --check -
+          /bin/mkdir -p "$RUNNER_TEMP/wasmtime"
+          /usr/bin/tar -xJf "$archive" -C "$RUNNER_TEMP/wasmtime" --strip-components=1
+          [ -x "$WASMTIME" ]
+          "$WASMTIME" --version | /usr/bin/grep -Fx 'wasmtime 50.0.1 (c307ec81d 2026-10-29)'
+          printf '%s\n' "$RUNNER_TEMP/wasmtime" >> "$GITHUB_PATH"
+
+      - name: Validate the host toolchain
+        run: /bin/bash scripts/ci-environment.sh --check
+
+      - name: Rerun the full required lane from scratch
+        timeout-minutes: 25
+        run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/release-macos
+
+      - name: Stage the owner-approved release assets
+        run: |
+          set -eu
+          # The shared-library packaging pipeline is owner-gated and not implemented yet.
+          # Refuse to continue with an empty or partial set so publish never runs without it.
+          if [ ! -d build/release ]; then
+            echo "RELEASE: build/release is absent; shared-library packaging is owner-gated and not implemented" >&2
+            exit 2
+          fi
+          mkdir -p "$RUNNER_TEMP/release-macos"
+          cp build/release/libsuperfriendo-macos-arm64.dylib "$RUNNER_TEMP/release-macos/"
+          cp build/release/libsuperfriendo-macos-arm64.info "$RUNNER_TEMP/release-macos/"
+          (cd "$RUNNER_TEMP/release-macos" && shasum -a 256 libsuperfriendo-macos-arm64.dylib libsuperfriendo-macos-arm64.info > SHA256SUMS-macos)
+          (cd "$RUNNER_TEMP/release-macos" && shasum -a 256 --check SHA256SUMS-macos)
+
+      - name: Upload the macos release assets
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-macos
+          path: ${{ runner.temp }}/release-macos
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: false
+
+  windows:
+    name: Release gate (windows compile probe)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the release tag without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Configure the compile probe
+        shell: bash
+        run: cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang
+
+      - name: Build the compile probe
+        shell: bash
+        run: cmake --build build
+
+      - name: Run the core test sweep when the probe provides it
+        shell: bash
+        run: |
+          set -eu
+          if [ -x build/superfriendo-core-tests ] || [ -f build/superfriendo-core-tests.exe ]; then
+            ctest --test-dir build --output-on-failure
+          else
+            echo "PROBE: the core test target is not built on Windows yet; compile probe only"
+          fi
+
+  publish:
+    name: Publish the prerelease (owner-gated)
+    needs: [linux, macos, windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Require every platform gate to succeed
+        env:
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
+        run: |
+          set -eu
+          fail=0
+          for pair in "linux=$LINUX" "macos=$MACOS" "windows=$WINDOWS"; do
+            case "${pair#*=}" in
+              success) ;;
+              *) echo "RELEASE: ${pair%%=*} result is '${pair#*=}', want success (skipped and cancelled refuse)" >&2; fail=1 ;;
+            esac
+          done
+          [ "$fail" -eq 0 ] || exit 1
+
+      - name: Check out the tag for LICENSE, NOTICE and the expected list
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Download the release assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: dist
+
+      - name: Verify every per-platform SHA256SUMS
+        run: |
+          set -eu
+          found=0
+          while IFS= read -r sums; do
+            found=1
+            (cd "$(dirname "$sums")" && sha256sum --check --strict "$(basename "$sums")")
+          done < <(find dist -mindepth 2 -maxdepth 2 -name 'SHA256SUMS-*' -type f)
+          [ "$found" -eq 1 ] || { echo "RELEASE: no SHA256SUMS-* found in the downloaded artifacts" >&2; exit 1; }
+
+      - name: Build the combined SHA256SUMS and assert the expected asset list
+        run: |
+          set -eu
+          expected=checks/release-assets.expected
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          find dist -mindepth 2 -maxdepth 2 -type f ! -name 'SHA256SUMS-*' -exec cp {} "$out/" \;
+          cp LICENSE NOTICE "$out/"
+          (cd "$out" && sha256sum ./* > SHA256SUMS)
+          (cd "$out" && sha256sum --check --strict SHA256SUMS)
+          grep -vE '^[[:space:]]*(#|$)' "$expected" | LC_ALL=C sort > "$RUNNER_TEMP/expected-assets"
+          (cd "$out" && find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort) > "$RUNNER_TEMP/actual-assets"
+          diff -u "$RUNNER_TEMP/expected-assets" "$RUNNER_TEMP/actual-assets" \
+            || { echo "RELEASE: asset set differs from checks/release-assets.expected" >&2; exit 1; }
+
+      - name: Require the owner release approval variable
+        env:
+          OWNER_APPROVED: ${{ vars.RELEASE_OWNER_APPROVED }}
+        run: |
+          set -eu
+          [ "$OWNER_APPROVED" = "true" ] || {
+            echo "RELEASE: vars.RELEASE_OWNER_APPROVED is not 'true'; the automated publish is owner-gated" >&2
+            exit 1
+          }
+
+      - name: Create the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          gh release create "$TAG" --prerelease --verify-tag --title "$TAG" "$RUNNER_TEMP"/release/*
