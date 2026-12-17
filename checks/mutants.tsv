@@ -703,7 +703,7 @@ sys-m0-bg16	c/core/sys.c	uint32_t big = (s->snes_ppu_bgmode >> (4u + bg)) & 1u;	
 #     sys-win-empty-swapped are the identity here (W1 is always enabled, logic is never 3 and no window has
 #     left > right).
 sys-m0-bg-count	c/core/sys.c	uint32_t bg_count = mode == 0u ? 4u : (mode == 1u ? 3u : 2u);	uint32_t bg_count = mode == 0u ? 2u : (mode == 1u ? 3u : 2u);	core=ppu.mode0-bg2-4,ppu.mode0-bg16,ppu.mode0-bg4sc,ppu.mode0-math,ppu.mode0-mosaic,ppu.mode0-priority,ppu.mode0-scroll,ppu.mode0-window
-sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u + bg * 2u]	core=ppu.mode0-priority
+sys-m0-rank	c/core/sys.c	k_m0_rank[4u + bg * 2u + ((p >> 8) & 1u)]	k_m0_rank[4u + bg * 2u]	core=ppu.mode0-priority,ppu.obj-mode0
 #
 # Task 2 rows (EXPECT_MUTANTS 112):
 #   sys-m0-math-bg4 (`en = (adsub >> layer) & 1u` -> `en = layer == 3u ? 0u : ...`): the layer-3 (BG4) colour-math
@@ -823,6 +823,13 @@ sys-obj-m5-prio-bit	c/core/sys.c	((idx & 0xFFu) | (bg << 8) | (((idx >> 8) & 1u)
 #     k_m6_rank because its six entries are exactly the first six of k_mode2345_rank, so a swap substitution is the
 #     identity and would survive.
 sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + (bg & 1u)]	bg == 4u ? 0u : k_m6_rank[4u + (bg & 1u)]	core=ppu.obj-mode6-hires
+#   Phase 60 plan 60-05 task 2 (the phase-close lane reconciliation). The full required lane's shard 2 observed
+#   sys-m0-rank caught by ppu.mode0-priority AND ppu.obj-mode0, so the declared set gains ppu.obj-mode0. Hand
+#   derivation: the mutant drops the Mode 0 tile-priority bit, so BG1 high (k_m0_rank[5] = 11) reads BG1 low
+#   (k_m0_rank[4] = 8); ppu.obj-mode0's (12,4) expects BG1 high 11 > OBJ2 9 GREEN and becomes RED because OBJ2 9 >
+#   8. The case landed in plan 60-03 after this row's set was written, so the stale set went unnoticed until the
+#   phase-close lane (plans 60-02..60-04 did not run it). No other Mode 0 case changes.
+#
 #   Phase 60 plan 60-05 task 1 (OBJ-05, the direct-colour OBJ gate; 128 -> 129). Derived by hand from the
 #   ppu.obj-direct and ppu.mode7-obj operands before the sweep.
 #   sys-math-direct-obj-gate (the direct-colour gate widens from layer 0 to layer 0 or 4): only an OBJ win (layer 4)
