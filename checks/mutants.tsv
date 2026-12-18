@@ -219,6 +219,9 @@
 #     required-lane exclusion is exactly the declared three cases; the extra kills are cart.hirom-guest-fail,
 #     cart.hirom-guest-pass, cart.size-copier, cart.size-mirror, sram.guest-controls, sram.guest-fail and
 #     sram.guest-power-cycle, all removed by --exclude-prefix and therefore undeclarable in this row.
+#   cpu-nop-extra-io (NOP reads an extra program byte) gains ppu.hvboj-hblank: the 61-03 guest counts fixed NOP
+#     slides to land three $4212 reads at hand-derived clocks, so one extra read per NOP moves them (found by the
+#     first 61-05 required-lane run, not by the deferred-items note, which predates 61-03).
 #   Consequence, recorded so it is not re-opened as a defect: an UNFILTERED sweep of this table reports the excluded
 #   kills as mismatches for these two rows (bus-double-charge additionally kills sram.guest-controls, sram.guest-fail
 #   and sram.guest-power-cycle). The required-lane sharded run is the gating instrument; the exclusion exists so the
@@ -236,7 +239,7 @@ cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snaps
 cpu-invariant-silent	c/core/cpu_exec.inc	  if (r != 0u) superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_INVARIANT, SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);	  if (r != 0u) superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_NONE, SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);	core=cpu.fault-sticky,fault.first-only,cpu.invariants
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case SUPERFRIENDO_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case SUPERFRIENDO_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
-cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == SUPERFRIENDO_MN_NOP) (void)superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
+cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == SUPERFRIENDO_MN_NOP) (void)superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,ppu.hvboj-hblank,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
 cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), SUPERFRIENDO_PIN_VPA) & 0xFFu;	  uint32_t imm = superfriendo_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), SUPERFRIENDO_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
 cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
 sys-hdma-linecount-mask	c/core/sys.c	    left = (counter - 1u) & 0x7Fu;	    left = (counter - 1u) & 0x3Fu;	core=ppu.hdma-linecount
