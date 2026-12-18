@@ -156,3 +156,57 @@ static void case_ppu_ophct_opvct(void) {
   free(snes);
   free(image);
 }
+
+/* $2134-$2136 return the low, middle and high bytes of the signed 16x8 product M7A * M7B-high, with no delay
+ * and no side effect. Every expected value is hand-derived here; the $4202/$4203 CPU 8x8 path is the control
+ * proving the two multiply paths differ. */
+static void case_ppu_mul2134(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t r;
+
+  /* M7A = +512 (0x0200), M7B high byte = +3 (0x0300): 512 * 3 = 1536 = 0x000600, so the low, middle and
+   * high product bytes are 0x00, 0x06 and 0x00. */
+  m7_w16(s, 0x1Bu, 0x0200u);
+  m7_w16(s, 0x1Cu, 0x0300u);
+  r = rd(s, 0x002134u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x002135u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x06u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+  r = rd(s, 0x002136u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+
+  /* Control A: the CPU $4202/$4203 path is a separate 8x8 product, 2 * 3 = 6 = 0x0006, so $4216/$4217
+   * read 0x06/0x00 and cannot be confused with the PPU product above. */
+  iow(s, 0x4202u, 0x02u);
+  iow(s, 0x4203u, 0x03u);
+  r = rd(s, 0x004216u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x06u);
+  r = rd(s, 0x004217u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u);
+
+  /* Control B: a negative M7B high byte takes the signed-8 extension. M7B = 0xFF00 (-1), so
+   * 512 * -1 = -512 = 0xFFFFFE00 and the bytes are 0x00, 0xFE and 0xFF. */
+  m7_w16(s, 0x1Cu, 0xFF00u);
+  r = rd(s, 0x002134u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u);
+  r = rd(s, 0x002135u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xFEu);
+  r = rd(s, 0x002136u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xFFu);
+
+  /* Control C: change only M7A to +256 (0x0100): 256 * 3 = 768 = 0x000300, so only the middle byte moves
+   * from 0x06 to 0x03 and the low and high bytes stay 0x00. */
+  m7_w16(s, 0x1Cu, 0x0300u);
+  m7_w16(s, 0x1Bu, 0x0100u);
+  r = rd(s, 0x002134u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u);
+  r = rd(s, 0x002135u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x03u);
+  r = rd(s, 0x002136u, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x00u);
+
+  free(snes);
+  free(image);
+}

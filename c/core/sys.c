@@ -1549,6 +1549,13 @@ static int32_t snes_m7_s13(uint32_t raw) {
   return v;
 }
 
+/* Plan 61-02 (BEAM-01): the signed-8 extension of the M7B high byte for the $2134-$2136 product. */
+static int32_t snes_m7_s8(uint32_t raw) {
+  int32_t v = (int32_t)(raw & 0xFFu);
+  if ((raw & 0x80u) != 0u) v -= 0x100;
+  return v;
+}
+
 /* R-M5: the offset clip, n in -8190..8190 gives -1024..1023 with the sign of n deciding. */
 static int32_t snes_m7_clip(int32_t n) {
   int32_t m = (int32_t)((uint32_t)n & 1023u);
@@ -2772,6 +2779,13 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
       uint32_t counter = (reg == 0x213Cu) ? (s->snes_ppu_beam & 0x1FFu) : ((s->snes_ppu_beam >> 9) & 0x1FFu);
       if (((s->snes_ppu_beam >> sel) & 1u) == 0u) return (counter & 0xFFu) | 0xFF00u;
       return ((counter >> 8) & 1u) | 0xFF00u;
+    }
+    if (reg >= 0x2134u && reg <= 0x2136u) { /* $2134-$2136: signed 16x8 product bytes (plan 61-02; BEAM-01) */
+      /* M7A read as signed 16, M7B high byte read as signed 8; the product fits int32_t (bounded 16x8) and
+       * is cast to uint32_t before every shift, so no signed overflow or signed right shift is reachable. */
+      int32_t p = snes_m7_s16(s->snes_ppu_m7[0]) * snes_m7_s8((s->snes_ppu_m7[1] >> 8) & 0xFFu);
+      uint32_t u = (uint32_t)p;
+      return ((u >> (8u * (reg - 0x2134u))) & 0xFFu) | 0xFF00u;
     }
   }
   if (row == 4u && reg == 0x4016u) {

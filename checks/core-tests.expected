@@ -229,6 +229,7 @@ ppu.mosaic-origin
 ppu.mosaic-priority
 ppu.mosaic-size
 ppu.mosaic-window
+ppu.mul2134
 ppu.muldiv-bus
 ppu.muldiv-guest
 ppu.oam-port

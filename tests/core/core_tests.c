@@ -5355,6 +5355,7 @@ static const case_entry g_cases[] = {
     {"s0.ppu-timing", case_s0_ppu_timing},
     {"ppu.muldiv-guest", case_ppu_muldiv_guest},
     {"ppu.muldiv-bus", case_ppu_muldiv_bus},
+    {"ppu.mul2134", case_ppu_mul2134},
     {"ppu.mode1-bg", case_ppu_mode1_bg},
     {"ppu.mode1-bg16-quadrants", case_ppu_mode1_bg16_quadrants},
     {"ppu.mode1-bg16-wrap", case_ppu_mode1_bg16_wrap},
