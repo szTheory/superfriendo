@@ -148,7 +148,11 @@ EXCLUDED_COUNT=0
 #   only (0x001 reads 0x01 instead of 0x81, and the 0x003/0x3FF pokes read 0x41 instead of 0xC1), and the STAT78
 #   latch bit moved to bit 5 kills ppu.stat78 only (the latched read returns 0x23 instead of 0x43; the 0x03 and
 #   0x83 assertions are unchanged).
-EXPECT_MUTANTS=134
+# Plan 61-03 (BEAM-04) adds sys-ppu-hblank-threshold (134 -> 135): the threshold dropped from 1024 to 512 master
+#   clocks flips only the $4212 guest's middle read (about horizontal 776) from clear to set, so ppu.hvboj-hblank
+#   fails on its byte-1 bit-6 assertion; the first read (about 84) and the third (about 1118) are unchanged, and
+#   s0.status-peek only masks 0x81, so neither flips.
+EXPECT_MUTANTS=135
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

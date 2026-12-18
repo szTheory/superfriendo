@@ -847,3 +847,8 @@ sys-ppu-ophct-selector	c/core/sys.c	else if (s->snes_ppu_read_pending == 8u) s->
 sys-m7-s8-sign	c/core/sys.c	if ((raw & 0x80u) != 0u) v -= 0x100;	if ((raw & 0x80u) != 0u) v -= 0;	core=ppu.mul2134
 sys-ppu-stat77-map	c/core/sys.c	(((s->snes_ppu_stat >> 0) & 1u) << 7) |	(((s->snes_ppu_stat >> 0) & 1u) << 0) |	core=ppu.stat77
 sys-ppu-stat78-latch	c/core/sys.c	(((s->snes_ppu_beam >> 18) & 1u) << 6) |	(((s->snes_ppu_beam >> 18) & 1u) << 5) |	core=ppu.stat78
+# Plan 61-03 (BEAM-04): the H-blank threshold row below drops the threshold from 1024 to 512 master clocks.
+#   Only the guest's middle read (about horizontal 776, >= 512 and < 1024) flips from clear to set, so its byte-1
+#   bit-6 assertion fails; the first read (about 84) and the third (about 1118) are unchanged. s0.status-peek only
+#   masks 0x81, so it survives, and no other case reads $4212 bit 6.
+sys-ppu-hblank-threshold	c/core/sys.c	s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 4u)	s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 2u)	core=ppu.hvboj-hblank
