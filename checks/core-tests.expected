@@ -112,6 +112,7 @@ cpu.set-regs-range
 cpu.state-roundtrip
 cpu.wram-port
 debug.hooks-off
+dma.fixed-vram
 fault.first-only
 fault.unimplemented-stage
 power.clock-zero

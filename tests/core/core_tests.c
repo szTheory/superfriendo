@@ -164,6 +164,38 @@ static uint8_t *load_size_image(const char *name, uint32_t *image_bytes) {
   return image;
 }
 
+/* The DMA fixtures live in their own directory (Phase 63, plan 63-01), so the S0, size and cartridge
+ * loaders are unchanged. */
+static uint8_t *load_dma_image(const char *name, uint32_t *image_bytes) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *image;
+  size_t got;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/dma-source/run-a/%s", check_out, name);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/dma-source/run-a/%s", g_root, check_out, name);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open generated DMA image %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) <= 0L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size generated DMA image %s", path);
+  }
+  image = (uint8_t *)malloc((size_t)end);
+  if (image == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading generated DMA image");
+  }
+  got = fread(image, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(image);
+    case_failf("short read of generated DMA image %s", path);
+  }
+  *image_bytes = (uint32_t)end;
+  return image;
+}
+
 /* ---- the checking read ---- */
 
 /* 0 when the pack satisfies the D-07 invariant, else a reason code:
@@ -5192,6 +5224,7 @@ static void case_s0_timeline_overflow(void) {
 #include "region_cases.h"
 #include "size_cases.h"
 #include "header_cases.h"
+#include "dma_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
@@ -5349,6 +5382,7 @@ static const case_entry g_cases[] = {
     {"s0.dma-transfer", case_s0_dma_transfer},
     {"s0.dma-stall", case_s0_dma_stall},
     {"s0.dma-boundary", case_s0_dma_boundary},
+    {"dma.fixed-vram", case_dma_fixed_vram},
     {"s0.ppu-glyph", case_s0_ppu_glyph},
     {"s0.ppu-bounds", case_s0_ppu_bounds},
     {"s0.ppu-increments", case_s0_ppu_increments},

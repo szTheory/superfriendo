@@ -183,3 +183,7 @@ plan	idle_s	loaded_s
 # the overage is recorded in 61-05-SUMMARY.md and the ceiling is not raised. The preceding clean-tree
 # --require-clean run passed 59/59 at real=264.69; Phase 60's close measured 290.60.
 61-05	150	240
+# Phase 63 (DMA address adjust): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not
+# raised). The phase adds three generated images, four cases and two mutants; plan 63-01 lands the fixture
+# family, the four cases and the dma-source check, and its run is the measured close for this plan.
+63-01	150	240
