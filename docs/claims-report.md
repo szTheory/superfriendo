@@ -227,7 +227,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - status: current
 - profile: diagnostic-only
 - rung: L0 (diagnostic)
-- statement: the model PPU matches hand-derived rules in cases: ppu.mul2134, ppu.slhv-latch, ppu.ophct-opvct, ppu.stat77/78, ppu.hvboj-hblank, ppu.hdma-* and the existing ppu.* families
+- statement: the model PPU matches hand-derived rules in cases: ppu.mul2134, ppu.slhv-latch, ppu.ophct-opvct, ppu.stat77/78, ppu.hvboj-hblank, ppu.hdma-*, ppu.mode0-*, ppu.obj-* and the existing ppu.* families
 - evidence: core-tests (inventory rung L0)
 - not tested (46):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
