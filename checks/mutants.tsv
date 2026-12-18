@@ -844,3 +844,6 @@ sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + ((packed >> 11) 
 sys-math-direct-obj-gate	c/core/sys.c	uint32_t main_rgb = (direct != 0u && layer == 0u) ?	uint32_t main_rgb = (direct != 0u && (layer == 0u || layer == 4u)) ?	core=ppu.mode7-obj,ppu.obj-direct
 sys-ppu-slhv-transition	c/core/sys.c	if (((s->snes_ppu_beam >> 18) & 1u) == 0u) {	if (((s->snes_ppu_beam >> 18) & 1u) < 2u) {	core=ppu.slhv-latch
 sys-ppu-ophct-selector	c/core/sys.c	else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 19);	else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 20);	core=ppu.ophct-opvct
+sys-m7-s8-sign	c/core/sys.c	if ((raw & 0x80u) != 0u) v -= 0x100;	if ((raw & 0x80u) != 0u) v -= 0;	core=ppu.mul2134
+sys-ppu-stat77-map	c/core/sys.c	(((s->snes_ppu_stat >> 0) & 1u) << 7) |	(((s->snes_ppu_stat >> 0) & 1u) << 0) |	core=ppu.stat77
+sys-ppu-stat78-latch	c/core/sys.c	(((s->snes_ppu_beam >> 18) & 1u) << 6) |	(((s->snes_ppu_beam >> 18) & 1u) << 5) |	core=ppu.stat78

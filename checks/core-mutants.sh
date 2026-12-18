@@ -142,7 +142,13 @@ EXCLUDED_COUNT=0
 #   the always-re-latch guard kills ppu.slhv-latch only (ppu.ophct-opvct clears the latch via $213F before each
 #   re-latch), and the OPHCT selector toggle moved to bit 20 kills ppu.ophct-opvct only (ppu.slhv-latch reads
 #   no $213C).
-EXPECT_MUTANTS=131
+# Plan 61-02 (BEAM-01, BEAM-03) adds sys-m7-s8-sign, sys-ppu-stat77-map and sys-ppu-stat78-latch (131 -> 134):
+#   the sign-extension drop kills ppu.mul2134 only (its negative-M7B control reads 0x01 instead of 0xFF; the
+#   positive and changed-M7A controls are unchanged), the STAT77 time-over bit moved to bit 0 kills ppu.stat77
+#   only (0x001 reads 0x01 instead of 0x81, and the 0x003/0x3FF pokes read 0x41 instead of 0xC1), and the STAT78
+#   latch bit moved to bit 5 kills ppu.stat78 only (the latched read returns 0x23 instead of 0x43; the 0x03 and
+#   0x83 assertions are unchanged).
+EXPECT_MUTANTS=134
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
