@@ -18,4 +18,5 @@ not_tested=PPU, VRAM, OAM, CGRAM, APU, DSP and SRAM power-on state
 not_tested=warm reset and the A1Bn conflict
 not_tested=the sweep cannot prove independence; equivalence is internal consistency, not hardware timing
 not_tested=any hardware behaviour
-reviewed=2026-11-10
+not_tested=the corrected general-DMA $43n0 address adjust is exercised for bits 4-3 = 00 (increment), 01 and 11 (fixed) and 10 (decrement) from A-bus starts in $0200-$0207, pinned by dma.fixed-vram, dma.fixed-oam, dma.decrement and dma.adjust-unused-bits with the exact-kill mutants sys-dma-adjust-superseded and sys-dma-adjust-3-fixed; the $FFFF-wrap decrement is not exercised and no hardware comparison exists
+reviewed=2026-12-18
