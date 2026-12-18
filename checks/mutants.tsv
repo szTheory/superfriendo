@@ -842,3 +842,5 @@ sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + ((packed >> 11) 
 #     declared: it would also direct-colour the layer-1 BG2 wins in ppu.mode3-direct-color, ppu.mode4-direct-color and
 #     ppu.mode7-extbg, making the observed set larger than the declared one.
 sys-math-direct-obj-gate	c/core/sys.c	uint32_t main_rgb = (direct != 0u && layer == 0u) ?	uint32_t main_rgb = (direct != 0u && (layer == 0u || layer == 4u)) ?	core=ppu.mode7-obj,ppu.obj-direct
+sys-ppu-slhv-transition	c/core/sys.c	if (((s->snes_ppu_beam >> 18) & 1u) == 0u) {	if (((s->snes_ppu_beam >> 18) & 1u) < 2u) {	core=ppu.slhv-latch
+sys-ppu-ophct-selector	c/core/sys.c	else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 19);	else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 20);	core=ppu.ophct-opvct

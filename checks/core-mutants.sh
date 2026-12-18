@@ -138,7 +138,11 @@ EXCLUDED_COUNT=0
 # Plan 60-04 (OBJ-01, OBJ-02, the 256-dot hires OBJ at the hires column) adds sys-obj-hires-column, sys-obj-256dot
 # and sys-obj-m5-prio-bit in task 1 (124 -> 127) and sys-obj-m6-backdrop in task 2 (127 -> 128).
 # Plan 60-05 (OBJ-05, the direct-colour OBJ gate) adds sys-math-direct-obj-gate in task 1 (128 -> 129).
-EXPECT_MUTANTS=129
+# Plan 61-01 (BEAM-02) adds sys-ppu-slhv-transition (129 -> 130) and sys-ppu-ophct-selector (130 -> 131):
+#   the always-re-latch guard kills ppu.slhv-latch only (ppu.ophct-opvct clears the latch via $213F before each
+#   re-latch), and the OPHCT selector toggle moved to bit 20 kills ppu.ophct-opvct only (ppu.slhv-latch reads
+#   no $213C).
+EXPECT_MUTANTS=131
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
