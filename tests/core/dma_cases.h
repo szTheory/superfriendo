@@ -106,6 +106,11 @@ static void case_dma_fixed_vram(void) {
  * so eight writes of the fixed 0x11 set OAM[0..7] = 0x11 and leave the OAM address at 8. Adjust 01 (fixed) keeps
  * A1T at $0200, so every A read returns $7E0200 = 0x11; an even count is required for the latch/store pairing.
  *
+ * The 0x18 sub-run patches only the control byte to 0x18 (mode 0, adjust 11 => fixed, the roadmap literal); eight
+ * fixed reads of $7E0200 = 0x11 give OAM[0..7] = 0x11, OAM address 8 and A1T stays $0200. The non-vacuity control
+ * is sys-dma-adjust-3-fixed, which makes adjust 11 increment: the sub-run then reads OAM[1] = 0x22 while the base
+ * 0x08 still passes, so the kill is attributable to this sub-run.
+ *
  * Pre-fix RED: the superseded rule increments (bits 5/6 clear), so the A reads are $0200..$0207 = 11,22,33,44,
  * 55,66,77,88 and OAM[1] = 0x22. That is the control signature the RED transcript must carry. */
 static void case_dma_fixed_oam(void) {
@@ -123,8 +128,22 @@ static void case_dma_fixed_oam(void) {
     case_failf("OAM address expected 8 after eight writes, got 0x%03X", (unsigned)s->snes_ppu_oam_addr);
   if (dma_a1t(s) != 0x0200u) case_failf("A1T expected 0x0200, got 0x%04X", (unsigned)dma_a1t(s));
   free(snes);
+
+  /* 0x18 sub-run: mode 0, adjust 11 => fixed (the roadmap literal). Power on a fresh machine from the patched
+   * image so the guest re-programs $4300 from the in-memory byte. Same expected values as the base 0x08 run. */
+  image[DMA_CONTROL_OFFSET] = 0x18u;
+  snes = dma_power_on_image(image, image_bytes);
+  s = &snes->state;
+  dma_run_guest(snes);
+  for (i = 0u; i < 8u; i++)
+    if (s->snes_oam[i] != 0x11u)
+      case_failf("0x18 OAM[%u] expected 0x11, got 0x%02X", (unsigned)i, (unsigned)s->snes_oam[i]);
+  if (s->snes_ppu_oam_addr != 8u)
+    case_failf("0x18 OAM address expected 8, got 0x%03X", (unsigned)s->snes_ppu_oam_addr);
+  if (dma_a1t(s) != 0x0200u) case_failf("0x18 A1T expected 0x0200, got 0x%04X", (unsigned)dma_a1t(s));
+  free(snes);
   free(image);
-  printf("DMA fixed-oam control=0x08 oam=8 expected=0x11 a1t=0x0200\n");
+  printf("DMA fixed-oam controls=0x08,0x18 oam=8 expected=0x11 a1t=0x0200\n");
 }
 
 /* dma.decrement (DMAD-01, DMAD-03, EVID-03): a descending-source VRAM fill. The guest sets VMAIN 0x80, VRAM word

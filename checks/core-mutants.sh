@@ -178,6 +178,12 @@ EXCLUDED_COUNT=0
 #   0x0208. Those five fail. sys-dma-adjust-3-fixed makes adjust 11 increment instead of fixed, which only
 #   dma.fixed-vram's 0x19 sub-run exercises (its word $0000 becomes 0x2211); every other case uses adjust 00/01/10
 #   only, so the set is exactly dma.fixed-vram.
+# Plan 64-02 (AUDIT-02) supersedes that last sentence ("every other case uses adjust 00/01/10 only, so the set is
+#   exactly dma.fixed-vram"). dma.fixed-oam gains a 0x18 sub-run (mode 0, adjust 11 => fixed, the roadmap literal):
+#   eight fixed reads of $7E0200 give OAM[0..7] = 0x11, OAM address 8 and A1T $0200. It is a new adjust-11 exercise
+#   killed by sys-dma-adjust-3-fixed, which makes adjust 11 increment so OAM[1] becomes 0x22 while the base 0x08
+#   (adjust 01) still passes; the declared set therefore becomes exactly dma.fixed-oam,dma.fixed-vram. No row is
+#   added: EXPECT_MUTANTS stays 138.
 EXPECT_MUTANTS=138
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
