@@ -3146,6 +3146,7 @@ static uint32_t snes_dma_service(superfriendo_core_sys *s, uint64_t target, uint
     uint32_t data;
     uint32_t remaining;
     uint32_t a_offset;
+    uint32_t adjust;
     if (bytes >= SUPERFRIENDO_SNES_DMA_SERVICE_MAX_BYTES) {
       *yielded = 1u;
       return 1u;
@@ -3183,12 +3184,11 @@ static uint32_t snes_dma_service(superfriendo_core_sys *s, uint64_t target, uint
     s->snes_dma_remaining[channel] = remaining;
     s->snes_dma_regs[channel][5] = remaining & 0xFFu;
     s->snes_dma_regs[channel][6] = (remaining >> 8) & 0xFFu;
-    if ((control & 0x40u) == 0u) {
-      if ((control & 0x20u) != 0u) a_offset = (a_offset - 1u) & 0xFFFFu;
-      else a_offset = (a_offset + 1u) & 0xFFFFu;
-      s->snes_dma_regs[channel][2] = a_offset & 0xFFu;
-      s->snes_dma_regs[channel][3] = (a_offset >> 8) & 0xFFu;
-    }
+    adjust = (control >> 3) & 3u;
+    if (adjust == 0u) a_offset = (a_offset + 1u) & 0xFFFFu;
+    else if (adjust == 2u) a_offset = (a_offset - 1u) & 0xFFFFu;
+    s->snes_dma_regs[channel][2] = a_offset & 0xFFu;
+    s->snes_dma_regs[channel][3] = (a_offset >> 8) & 0xFFu;
     s->snes_dma_pattern_index = (s->snes_dma_pattern_index + 1u) % pattern_length;
     bytes += 1u;
     if (remaining == 0u) {

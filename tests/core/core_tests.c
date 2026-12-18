@@ -4205,7 +4205,7 @@ static void case_s0_dma_extended_contract(void) {
     superfriendo_core_trace trace[8];
     uint32_t i;
     s->wram[0x0200u] = 0x6Du;
-    s0_dma_write_channel(s, 0u, 0x41u, 0x18u, 0x0200u, 0x7Eu, 4u); /* fixed A address */
+    s0_dma_write_channel(s, 0u, 0x09u, 0x18u, 0x0200u, 0x7Eu, 4u); /* mode 1, adjust 01 => fixed A address */
     superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
@@ -4224,7 +4224,7 @@ static void case_s0_dma_extended_contract(void) {
     uint32_t i;
     static const uint8_t descending[4] = {0xC3u, 0x3Cu, 0x5Au, 0xA5u};
     for (i = 0u; i < 4u; i++) s->wram[0x0202u - i] = descending[i];
-    s0_dma_write_channel(s, 0u, 0x21u, 0x18u, 0x0202u, 0x7Eu, 4u); /* decrement A address */
+    s0_dma_write_channel(s, 0u, 0x11u, 0x18u, 0x0202u, 0x7Eu, 4u); /* mode 1, adjust 10 => decrement A address */
     superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
