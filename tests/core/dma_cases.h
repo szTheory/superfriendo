@@ -46,7 +46,7 @@ static void dma_run_guest(superfriendo_core_snes *snes) {
   superfriendo_core_sys *s = &snes->state;
   dma_load_source_block(s);
   if (superfriendo_core_sys_run(s, 90000u) != SUPERFRIENDO_RUN_TARGET || s->fault != SUPERFRIENDO_FAULT_NONE)
-    case_failf("DMA guest run failed fault=%u clock=%llu pc=%04x", (unsigned)s->fault,
+    case_failf("DMA guest run failed fault=%u clock=%llu pc=%04X", (unsigned)s->fault,
                (unsigned long long)s->clock, (unsigned)s->pc);
 }
 
@@ -85,13 +85,105 @@ static void case_dma_fixed_vram(void) {
     for (w = 0u; w < 4u; w++) {
       uint32_t got = dma_vram_word(s, w);
       if (got != 0x1111u)
-        case_failf("control 0x%02x VRAM word $%04x expected 0x1111, got 0x%04x", (unsigned)controls[v], (unsigned)w,
+        case_failf("control 0x%02X VRAM word $%04X expected 0x1111, got 0x%04X", (unsigned)controls[v], (unsigned)w,
                    (unsigned)got);
     }
     if (dma_a1t(s) != 0x0200u)
-      case_failf("control 0x%02x A1T expected 0x0200, got 0x%04x", (unsigned)controls[v], (unsigned)dma_a1t(s));
+      case_failf("control 0x%02X A1T expected 0x0200, got 0x%04X", (unsigned)controls[v], (unsigned)dma_a1t(s));
     free(snes);
   }
   free(image);
   printf("DMA fixed-vram controls=0x09,0x19,0x29,0x49 words=4 expected=0x1111 a1t=0x0200\n");
 }
+
+/* dma.fixed-oam (DMAD-01, DMAD-02, EVID-02): a fixed-source OAM fill. The guest sets forced blank ($2100 0x80),
+ * OAM address $0000 ($2102/$2103), BBAD $04, A1T $0200 bank $7E, count 8, then triggers $420B. Mode 0 writes one
+ * byte per unit to $2104; the $2104 handler latches on an even OAM address and stores the pair on an odd address,
+ * so eight writes of the fixed 0x11 set OAM[0..7] = 0x11 and leave the OAM address at 8. Adjust 01 (fixed) keeps
+ * A1T at $0200, so every A read returns $7E0200 = 0x11; an even count is required for the latch/store pairing.
+ *
+ * Pre-fix RED: the superseded rule increments (bits 5/6 clear), so the A reads are $0200..$0207 = 11,22,33,44,
+ * 55,66,77,88 and OAM[1] = 0x22. That is the control signature the RED transcript must carry. */
+static void case_dma_fixed_oam(void) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_dma_image("diag-dma-fixed-oam.sfc", &image_bytes);
+  superfriendo_core_snes *snes = dma_power_on_image(image, image_bytes);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t i;
+  dma_run_guest(snes);
+  for (i = 0u; i < 8u; i++) {
+    uint32_t got = s->snes_oam[i];
+    if (got != 0x11u) case_failf("OAM[%u] expected 0x11, got 0x%02X", (unsigned)i, (unsigned)got);
+  }
+  if (s->snes_ppu_oam_addr != 8u)
+    case_failf("OAM address expected 8 after eight writes, got 0x%03X", (unsigned)s->snes_ppu_oam_addr);
+  if (dma_a1t(s) != 0x0200u) case_failf("A1T expected 0x0200, got 0x%04X", (unsigned)dma_a1t(s));
+  free(snes);
+  free(image);
+  printf("DMA fixed-oam control=0x08 oam=8 expected=0x11 a1t=0x0200\n");
+}
+
+/* dma.decrement (DMAD-01, DMAD-03, EVID-03): a descending-source VRAM fill. The guest sets VMAIN 0x80, VRAM word
+ * $0100, BBAD $18, A1T $0207 bank $7E, count 8, then triggers $420B. Adjust 10 (decrement) advances A1T down after
+ * each byte: the A reads are $0207..$0200 = 88 77 66 55 44 33 22 11, so mode 1 pairs them into VRAM words
+ * $0100..$0103 = 0x7788,0x5566,0x3344,0x1122 and A1T ends $01FF. The $FFFF-wrap decrement is NOT exercised (the
+ * source starts at $0207); a wrap fixture is deferred and recorded not_tested.
+ *
+ * Pre-fix RED: the superseded rule increments, so the A reads are $0207,$0208,... = 0x88,0x99 (the source block
+ * carries 0x99 at $7E0208), and VRAM word $0100 = 0x9988. That is the control signature the RED transcript must
+ * carry. */
+static void case_dma_decrement(void) {
+  static const uint32_t expected[4] = {0x7788u, 0x5566u, 0x3344u, 0x1122u};
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_dma_image("diag-dma-decrement.sfc", &image_bytes);
+  superfriendo_core_snes *snes = dma_power_on_image(image, image_bytes);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t w;
+  dma_run_guest(snes);
+  for (w = 0u; w < 4u; w++) {
+    uint32_t got = dma_vram_word(s, 0x0100u + w);
+    if (got != expected[w])
+      case_failf("VRAM word $%04X expected 0x%04X, got 0x%04X", (unsigned)(0x0100u + w), (unsigned)expected[w],
+                 (unsigned)got);
+  }
+  if (dma_a1t(s) != 0x01FFu) case_failf("A1T expected 0x01FF, got 0x%04X", (unsigned)dma_a1t(s));
+  free(snes);
+  free(image);
+  printf("DMA decrement control=0x11 words=4 expected=0x7788..0x1122 a1t=0x01ff\n");
+}
+
+/* dma.adjust-unused-bits (DMAD-01, DMAD-04): bit 5 is unused and bit 6 is HDMA-indirect only, so neither may change
+ * a general-DMA channel's A-bus step. This reuses the fixed-vram image and patches only the $4300 control byte:
+ *   0x20 (bit 5 set, mode 0, adjust 00) must increment: A1T $0200 -> $0208 after eight bytes.
+ *   0x40 (bit 6 set, mode 0, adjust 00) must increment too (the direct DMAD-04 pin: bit 6 must NOT force a fixed
+ *        fill). Because the patch also selects mode 0, all eight writes go to $2118 and VMAIN 0x80 increments only
+ *        after $2119, so only the last increment read survives at word $0000's low byte: the last source byte, 0x88.
+ * Asserting A1T (not only VRAM) is the robust observable; the pre-fix 0x20 path decrements into unwritten WRAM.
+ *
+ * Pre-fix RED: the superseded rule reads bit 5 as decrement, so the 0x20 sub-run ends A1T at $01F8 (0x0200 - 8).
+ * That is the control signature the RED transcript must carry. */
+static void case_dma_adjust_unused_bits(void) {
+  static const uint32_t controls[2] = {0x20u, 0x40u};
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_dma_image("diag-dma-fixed-vram.sfc", &image_bytes);
+  uint32_t v;
+  for (v = 0u; v < 2u; v++) {
+    superfriendo_core_snes *snes;
+    superfriendo_core_sys *s;
+    image[DMA_CONTROL_OFFSET] = (uint8_t)controls[v];
+    snes = dma_power_on_image(image, image_bytes);
+    s = &snes->state;
+    dma_run_guest(snes);
+    if (dma_a1t(s) != 0x0208u)
+      case_failf("control 0x%02X A1T expected 0x0208, got 0x%04X", (unsigned)controls[v], (unsigned)dma_a1t(s));
+    if (controls[v] == 0x40u) {
+      uint32_t got = s->snes_vram[0];
+      if (got != 0x88u)
+        case_failf("control 0x40 VRAM $0000 low byte expected 0x88, got 0x%02X", (unsigned)got);
+    }
+    free(snes);
+  }
+  free(image);
+  printf("DMA adjust-unused-bits controls=0x20,0x40 a1t=0x0208\n");
+}
+
