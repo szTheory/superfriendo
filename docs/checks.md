@@ -1318,7 +1318,7 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | DMA | pending_mask, active, channel, pattern_index | at most 0xFF, 1, 8, 3 | S:1270, 1735, 1721-1727, 1824 |
 | DMA | active transfer | channel below 8 and its pending bit set; pattern_index below the pattern length of the channel's mode; every pending channel has remaining in 1..65536 equal (modulo 65536) to its count registers; every other channel has remaining 0 | S:1739-1769, 1815-1824, 1844-1847 |
 | DMA | snes_dma_remaining | each at most 65536 | S:1740, 1765 |
-| HDMA | snes_hdma_enable, snes_hdma_state[8] | at most 0xFF, each at most 0xFF03 (bits 8-15 hold the frame-start DMAP control latch) | S:552-554 |
+| HDMA | snes_hdma_enable, snes_hdma_state[8] | at most 0xFF, each at most 0x7F03 (bits 8-15 hold the frame-start DMAP control latch, whose bit 7 is never latched: B-to-A is a refusal) | S:552-554 |
 | HDMA | snes_wram_port_addr | at most 0x1FFFF (the 17-bit `$2181-$2183` WRAM transfer address; a `$2180` access indexes `wram[]` with it and increments modulo 0x20000) | S:1943-1960, S:2168 |
 | SPC700 | flat | 0 | P:93-100 (flat selects the plain RAM map) |
 | SPC700 | ctl | no bit outside 0x87 | P:74 |

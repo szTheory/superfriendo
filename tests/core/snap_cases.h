@@ -815,8 +815,8 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
  *            snes_ppu_mosaic, snes_ppu_setini, snes_ppu_bg4sc 0..0xFF | snes_ppu_stat 0..0x3FF | snes_ppu_beam 0..0x1FFFFF | multiply and
  *            divide words 0xFF, 0xFFFF, 0xFFFF, 0xFFFF   (pf for every row that S:537-555 lists)
  *   dma      regs (88 words) 0..0xFF | remaining[8] 0..65536 | pending_mask 0..0xFF | active 0..1 | channel 0..8 | pattern_index 0..3 |
- *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..0xFF03 (pf, bits 8-15 hold the frame-start
- *            DMAP control latch), wram port address 0..0x1FFFF
+ *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..0x7F03 (pf, bits 8-15 hold the frame-start
+ *            DMAP control latch, whose bit 7 is never latched: B-to-A is a refusal), wram port address 0..0x1FFFF
  *   spc700   flat 0 | ctl no bit outside 0x87 (P:74) | dsp_wr_flag 0..1 | timer_out[3] 0..15 | timer_div[0..1] 0..127, [2] 0..15 (P:105)
  *   s-dsp    v_counter[8] 0..65535 (D:202-204; 16 << 12 = 65536 is the first hostile value) | echo_pos 0..30719 (D:257; 15 * 2048 =
  *            30720 first hostile) | counter 0..0x77FF (D:166) | noise 0..0x7FFF | kon_latch 0..0xFF | v_mode 0..3 | v_on 0..1 |
@@ -940,7 +940,7 @@ static const snap_row k_snap_rows[] = {
     SNAP_R("snes_dma_channel", snes_dma_channel, 4u, 1u, 0, 8, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_dma_pattern_index", snes_dma_pattern_index, 4u, 1u, 0, 3, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_hdma_enable", snes_hdma_enable, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 0u),
-    SNAP_R("snes_hdma_state", snes_hdma_state, 4u, 8u, 0, 0xFF03, SNAP_FIELD, 1u, 1u),
+    SNAP_R("snes_hdma_state", snes_hdma_state, 4u, 8u, 0, 0x7F03, SNAP_FIELD, 1u, 1u),
     /* SPC700 */
     SNAP_R("spc_flat", snes_spc.flat, 1u, 1u, 0, 0, SNAP_FIELD, 0u, 1u),
     SNAP_R("spc_ctl", snes_spc.ctl, 1u, 1u, 0, 0x87, SNAP_FIELD, 0u, 1u),

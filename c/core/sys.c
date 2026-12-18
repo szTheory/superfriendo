@@ -993,9 +993,9 @@ static uint32_t snes_events_preflight(const superfriendo_core_sys *s, uint64_t t
       s->snes_ppu_m7[2] > 0xFFFFu || s->snes_ppu_m7[3] > 0xFFFFu || s->snes_ppu_m7x > 0x1FFFu ||
       s->snes_ppu_m7y > 0x1FFFu || s->snes_ppu_m7hofs > 0x1FFFu || s->snes_ppu_m7vofs > 0x1FFFu ||
       s->snes_ppu_m7_latch > 0xFFu ||
-      s->snes_hdma_enable > 0xFFu || s->snes_hdma_state[0] > 0xFF03u || s->snes_hdma_state[1] > 0xFF03u ||
-      s->snes_hdma_state[2] > 0xFF03u || s->snes_hdma_state[3] > 0xFF03u || s->snes_hdma_state[4] > 0xFF03u ||
-      s->snes_hdma_state[5] > 0xFF03u || s->snes_hdma_state[6] > 0xFF03u || s->snes_hdma_state[7] > 0xFF03u ||
+      s->snes_hdma_enable > 0xFFu || s->snes_hdma_state[0] > 0x7F03u || s->snes_hdma_state[1] > 0x7F03u ||
+      s->snes_hdma_state[2] > 0x7F03u || s->snes_hdma_state[3] > 0x7F03u || s->snes_hdma_state[4] > 0x7F03u ||
+      s->snes_hdma_state[5] > 0x7F03u || s->snes_hdma_state[6] > 0x7F03u || s->snes_hdma_state[7] > 0x7F03u ||
       s->snes_wrmpya > 0xFFu || s->snes_wrdiv > 0xFFFFu || s->snes_rddiv > 0xFFFFu || s->snes_rdmpy > 0xFFFFu ||
       s->snes_input_head >= SUPERFRIENDO_SNES_INPUT_QUEUE_CAP || s->snes_input_count > SUPERFRIENDO_SNES_INPUT_QUEUE_CAP ||
       s->snes_input_has_last > 1u || s->snes_pad_buttons > SUPERFRIENDO_SNES_PAD_BUTTON_MASK ||
