@@ -130,6 +130,7 @@ ppu.hdma-channels
 ppu.hdma-counter
 ppu.hdma-guest
 ppu.hdma-indirect
+ppu.hdma-indirect-latch
 ppu.hdma-linecount
 ppu.hdma-midframe-dmap
 ppu.hdma-patterns

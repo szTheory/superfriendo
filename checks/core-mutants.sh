@@ -166,7 +166,11 @@ EXCLUDED_COUNT=0
 #   sys-hdma-init-start (the wrong address reads the zeroed 0x1010 counter and ends the channel) and sys-hdma-repeat-bit
 #   (0x8A without the repeat flag transfers on line 0 only); sys-hdma-indirect-step and sys-hdma-zero-ends are unchanged
 #   (the case is direct and its checked line is inside the ten-line block, before the terminator).
-EXPECT_MUTANTS=135
+# Review fix WR-01 adds sys-hdma-indirect-latch (135 -> 136): snes_hdma_next_entry reads the live $43n0 indirect bit
+#   instead of the frame-start latched control, killed by ppu.hdma-indirect-latch only. Five existing rows gain the new
+#   case in their declared sets (repeat-bit, init-start, indirect-step, mode3-length, midframe-latch); the derivation is
+#   in checks/mutants.tsv.
+EXPECT_MUTANTS=136
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

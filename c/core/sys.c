@@ -2378,7 +2378,7 @@ static void snes_hdma_next_entry(superfriendo_core_sys *s, uint32_t c) {
     s->snes_hdma_state[c] = s->snes_hdma_state[c] & 0xFF00u;
   } else {
     s->snes_hdma_state[c] = (s->snes_hdma_state[c] & 0xFF00u) | 3u;
-    if ((s->snes_dma_regs[c][0] & 0x40u) != 0u) {
+    if ((((s->snes_hdma_state[c] >> 8) & 0xFFu) & 0x40u) != 0u) {
       s->snes_dma_regs[c][5] = snes_hdma_read(s, (bank << 16) | at);
       s->snes_dma_regs[c][6] = snes_hdma_read(s, (bank << 16) | ((at + 1u) & 0xFFFFu));
       at = (at + 2u) & 0xFFFFu;
