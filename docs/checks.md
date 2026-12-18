@@ -1305,7 +1305,7 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | scheduler | next_line_clock | above the clock: settle leaves no pending line. The preflight alone would accept up to 262 pending lines, but the first line event it would then process is earlier than the audio clock, which `snes_audio_advance` refuses (fault); the differential case found this drift (scenario `next_line_pending_many`) and the restore refuses the whole class | S:585-601, S:1370-1384, S:493 |
 | PPU | inidisp, bgmode, bg1sc, bg2sc, bg3sc, bg12nba, bg34nba, vmain, cgram_latch, tm | inidisp at most 0x8F, the rest at most 0xFF | S:676-683, 696-726 |
 | PPU | vram_addr, cgram_addr | at most 0x7FFF, at most 0xFF | S:613, 684-685, 709 |
-| PPU | cgram_write_high, cgram_read_high, read_pending | at most 1, 1, 9 (codes 7/8/9 are the $213F/$213C/$213D post-read selector actions added in Phase 61) | S:702, 1208-1212, 1229-1234 |
+| PPU | cgram_write_high, cgram_read_high, read_pending | at most 1, 1, 9 (codes 7/8/9 are the $213F/$213C/$213D post-read selector actions added in Phase 61) | S:snes_ppu_write (CGRAM arms), snes_read_effect ($213C/$213D/$213F arms), snes_after_access |
 | PPU | obsel, oam_addr, oam_latch, ofs_latch, hofs_latch, hofs[4], vofs[4] | 0xFF, 0x3FF, 0xFF, 0xFF, 0xFF, 0x3FF, 0x3FF | S:537-541 |
 | PPU | w12sel w34sel wobjsel wh[4] wbglog wobjlog ts tmw tsw cgwsel cgadsub | at most 0xFF | S:542-546 |
 | PPU | fixed[3], m7sel, m7[4], m7x, m7y, m7hofs, m7vofs, m7_latch | 31, 0xFF, 0xFFFF, 0x1FFF each, 0xFF | S:546-551 |
