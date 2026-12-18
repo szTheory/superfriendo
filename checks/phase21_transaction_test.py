@@ -5391,8 +5391,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
         # Frozen to the Phase 48 literal. A later re-pin moves the live
         # TESTED_MODULE_SHA256, which only
-        # test_phase62_module_repin_provenance_matches_the_pin reads; this test
-        # keeps asserting the Phase 48 record's own identity.
+        # test_phase62_module_repin_provenance_matches_the_pin asserts against a
+        # provenance record (the Phase 25 test keeps a deliberate live-pin
+        # non-equality check); this test keeps asserting the Phase 48 record's
+        # own identity.
         phase48 = "17ade559b7917868afa1da9bfef051a9d6fdcc9c589c28dff752627568aa0b0c"
         self.assertIn(phase48, document)
         self.assertIn("package_manifest_sha256", document)
@@ -5420,8 +5422,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
         # Frozen to the Phase 52 literal. A later re-pin moves the live
         # TESTED_MODULE_SHA256, which only
-        # test_phase62_module_repin_provenance_matches_the_pin reads; this test
-        # keeps asserting the Phase 52 record's own identity.
+        # test_phase62_module_repin_provenance_matches_the_pin asserts against a
+        # provenance record (the Phase 25 test keeps a deliberate live-pin
+        # non-equality check); this test keeps asserting the Phase 52 record's
+        # own identity.
         phase52 = "ff7a74949416a72f7248a3f9d2b9dc5adb3e1c54704cd474f4a6858188be0bac"
         self.assertIn(phase52, document)
         self.assertIn("package_manifest_sha256", document)
@@ -5450,8 +5454,10 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
         # Frozen to the Phase 57 literal. A later re-pin moves the live
         # TESTED_MODULE_SHA256, which only
-        # test_phase62_module_repin_provenance_matches_the_pin reads; this test
-        # keeps asserting the Phase 57 record's own identity.
+        # test_phase62_module_repin_provenance_matches_the_pin asserts against a
+        # provenance record (the Phase 25 test keeps a deliberate live-pin
+        # non-equality check); this test keeps asserting the Phase 57 record's
+        # own identity.
         phase57 = "7a35b390c7965183e933f9a77787c7cb75420d7594d90d01826723f415edd623"
         self.assertIn(phase57, document)
         self.assertIn("package_manifest_sha256", document)
