@@ -175,9 +175,10 @@ EXCLUDED_COUNT=0
 #   operands: with bits 5 and 6 clear the old ternary increments, so dma.fixed-vram (0x09, and its 0x19 sub-run),
 #   dma.fixed-oam (0x08), dma.decrement (0x11) and s0.dma-transfer (its 0x09 fixed and 0x11 decrement blocks) all read
 #   ascending; the 0x20 sub-run of dma.adjust-unused-bits decrements (bit 5 set) so its A1T ends 0x01F8 instead of
-#   0x0208. Those five fail. sys-dma-adjust-3-fixed makes adjust 11 increment instead of fixed, which only
-#   dma.fixed-vram's 0x19 sub-run exercises (its word $0000 becomes 0x2211); every other case uses adjust 00/01/10
-#   only, so the set is exactly dma.fixed-vram.
+#   0x0208. Those five fail (six after Phase 64-02). sys-dma-adjust-3-fixed makes adjust 11 increment instead of
+#   fixed, which at that time only dma.fixed-vram's 0x19 sub-run exercised (its word $0000 becomes 0x2211; Phase
+#   64-02 adds dma.fixed-oam's 0x18); every other case uses adjust 00/01/10 only, so the set is exactly
+#   dma.fixed-vram.
 # Plan 64-02 (AUDIT-02) supersedes that last sentence ("every other case uses adjust 00/01/10 only, so the set is
 #   exactly dma.fixed-vram"). dma.fixed-oam gains a 0x18 sub-run (mode 0, adjust 11 => fixed, the roadmap literal):
 #   eight fixed reads of $7E0200 give OAM[0..7] = 0x11, OAM address 8 and A1T $0200. It is a new adjust-11 exercise
