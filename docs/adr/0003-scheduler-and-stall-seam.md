@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3. A Phase 3 amendment dated 2026-11-11 records the ROM-only LoROM scheduler path while retaining the Phase 2 evidence below.
+Accepted 2026-11-10. Autonomous default (not an owner decision); its reversal cost rises after Phase 3. A Phase 3 amendment dated 2026-11-11 records the ROM-only LoROM scheduler path while retaining the Phase 2 evidence below. A Phase 64 amendment dated 2026-12-18 corrects the S0 event-DMA description to an incrementing transfer.
 
 ## Criterion
 
@@ -274,6 +274,13 @@ or acceptance boundary. G4 stays open and no profile-scoped claim is permitted.
 - **Per-opcode cycle table with lazy PPU catch-up:** rejected because a fixed opcode total cannot describe MEMSEL, access-level holds, DMA or refresh timing inside an instruction.
 
 Revisit the quantum if a coprocessor requires two drivers interleaved within one instruction, a Phase 3 diagnostic needs sub-access resolution the analytic model cannot provide, a component cannot satisfy I4, measured sync counts show a throughput cliff, or a native/WebAssembly digest divergence is traced to scheduling. Do not infer that any rejected approach is impossible; these are current defaults with explicit triggers.
+
+### Phase 64 amendment (2026-12-18): the S0 event-DMA transfer is incrementing
+
+The Phase 3 paragraph above is historical. The source-built S0 guest's 6,144-byte event transfer is an
+incrementing transfer (control `$40`: mode 0, address-adjust bits 4-3 = `00`; bit 6 is set and is HDMA-indirect
+only, so general DMA ignores it). It crosses the first V-Blank while the CPU is held, and A1T returns to `$FFFE`
+because 65,536 increments wrap the 16-bit offset.
 
 ## Deviations
 
