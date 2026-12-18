@@ -11,8 +11,10 @@
  * from the seed. The guest never writes that block.
  *
  * The $4300 control byte is emitted as the first instruction's immediate operand, at file offset 0x0001 in every
- * image (the spec's declared fixed_vram_control_offset/fixed_oam_control_offset/decrement_control_offset); a
- * sub-run patches that one byte in the in-memory image before power-on, so only the declared control byte changes.
+ * image (the spec's declared fixed_vram_control_offset/fixed_oam_control_offset/decrement_control_offset). A base
+ * run uses the image's declared control byte unchanged, so checks/dma-controls.sh can patch that one byte in a copy
+ * of the live image and prove the case fails for its own reason; a sub-run patches that byte in the in-memory image
+ * before power-on, so only the declared control byte changes.
  *
  * $43n0 bits 4-3 are the A-bus address step: 00 increment, 01 fixed, 10 decrement, 11 fixed. Bit 5 is unused and
  * bit 6 is HDMA-indirect only; general DMA ignores both. The adjust applies after each byte's write and is not
@@ -78,7 +80,9 @@ static void case_dma_fixed_vram(void) {
     superfriendo_core_snes *snes;
     superfriendo_core_sys *s;
     uint32_t w;
-    image[DMA_CONTROL_OFFSET] = (uint8_t)controls[v];
+    /* v = 0 keeps the image's declared control byte (0x09) so the changed-control check can patch that byte in a
+     * copy of the live image; the three sub-runs patch it in memory only. */
+    if (v > 0u) image[DMA_CONTROL_OFFSET] = (uint8_t)controls[v];
     snes = dma_power_on_image(image, image_bytes);
     s = &snes->state;
     dma_run_guest(snes);

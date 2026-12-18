@@ -25,7 +25,7 @@
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
 # Phase 12 flags (DEV2-M8; defaults are byte-identical): `--table PATH` (default checks/mutants.tsv), `--expect N` (the exact mutant
-# count of that table, default 114), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
+# count of that table, default 138), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
 # `--exclude-prefix P1,P2` (cases whose name starts with a listed prefix are not run, by any mutant or by the survival control, and a
 # row whose declared core= set names such a case is refused: mutants.excluded-declared; the excluded count is printed as excluded=K).
 # `--param-control` runs preflight-level scenarios on temp tables (no build) and ends `core-mutants: param control ok`.
@@ -170,7 +170,15 @@ EXCLUDED_COUNT=0
 #   instead of the frame-start latched control, killed by ppu.hdma-indirect-latch only. Five existing rows gain the new
 #   case in their declared sets (repeat-bit, init-start, indirect-step, mode3-length, midframe-latch); the derivation is
 #   in checks/mutants.tsv.
-EXPECT_MUTANTS=136
+# Plan 63-02 (DMAD-01, DMAD-04, EVID-05) adds sys-dma-adjust-superseded and sys-dma-adjust-3-fixed (136 -> 138):
+#   sys-dma-adjust-superseded restores the superseded bit-5/bit-6 rule for the A-bus step. Hand-derived from the case
+#   operands: with bits 5 and 6 clear the old ternary increments, so dma.fixed-vram (0x09, and its 0x19 sub-run),
+#   dma.fixed-oam (0x08), dma.decrement (0x11) and s0.dma-transfer (its 0x09 fixed and 0x11 decrement blocks) all read
+#   ascending; the 0x20 sub-run of dma.adjust-unused-bits decrements (bit 5 set) so its A1T ends 0x01F8 instead of
+#   0x0208. Those five fail. sys-dma-adjust-3-fixed makes adjust 11 increment instead of fixed, which only
+#   dma.fixed-vram's 0x19 sub-run exercises (its word $0000 becomes 0x2211); every other case uses adjust 00/01/10
+#   only, so the set is exactly dma.fixed-vram.
+EXPECT_MUTANTS=138
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
@@ -694,10 +702,12 @@ export CHECK_OUT
 . "$ROOT/scripts/lib/ensure-s0-fixtures.sh" || exit 2
 . "$ROOT/scripts/lib/ensure-size-fixtures.sh" || exit 2
 . "$ROOT/scripts/lib/ensure-ppu-fixtures.sh" || exit 2
+. "$ROOT/scripts/lib/ensure-dma-fixtures.sh" || exit 2
 ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
 ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.cart-fixtures'; exit 2; }
 ensure_size_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.size-fixtures'; exit 2; }
 ensure_ppu_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.ppu-fixtures'; exit 2; }
+ensure_dma_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.dma-fixtures'; exit 2; }
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
 case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac

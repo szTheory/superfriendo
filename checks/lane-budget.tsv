@@ -187,3 +187,7 @@ plan	idle_s	loaded_s
 # raised). The phase adds three generated images, four cases and two mutants; plan 63-01 lands the fixture
 # family, the four cases and the dma-source check, and its run is the measured close for this plan.
 63-01	150	240
+# 63-02 close: the decode fix (adjust from bits 4-3, bits 5/6 never consulted), the two corrected s0.dma-transfer
+# pins, the dma-controls non-vacuity row and the two DMA mutant rows (136 -> 138). The phase budget is unchanged
+# and not raised; the measured close for this plan is recorded in 63-02-SUMMARY.md.
+63-02	150	240

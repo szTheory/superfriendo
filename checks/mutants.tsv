@@ -894,3 +894,5 @@ sys-ppu-stat78-latch	c/core/sys.c	(((s->snes_ppu_beam >> 18) & 1u) << 6) |	(((s-
 #   bit-6 assertion fails; the first read (about 84) and the third (about 1118) are unchanged. s0.status-peek only
 #   masks 0x81, so it survives, and no other case reads $4212 bit 6.
 sys-ppu-hblank-threshold	c/core/sys.c	s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 4u)	s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 2u)	core=ppu.hvboj-hblank
+sys-dma-adjust-superseded	c/core/sys.c	    adjust = (control >> 3) & 3u;	    adjust = ((control & 0x40u) != 0u) ? 1u : (((control & 0x20u) != 0u) ? 2u : 0u);	core=dma.adjust-unused-bits,dma.decrement,dma.fixed-oam,dma.fixed-vram,s0.dma-transfer
+sys-dma-adjust-3-fixed	c/core/sys.c	    if (adjust == 0u) a_offset = (a_offset + 1u) & 0xFFFFu;	    if (adjust == 0u || adjust == 3u) a_offset = (a_offset + 1u) & 0xFFFFu;	core=dma.fixed-vram

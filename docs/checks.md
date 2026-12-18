@@ -1852,7 +1852,7 @@ unchanged (no flag prints the same preflight line and the same `91 mutant(s) eac
 | Flag or mode | Meaning | Refusal (exit 1 unless noted) |
 |--------------|---------|-------------------------------|
 | `--table PATH` | the table to sweep (default `checks/mutants.tsv`) | `ENV:` exit 2 when missing |
-| `--expect N` | the exact mutant count of that table (default 91, positive integer) | `mutants.count` (count differs), `mutants.control-missing` (not exactly one `none` row), usage exit 2 |
+| `--expect N` | the exact mutant count of that table (default 138, positive integer) | `mutants.count` (count differs), `mutants.control-missing` (not exactly one `none` row), usage exit 2 |
 | `--id NAME` | the row the `--control` preflight corrupts (default `bus-double-charge`) | `mutants.id-unknown` (exit 2); the control also requires the corrupted table to differ from the original |
 | `--exclude-prefix P1,P2` | cases whose name starts with a listed prefix are not run, by any mutant or by the survival control; `excluded=K` is printed in the preflight and final lines | `mutants.excluded-declared` (a row declares an excluded case); empty entry is a usage error (exit 2) |
 | `--param-control` | preflight-level scenarios on temp tables, no build (under a second): count mismatch, missing `none`, exclusion count against `grep -c '^apu\.' checks/core-tests.expected`, excluded-declared refusal, the forwarded preflight control with a real and with an absent `--id` | ends `core-mutants: param control ok`; a scenario that does not fail as declared ends `mutants.param-control NAME` |
