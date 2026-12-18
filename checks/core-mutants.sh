@@ -182,7 +182,10 @@ EXCLUDED_COUNT=0
 #   exactly dma.fixed-vram"). dma.fixed-oam gains a 0x18 sub-run (mode 0, adjust 11 => fixed, the roadmap literal):
 #   eight fixed reads of $7E0200 give OAM[0..7] = 0x11, OAM address 8 and A1T $0200. It is a new adjust-11 exercise
 #   killed by sys-dma-adjust-3-fixed, which makes adjust 11 increment so OAM[1] becomes 0x22 while the base 0x08
-#   (adjust 01) still passes; the declared set therefore becomes exactly dma.fixed-oam,dma.fixed-vram. No row is
+#   (adjust 01) still passes; the declared set therefore becomes exactly dma.fixed-oam,dma.fixed-vram. s0.dma-boundary's
+#   new data byte is killed by sys-dma-adjust-superseded: control 0x40 becomes fixed, so the surviving low byte is 0x11
+#   not 0x5A, and its declared set becomes exactly
+#   dma.adjust-unused-bits,dma.decrement,dma.fixed-oam,dma.fixed-vram,s0.dma-boundary,s0.dma-transfer. No row is
 #   added: EXPECT_MUTANTS stays 138.
 EXPECT_MUTANTS=138
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG

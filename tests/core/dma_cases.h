@@ -152,6 +152,13 @@ static void case_dma_fixed_oam(void) {
  * $0100..$0103 = 0x7788,0x5566,0x3344,0x1122 and A1T ends $01FF. The $FFFF-wrap decrement is NOT exercised (the
  * source starts at $0207); a wrap fixture is deferred and recorded not_tested.
  *
+ * The 0x10 sub-run runs FIRST: mode 0, adjust 10 => decrement (the roadmap literal). Mode 0 writes only $2118, and
+ * VMAIN 0x80 increments only after $2119, so every write lands on word $0100's low byte; the eight descending reads
+ * $0207..$0200 = 88 77 66 55 44 33 22 11 leave the surviving low byte 0x11 and A1T ends $01FF. Its non-vacuity
+ * control is sys-dma-adjust-superseded; because this sub-run runs first, the mutant's first failure is attributable
+ * to it (the base 0x11 run is also killed). The base run restores the image's declared control byte (not a hardcoded
+ * 0x11) so checks/dma-controls.sh can still patch that byte in its copy of the live image.
+ *
  * Pre-fix RED: the superseded rule increments, so the A reads are $0207,$0208,... = 0x88,0x99 (the source block
  * carries 0x99 at $7E0208), and VRAM word $0100 = 0x9988. That is the control signature the RED transcript must
  * carry. */
@@ -159,9 +166,23 @@ static void case_dma_decrement(void) {
   static const uint32_t expected[4] = {0x7788u, 0x5566u, 0x3344u, 0x1122u};
   uint32_t image_bytes = 0u;
   uint8_t *image = load_dma_image("diag-dma-decrement.sfc", &image_bytes);
-  superfriendo_core_snes *snes = dma_power_on_image(image, image_bytes);
-  superfriendo_core_sys *s = &snes->state;
+  uint8_t declared = image[DMA_CONTROL_OFFSET];
+  superfriendo_core_snes *snes;
+  superfriendo_core_sys *s;
   uint32_t w;
+
+  image[DMA_CONTROL_OFFSET] = 0x10u;
+  snes = dma_power_on_image(image, image_bytes);
+  s = &snes->state;
+  dma_run_guest(snes);
+  if (s->snes_vram[0x0100u * 2u] != 0x11u)
+    case_failf("0x10 VRAM $0100 low byte expected 0x11, got 0x%02X", (unsigned)s->snes_vram[0x0100u * 2u]);
+  if (dma_a1t(s) != 0x01FFu) case_failf("0x10 A1T expected 0x01FF, got 0x%04X", (unsigned)dma_a1t(s));
+  free(snes);
+
+  image[DMA_CONTROL_OFFSET] = declared;
+  snes = dma_power_on_image(image, image_bytes);
+  s = &snes->state;
   dma_run_guest(snes);
   for (w = 0u; w < 4u; w++) {
     uint32_t got = dma_vram_word(s, 0x0100u + w);
@@ -172,7 +193,7 @@ static void case_dma_decrement(void) {
   if (dma_a1t(s) != 0x01FFu) case_failf("A1T expected 0x01FF, got 0x%04X", (unsigned)dma_a1t(s));
   free(snes);
   free(image);
-  printf("DMA decrement control=0x11 words=4 expected=0x7788..0x1122 a1t=0x01ff\n");
+  printf("DMA decrement controls=0x10,0x11 words=4 expected=0x7788..0x1122 a1t=0x01ff\n");
 }
 
 /* dma.adjust-unused-bits (DMAD-01, DMAD-04): bit 5 is unused and bit 6 is HDMA-indirect only, so neither may change
