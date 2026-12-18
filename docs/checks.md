@@ -1097,8 +1097,13 @@ recording limit is 100,000,000 clock units per file and one run holds at most 64
 idle run, `wm` covers the window wipe and blend, `hd` the HDMA gradient and `m7` mode 7 with every preset. The state
 assertions are generated and checked directly from the model, so this scenario has no `.wram` fixture files.
 
-DMA constraint. The core ignores the fixed-source DMA bit, so every DMA source of the scenario is a ROM blob
-(`prism-assets.bin`, produced by `scripts/gen-prism-assets.sh`).
+DMA constraint. The scenario uses only incrementing general DMA: every `$4300` control it writes is `$00` or `$01`,
+so every general-DMA transfer has address-adjust bits 4-3 = `00`, and it never uses a fixed or decrementing source
+(`fixtures/prism-pad/prism-pad.s`). Every DMA source is a ROM blob (`prism-assets.bin`, produced by
+`scripts/gen-prism-assets.sh`) because the asset data is appended to the cartridge image by `.incbin`, not staged in
+WRAM. The core decodes the full `$43n0` address-adjust field — bits 4-3 `00` increment, `01`/`11` fixed, `10`
+decrement; bit 5 unused; bit 6 HDMA-indirect only — pinned by `dma.fixed-vram`, `dma.fixed-oam`, `dma.decrement`
+and `dma.adjust-unused-bits`.
 
 Boundary probes in `prism-replay`: `end=100000000` is accepted and run, `end=100000001` is refused `recording.limit`, and a
 65-assert expectation is refused `expect.syntax`. The second `m7` run only compares its three digests with the first
@@ -2794,3 +2799,17 @@ Privacy. The tool reads only the file named by `--content`, prints no path and w
 reads an owner ROM, save, path or capture. This is model-level admission evidence, not a compatibility,
 accuracy or timing result. The row adds one required-lane invocation (60 s timeout) and depends on
 `build-relocate` and `s0-source`.
+
+## Phase 64 DMA/HDMA control decode audit
+
+The `$43n0` address-adjust field (bits 4-3: `00` increment, `01`/`11` fixed, `10` decrement; bit 5 unused;
+bit 6 HDMA-indirect only) is decoded in full and audited field by field in `docs/dma-decode-audit.md`, which
+records every general-DMA and HDMA control field against the snes.nesdev.org `DMA_registers` and `HDMA` pages
+and fullsnes, with the model `file:line` and each residual (AUDIT-01, AUDIT-03). The four cases
+`dma.fixed-vram`, `dma.fixed-oam`, `dma.decrement` and `dma.adjust-unused-bits` pin the address-adjust field;
+`sys-dma-adjust-superseded` and `sys-dma-adjust-3-fixed` are their exact-kill mutants. The superseded
+`0x41`/`0x21` pins were corrected in Phase 63 (`tests/core/core_tests.c:4208` writes `0x09`,
+`tests/core/core_tests.c:4227` writes `0x11`), and the sweep of every required-lane `$4300` write found no other pin. The `fixtures/s0/diag-s0.spec` comment edit makes the current spec file no longer byte-identical to the
+historical `753297c` identity described under the `### Phase 12 cartridge generator and HiROM guest` heading,
+although the seven generated S0 images stay byte-identical. This is model-level decode evidence, not a hardware,
+accuracy or compatibility result.
