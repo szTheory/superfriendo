@@ -131,6 +131,7 @@ ppu.hdma-counter
 ppu.hdma-guest
 ppu.hdma-indirect
 ppu.hdma-linecount
+ppu.hdma-midframe-dmap
 ppu.hdma-patterns
 ppu.hvboj-hblank
 ppu.irq-raster

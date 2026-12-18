@@ -158,7 +158,15 @@ EXCLUDED_COUNT=0
 #   re-derived set core=s0.dma-transfer,ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,
 #   ppu.hdma-indirect,ppu.hdma-guest: s0.dma-transfer loops all eight patterns and fails at its mode-3 third byte, and
 #   the six HDMA cases are the old set unchanged.
-EXPECT_MUTANTS=134
+# Plan 61-04 (DMA-01, DMA-02, DMA-03) task 2 adds sys-hdma-midframe-latch (134 -> 135), the one-for-one replacement for
+#   the removed pattern-refusal row, so the count is preserved. The live $43n0 read applies the mid-frame pattern-5
+#   rewrite at once and kills ppu.hdma-midframe-dmap only (the checked line writes 0x34,0x35,0x34,0x35 instead of the
+#   latched 0x34,0x34,0x35,0x35; the frame-boundary control is unchanged). The three extended sets were re-derived by
+#   hand from the new case's log-count and offset assertions: sys-hdma-mode3-length (two bytes on the checked line),
+#   sys-hdma-init-start (the wrong address reads the zeroed 0x1010 counter and ends the channel) and sys-hdma-repeat-bit
+#   (0x8A without the repeat flag transfers on line 0 only); sys-hdma-indirect-step and sys-hdma-zero-ends are unchanged
+#   (the case is direct and its checked line is inside the ten-line block, before the terminator).
+EXPECT_MUTANTS=135
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
