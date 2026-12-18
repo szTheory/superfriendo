@@ -179,5 +179,7 @@ plan	idle_s	loaded_s
 # bit, the shared HDMA table and frame-start control latch, patterns 5-7 and the B-to-A tested refusal), the new
 # cases ppu.mul2134, ppu.slhv-latch, ppu.ophct-opvct, ppu.stat77, ppu.stat78, ppu.hvboj-hblank, ppu.hdma-btoa,
 # ppu.hdma-midframe-dmap and the extended ppu.hdma-patterns, the six net-new mutant rows and the revised
-# claim/report.
+# claim/report. Measured close 2026-12-18: real=311.59 load1=12.06 ncpu=18 mode=loaded ceiling=240 verdict=over;
+# the overage is recorded in 61-05-SUMMARY.md and the ceiling is not raised. The preceding clean-tree
+# --require-clean run passed 59/59 at real=264.69; Phase 60's close measured 290.60.
 61-05	150	240
