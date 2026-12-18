@@ -191,3 +191,8 @@ plan	idle_s	loaded_s
 # pins, the dma-controls non-vacuity row and the two DMA mutant rows (136 -> 138). The phase budget is unchanged
 # and not raised; the measured close for this plan is recorded in 63-02-SUMMARY.md.
 63-02	150	240
+# Phase 64 (DMA/HDMA decode audit, test-pin sweep and record correction): required lane 150 s idle / 240 s loaded (the
+# unchanged phase budget, not raised). The phase adds no check row: two in-memory mode-0 sub-runs, the two 0x40
+# comment corrections, the boundary data byte, the S0 spec comment with its moved ledger source hashes and the two
+# claim lines. Only plan 64-03 runs the budget gate; its run is the measured close.
+64-03	150	240
