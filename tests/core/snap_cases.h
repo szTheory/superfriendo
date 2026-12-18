@@ -521,7 +521,7 @@ static const snap_anchor k_snap_anchors[] = {
     SNAP_A("hdma_enable_state", 0u, 4u, snes_hdma_enable),
     SNAP_A("hdma_enable_state", 32u, 4u, snes_hdma_state[7]),
     SNAP_A("wram_port_addr", 0u, 4u, snes_wram_port_addr),
-    SNAP_A("hdma_reserved", 0u, 4u, snes_hdma_reserved),
+    SNAP_A("snes_ppu_beam", 0u, 4u, snes_ppu_beam),
     SNAP_A("snes_ppu_stat", 0u, 4u, snes_ppu_stat),
     SNAP_A("spc_core", 0u, 2u, snes_spc.pc),
     SNAP_A("spc_core", 40u, 8u, snes_spc.cycles),
@@ -809,10 +809,10 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
  *   input    pad_buttons, manual_latched 0..0xFFF | manual_index 0..17 | manual_strobe, pad_read_pending 0..1 | auto_captured,
  *            auto_published 0..0xFFFF (pf); head, count, has_last, last_at, auto words, queue: scenario rows below
  *   ppu      inidisp 0..0x8F | bgmode bg1sc bg12nba vmain 0..0xFF | vram_addr 0..0x7FFF | cgram_addr 0..0xFF | cgram_latch 0..0xFF |
- *            cgram_write_high, cgram_read_high 0..1 | tm 0..0xFF | read_pending 0..5 | obsel 0..0xFF | oam_addr 0..0x3FF | oam_latch,
+ *            cgram_write_high, cgram_read_high 0..1 | tm 0..0xFF | read_pending 0..9 | obsel 0..0xFF | oam_addr 0..0x3FF | oam_latch,
  *            ofs_latch, hofs_latch, bg2sc, bg3sc, bg34nba 0..0xFF | hofs[4], vofs[4] 0..0x3FF | window and colour words 0..0xFF |
  *            fixed[3] 0..31 | m7sel 0..0xFF | m7[4] 0..0xFFFF | m7x m7y m7hofs m7vofs 0..0x1FFF | m7_latch 0..0xFF |
- *            snes_ppu_mosaic, snes_ppu_setini, snes_ppu_bg4sc 0..0xFF | snes_ppu_stat 0..0x3FF | multiply and
+ *            snes_ppu_mosaic, snes_ppu_setini, snes_ppu_bg4sc 0..0xFF | snes_ppu_stat 0..0x3FF | snes_ppu_beam 0..0x1FFFFF | multiply and
  *            divide words 0xFF, 0xFFFF, 0xFFFF, 0xFFFF   (pf for every row that S:537-555 lists)
  *   dma      regs (88 words) 0..0xFF | remaining[8] 0..65536 | pending_mask 0..0xFF | active 0..1 | channel 0..8 | pattern_index 0..3 |
  *            active-transfer relations (scenario rows)   hdma  enable 0..0xFF, state[8] 0..3 (pf), wram port address 0..0x1FFFF
@@ -820,7 +820,7 @@ static void snap_zero_section(uint8_t *p, const char *name, uint32_t delta, uint
  *   s-dsp    v_counter[8] 0..65535 (D:202-204; 16 << 12 = 65536 is the first hostile value) | echo_pos 0..30719 (D:257; 15 * 2048 =
  *            30720 first hostile) | counter 0..0x77FF (D:166) | noise 0..0x7FFF | kon_latch 0..0xFF | v_mode 0..3 | v_on 0..1 |
  *            v_kon_delay 0..5 | v_env 0..0x7FF | v_buf, v_hist, fir_l, fir_r -16384..16383 | v_prev_out, out_l, out_r -32768..32767
- *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved, hdma_reserved,
+ *   reserved words and pads: input_reserved0/1, input_reserved, dma_reserved0/1, audio_reserved,
  *            pad1..pad7, spc pad0[3], dsp pad0[8] zero (snapshot.reserved); pad0 0 or 4
  *   relations (scenario rows): event_cursor <= clock; audio epoch <= audio_clock <= clock; remainder < 2684659; frame_origin_total <=
  *            total; snes_apu_dsp_n == total; total <= clock; apu_cycles >= total * 32 + remainder * 32 / 2684659; input queue order
@@ -897,7 +897,7 @@ static const snap_row k_snap_rows[] = {
     SNAP_R("snes_ppu_cgram_write_high", snes_ppu_cgram_write_high, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_ppu_cgram_read_high", snes_ppu_cgram_read_high, 4u, 1u, 0, 1, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_ppu_tm", snes_ppu_tm, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
-    SNAP_R("snes_ppu_read_pending", snes_ppu_read_pending, 4u, 1u, 0, 5, SNAP_FIELD, 0u, 1u),
+    SNAP_R("snes_ppu_read_pending", snes_ppu_read_pending, 4u, 1u, 0, 9, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_ppu_obsel", snes_ppu_obsel, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
     SNAP_R("snes_ppu_oam_addr", snes_ppu_oam_addr, 4u, 1u, 0, 0x3FF, SNAP_FIELD, 1u, 1u),
     SNAP_R("snes_ppu_oam_latch", snes_ppu_oam_latch, 4u, 1u, 0, 0xFF, SNAP_FIELD, 1u, 1u),
@@ -971,7 +971,7 @@ static const snap_row k_snap_rows[] = {
     SNAP_R("dma_reserved", snes_dma_reserved0, 4u, 2u, 0, 0, SNAP_RESV, 0u, 1u),
     SNAP_R("audio_reserved", snes_audio_reserved, 4u, 1u, 0, 0, SNAP_RESV, 1u, 1u),
     SNAP_R("ppu2_bg4sc", snes_ppu_bg4sc, 4u, 1u, 0, 0xFF, SNAP_FIELD, 0u, 1u),
-    SNAP_R("hdma_reserved", snes_hdma_reserved, 4u, 1u, 0, 0, SNAP_RESV, 0u, 1u),
+    SNAP_R("snes_ppu_beam", snes_ppu_beam, 4u, 1u, 0, 0x1FFFFF, SNAP_FIELD, 0u, 1u),
     SNAP_R("snes_ppu_stat", snes_ppu_stat, 4u, 1u, 0, 0x3FF, SNAP_FIELD, 0u, 1u),
     SNAP_R("wram_port_addr", snes_wram_port_addr, 4u, 1u, 0, 0x1FFFF, SNAP_FIELD, 0u, 1u),
     SNAP_R("spc_pad0", snes_spc.pad0, 1u, 3u, 0, 0, SNAP_RESV, 0u, 1u),
@@ -1329,24 +1329,35 @@ static void snap_run_scns(uint32_t *ran, uint32_t differential) {
 
 static void case_snap_field_ranges(void) {
   uint32_t ran = 0u;
+  snap_bench b;
+  uint32_t code;
   snap_run_rows(SNAP_FIELD, &ran);
   snap_run_scns(&ran, 0u);
-  /* the table has 101 field rows (97 at plan 22-02, plus snes_ppu_setini at plan 46-01, plus the $2180 WRAM port
-   * address at plan 49-01, plus snes_ppu_bg4sc at plan 59-01, plus snes_ppu_stat at plan 60-01) and 34 scenario
-   * rows; a dropped row would lower the count */
-  CHECK(ran == 101u + 34u);
+  /* the table has 102 field rows (97 at plan 22-02, plus snes_ppu_setini at plan 46-01, plus the $2180 WRAM port
+   * address at plan 49-01, plus snes_ppu_bg4sc at plan 59-01, plus snes_ppu_stat at plan 60-01, plus snes_ppu_beam
+   * at plan 61-01) and 34 scenario rows; a dropped row would lower the count */
+  CHECK(ran == 102u + 34u);
+  /* The read_pending row's largest legal value is 9 (the $213F/$213C/$213D post-read codes at plan 61-01), and every
+   * accepted code 7, 8 and 9 must restore, not only the hi value the row loop probes. */
+  snap_bench_open(&b);
+  for (code = 7u; code <= 9u; code++) {
+    snap_work(&b, 0u);
+    b.work->state.snes_ppu_read_pending = code;
+    CHECK(snap_restore_work(&b, 0u) == NULL);
+  }
+  snap_bench_close(&b);
 }
 
 /* Case snap.reserved-words: every zero-validated word set to 1 in its last element is refused as snapshot.reserved and the zero
  * value is accepted; pad0 = 4 is accepted, pad0 = 1 and 8 are refused as snapshot.field (scenario rows pad0_one and pad0_eight run in
- * snap.field-ranges; here the accepted values are asserted explicitly). The count is nine reserved ROWS: at plan 60-01 the
- * hdma_reserved row stays one row (now one word) and its former second word becomes the ranged snes_ppu_stat row, so the row
- * count is unchanged even though a word left the zero-validated set. */
+ * snap.field-ranges; here the accepted values are asserted explicitly). The count is eight reserved ROWS: at plan 61-01 the
+ * former hdma_reserved word left the zero-validated set and became the ranged snes_ppu_beam field row, so the reserved row count
+ * is eight. */
 static void case_snap_reserved_words(void) {
   uint32_t ran = 0u;
   snap_bench b;
   snap_run_rows(SNAP_RESV, &ran);
-  CHECK(ran == 9u);
+  CHECK(ran == 8u);
   snap_bench_open(&b);
   snap_work(&b, 0u);
   b.work->state.pad0 = 4u;
@@ -1867,7 +1878,7 @@ static void case_snap_read_write_identity(void) {
   snap_zero_section(in, "audio_model", 44u, 4u);
   snap_zero_section(in, "ppu2_reserved", 0u, 8u);
   snap_zero_section(in, "ppu2_bg4sc", 0u, 4u);
-  snap_zero_section(in, "hdma_reserved", 0u, 4u);
+  snap_zero_section(in, "snes_ppu_beam", 0u, 4u);
   snap_zero_section(in, "snes_ppu_stat", 0u, 4u);
   for (k = 0u; k < (uint32_t)(sizeof overlay / sizeof overlay[0]); k++) {
     const superfriendo_state_section *sec = snap_section(overlay[k]);
