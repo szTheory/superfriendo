@@ -196,3 +196,8 @@ plan	idle_s	loaded_s
 # comment corrections, the boundary data byte, the S0 spec comment with its moved ledger source hashes and the two
 # claim lines. Only plan 64-03 runs the budget gate; its run is the measured close.
 64-03	150	240
+# Phase 65 (owner-local re-check, close-out, re-pin and preview): required lane 150 s idle / 240 s loaded (the
+# unchanged phase budget, not raised). Plan 65-01 adds the 65 row because the re-pin plan runs both clean-tree
+# lanes; this is the only Phase 65 edit touching a Phase 63-covered file, and the row lands before the
+# re-verification so the regenerated report cannot re-stale.
+65	150	240
