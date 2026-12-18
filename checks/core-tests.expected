@@ -252,6 +252,8 @@ ppu.ophct-opvct
 ppu.scroll
 ppu.setini
 ppu.slhv-latch
+ppu.stat77
+ppu.stat78
 ppu.vmain-remap
 ppu.window-edges
 ppu.window-empty

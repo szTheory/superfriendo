@@ -5485,6 +5485,8 @@ static const case_entry g_cases[] = {
     {"ppu.oam-port", case_ppu_oam_port},
     {"ppu.slhv-latch", case_ppu_slhv_latch},
     {"ppu.ophct-opvct", case_ppu_ophct_opvct},
+    {"ppu.stat77", case_ppu_stat77},
+    {"ppu.stat78", case_ppu_stat78},
     {"ppu.write-log", case_ppu_write_log},
     {"ppu.irq-raster", case_ppu_irq_raster},
     {"ppu.hdma-patterns", case_ppu_hdma_patterns},

@@ -210,3 +210,70 @@ static void case_ppu_mul2134(void) {
   free(snes);
   free(image);
 }
+
+/* $213E STAT77: snes_ppu_stat bit 0 (time-over) maps to register bit 7 and bit 1 (range-over) to bit 6; master/
+ * slave bit 5 = 0, PPU1 open bus bit 4 = 0 and version nibble 1. The internal priority enable (bit 2) and base
+ * (bits 9:3) are never exposed. PPU1 version 1 is a pinned model constant, not a hardware claim. */
+static void case_ppu_stat77(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t r;
+
+  /* No flags: version nibble 1 only. */
+  s->snes_ppu_stat = 0u;
+  r = rd(s, 0x00213Eu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x01u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+
+  /* Time-over and range-over: 0x80 | 0x40 | 0x01 = 0xC1. */
+  s->snes_ppu_stat = 0x003u;
+  r = rd(s, 0x00213Eu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xC1u);
+
+  /* Priority enable (bit 2) and a nonzero base (bits 9:3) never leak: 0x3FF still reads 0xC1. */
+  s->snes_ppu_stat = 0x3FFu;
+  r = rd(s, 0x00213Eu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0xC1u);
+
+  /* Control: time-over alone -> 0x80 | 0x01 = 0x81. */
+  s->snes_ppu_stat = 0x001u;
+  r = rd(s, 0x00213Eu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x81u);
+
+  free(snes);
+  free(image);
+}
+
+/* $213F STAT78: interlace field bit 7, counter-latch bit 6 (the $2137 latch), PPU2 open bus bit 5 = 0, the PAL
+ * bit derived from snes_region at bit 4 and the pinned PPU2 version nibble 3. The $213F read samples its value
+ * first, then clears the latch (read-side reset), so the latch bit reads 1 once and 0 on the next read. */
+static void case_ppu_stat78(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = ppu_boot_stopped(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t r;
+
+  /* No latch, field 0, NTSC: version nibble 3 only (PPU2 version 3 is a pinned model constant). */
+  CHECK(s->snes_field == 0u && STATUS_BEAM_LATCH(s) == 0u && s->snes_region == SUPERFRIENDO_SNES_REGION_NTSC);
+  r = rd(s, 0x00213Fu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x03u && SUPERFRIENDO_BUS_DRIVEN(r) == 0xFFu);
+
+  /* A $2137 latch sets bit 6: 0x40 | 0x03 = 0x43. */
+  (void)rd(s, 0x002137u, SUPERFRIENDO_PIN_VDA);
+  CHECK(STATUS_BEAM_LATCH(s) == 1u);
+  r = rd(s, 0x00213Fu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x43u);
+
+  /* The $213F read's post-sample reset cleared the latch: the next read returns 0x03 again. */
+  CHECK(STATUS_BEAM_LATCH(s) == 0u);
+  r = rd(s, 0x00213Fu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x03u);
+
+  /* Interlace field bit 7: snes_field = 1 -> 0x80 | 0x03 = 0x83 (the NTSC PAL bit stays 0). */
+  s->snes_field = 1u;
+  r = rd(s, 0x00213Fu, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_BYTE(r) == 0x83u);
+
+  free(snes);
+  free(image);
+}

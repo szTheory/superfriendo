@@ -2787,6 +2787,24 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
       uint32_t u = (uint32_t)p;
       return ((u >> (8u * (reg - 0x2134u))) & 0xFFu) | 0xFF00u;
     }
+    if (reg == 0x213Eu) { /* $213E STAT77: time-over bit 7, range-over bit 6 (plan 61-02; BEAM-03) */
+      /* Each mapped bit on its own line so a mutant can name it. Only snes_ppu_stat bits 0 and 1 are exposed;
+       * bits 2 (priority enable) and 9:3 (priority base) never leak. */
+      return (((s->snes_ppu_stat >> 0) & 1u) << 7) |
+             (((s->snes_ppu_stat >> 1) & 1u) << 6) |
+             (0u << 5) | /* master/slave: 0 = normal = master */
+             (0u << 4) | /* PPU1 open bus modelled 0 */
+             1u |        /* PPU1 version nibble (pinned model constant, not a hardware claim) */
+             0xFF00u;
+    }
+    if (reg == 0x213Fu) { /* $213F STAT78: interlace field bit 7, counter-latch bit 6 (plan 61-02; BEAM-03) */
+      return (((s->snes_field & 1u) << 7) |
+              (((s->snes_ppu_beam >> 18) & 1u) << 6) |
+              (0u << 5) | /* PPU2 open bus modelled 0 */
+              (((s->snes_region == SUPERFRIENDO_SNES_REGION_NTSC) ? 0u : 1u) << 4) | /* PAL bit */
+              3u |        /* PPU2 version nibble (pinned model constant, not a hardware claim) */
+              0xFF00u);
+    }
   }
   if (row == 4u && reg == 0x4016u) {
     uint32_t bit;
