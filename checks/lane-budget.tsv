@@ -167,3 +167,19 @@ plan	idle_s	loaded_s
 # budget, not raised); the phase adds ten new OBJ cases across the five fixture groups and the fifteen new mutants,
 # and this plan's run is the measured close.
 60-05	150	240
+# Phase 61 (PPU status, beam, multiply and HDMA): required lane 150 s idle / 240 s loaded (the unchanged phase
+# budget, not raised). Plan costs: 61-01 the beam rename and the $2137/$213C/$213D/$213F latch and read slice;
+# 61-02 the Mode 7 multiply and the STAT77/STAT78 reads; 61-03 the $4212 H-blank bit; 61-04 the shared HDMA
+# pattern table, the frame-start control latch and patterns 5-7; 61-05 the claim, the report and the full-lane close.
+61-01	150	240
+61-02	150	240
+61-03	150	240
+61-04	150	240
+# 61-05 close: the Phase 61 model rules (the Mode 7 multiply, the beam latch and status reads, the $4212 H-blank
+# bit, the shared HDMA table and frame-start control latch, patterns 5-7 and the B-to-A tested refusal), the new
+# cases ppu.mul2134, ppu.slhv-latch, ppu.ophct-opvct, ppu.stat77, ppu.stat78, ppu.hvboj-hblank, ppu.hdma-btoa,
+# ppu.hdma-midframe-dmap and the extended ppu.hdma-patterns, the six net-new mutant rows and the revised
+# claim/report. Measured close 2026-12-18: real=311.59 load1=12.06 ncpu=18 mode=loaded ceiling=240 verdict=over;
+# the overage is recorded in 61-05-SUMMARY.md and the ceiling is not raised. The preceding clean-tree
+# --require-clean run passed 59/59 at real=264.69; Phase 60's close measured 290.60.
+61-05	150	240

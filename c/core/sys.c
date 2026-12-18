@@ -339,7 +339,7 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_hdma_enable = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) s->snes_hdma_state[i] = 0u;
   s->snes_wram_port_addr = 0u;
-  s->snes_hdma_reserved = 0u;
+  s->snes_ppu_beam = 0u;
   s->snes_ppu_stat = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) s->snes_oam[i] = 0u;
   for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_work_frame[i] = 0u;
@@ -993,9 +993,9 @@ static uint32_t snes_events_preflight(const superfriendo_core_sys *s, uint64_t t
       s->snes_ppu_m7[2] > 0xFFFFu || s->snes_ppu_m7[3] > 0xFFFFu || s->snes_ppu_m7x > 0x1FFFu ||
       s->snes_ppu_m7y > 0x1FFFu || s->snes_ppu_m7hofs > 0x1FFFu || s->snes_ppu_m7vofs > 0x1FFFu ||
       s->snes_ppu_m7_latch > 0xFFu ||
-      s->snes_hdma_enable > 0xFFu || s->snes_hdma_state[0] > 3u || s->snes_hdma_state[1] > 3u ||
-      s->snes_hdma_state[2] > 3u || s->snes_hdma_state[3] > 3u || s->snes_hdma_state[4] > 3u ||
-      s->snes_hdma_state[5] > 3u || s->snes_hdma_state[6] > 3u || s->snes_hdma_state[7] > 3u ||
+      s->snes_hdma_enable > 0xFFu || s->snes_hdma_state[0] > 0x7F03u || s->snes_hdma_state[1] > 0x7F03u ||
+      s->snes_hdma_state[2] > 0x7F03u || s->snes_hdma_state[3] > 0x7F03u || s->snes_hdma_state[4] > 0x7F03u ||
+      s->snes_hdma_state[5] > 0x7F03u || s->snes_hdma_state[6] > 0x7F03u || s->snes_hdma_state[7] > 0x7F03u ||
       s->snes_wrmpya > 0xFFu || s->snes_wrdiv > 0xFFFFu || s->snes_rddiv > 0xFFFFu || s->snes_rdmpy > 0xFFFFu ||
       s->snes_input_head >= SUPERFRIENDO_SNES_INPUT_QUEUE_CAP || s->snes_input_count > SUPERFRIENDO_SNES_INPUT_QUEUE_CAP ||
       s->snes_input_has_last > 1u || s->snes_pad_buttons > SUPERFRIENDO_SNES_PAD_BUTTON_MASK ||
@@ -1546,6 +1546,13 @@ static int32_t snes_m7_s16(uint32_t raw) {
 static int32_t snes_m7_s13(uint32_t raw) {
   int32_t v = (int32_t)raw;
   if ((raw & 0x1000u) != 0u) v -= 0x2000;
+  return v;
+}
+
+/* Plan 61-02 (BEAM-01): the signed-8 extension of the M7B high byte for the $2134-$2136 product. */
+static int32_t snes_m7_s8(uint32_t raw) {
+  int32_t v = (int32_t)(raw & 0xFFu);
+  if ((raw & 0x80u) != 0u) v -= 0x100;
   return v;
 }
 
@@ -2339,19 +2346,26 @@ static void snes_publish_frame(superfriendo_core_sys *s) {
   for (i = 0u; i < SUPERFRIENDO_SNES_FRAME_BYTES; i++) s->snes_framebuffer[i] = s->snes_work_frame[i];
 }
 
-/* ---- plan 06-04: HDMA (D6-04) ----
- * Direct and indirect tables, transfer patterns 0-4, line counter with the repeat bit. The table is read and the
- * B-bus registers are written without bus cycles at the line boundary, before that line is rendered; CPU timing
- * against HDMA is not claimed. Patterns 5-7 and the B-to-A direction bit are refused (the channel ends).
- * Channel state: bit 0 active, bit 1 transfer on this line. Registers reuse the DMA channel block:
- * 2/3 table start, 4 table bank, 5/6 indirect address, 7 indirect bank, 8/9 current table address, 10 counter. */
-static const uint8_t k_snes_hdma_length[5] = {1u, 2u, 2u, 4u, 4u};
-static const uint8_t k_snes_hdma_offsets[5][4] = {
-    {0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}, {0u, 1u, 2u, 3u}};
+/* ---- plan 06-04: HDMA (D6-04); plan 61-04: the shared pattern table and the frame-start control latch ----
+ * Direct and indirect tables, the eight DMA transfer patterns, line counter with the repeat bit. The table is read
+ * and the B-bus registers are written without bus cycles at the line boundary, before that line is rendered; CPU
+ * timing against HDMA is not claimed. The pattern table is the same eight-entry table general DMA uses: pattern 5
+ * is modelled as offsets 0,1,0,1 and patterns 6/7 are aliases of 2/3. The DMAP control is latched at frame start
+ * (state bits 8-15), so a mid-frame $43n0 rewrite takes effect at the next frame start and can never index out of
+ * the table (hardware latching is not_tested). The B-to-A direction bit stays a tested refusal (the channel ends
+ * and nothing is written). Channel state: bit 0 active, bit 1 transfer on this line, bits 8-15 the latched DMAP
+ * control. Registers reuse the DMA channel block: 2/3 table start, 4 table bank, 5/6 indirect address, 7 indirect
+ * bank, 8/9 current table address, 10 counter. */
 
 static uint32_t snes_hdma_read(const superfriendo_core_sys *s, uint32_t addr24) {
   return snes_device_word(s, addr24 & 0xFFFFFFu, bus_row(addr24 & 0xFFFFFFu)) & 0xFFu;
 }
+
+/* The one pattern table, shared with general DMA: bytes per transfer and the B-bus register offset of each byte. */
+static const uint8_t k_snes_dma_pattern_length[8] = {1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u};
+static const uint8_t k_snes_dma_pattern_offsets[8][4] = {
+    {0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u},
+    {0u, 1u, 2u, 3u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}};
 
 /* Load the next table entry: counter byte, and for an indirect channel the two-byte data address. */
 static void snes_hdma_next_entry(superfriendo_core_sys *s, uint32_t c) {
@@ -2361,10 +2375,10 @@ static void snes_hdma_next_entry(superfriendo_core_sys *s, uint32_t c) {
   at = (at + 1u) & 0xFFFFu;
   s->snes_dma_regs[c][10] = counter;
   if (counter == 0u) {
-    s->snes_hdma_state[c] = 0u;
+    s->snes_hdma_state[c] = s->snes_hdma_state[c] & 0xFF00u;
   } else {
-    s->snes_hdma_state[c] = 3u;
-    if ((s->snes_dma_regs[c][0] & 0x40u) != 0u) {
+    s->snes_hdma_state[c] = (s->snes_hdma_state[c] & 0xFF00u) | 3u;
+    if ((((s->snes_hdma_state[c] >> 8) & 0xFFu) & 0x40u) != 0u) {
       s->snes_dma_regs[c][5] = snes_hdma_read(s, (bank << 16) | at);
       s->snes_dma_regs[c][6] = snes_hdma_read(s, (bank << 16) | ((at + 1u) & 0xFFFFu));
       at = (at + 2u) & 0xFFFFu;
@@ -2374,13 +2388,15 @@ static void snes_hdma_next_entry(superfriendo_core_sys *s, uint32_t c) {
   s->snes_dma_regs[c][9] = (at >> 8) & 0xFFu;
 }
 
-/* Frame start (line 0): every enabled channel restarts at its table; a refused pattern or direction ends it. */
+/* Frame start (line 0): every enabled channel latches its DMAP control and restarts at its table; a refused
+ * direction ends it. A mid-frame rewrite of $43n0 changes nothing until the next frame start. */
 static void snes_hdma_init(superfriendo_core_sys *s) {
   uint32_t c;
   for (c = 0u; c < SUPERFRIENDO_SNES_DMA_CHANNELS; c++) {
     s->snes_hdma_state[c] = 0u;
     if ((s->snes_hdma_enable & (1u << c)) == 0u) continue;
-    if ((s->snes_dma_regs[c][0] & 7u) > 4u || (s->snes_dma_regs[c][0] & 0x80u) != 0u) continue;
+    if ((s->snes_dma_regs[c][0] & 0x80u) != 0u) continue; /* B-to-A: tested refusal, nothing is written */
+    s->snes_hdma_state[c] = (s->snes_dma_regs[c][0] & 0xFFu) << 8;
     s->snes_dma_regs[c][8] = s->snes_dma_regs[c][2];
     s->snes_dma_regs[c][9] = s->snes_dma_regs[c][3];
     snes_hdma_next_entry(s, c);
@@ -2395,11 +2411,11 @@ static void snes_hdma_line(superfriendo_core_sys *s) {
     uint32_t counter;
     uint32_t left;
     if ((s->snes_hdma_enable & (1u << c)) == 0u || (s->snes_hdma_state[c] & 1u) == 0u) continue;
-    control = s->snes_dma_regs[c][0];
+    control = (s->snes_hdma_state[c] >> 8) & 0xFFu;
     if ((s->snes_hdma_state[c] & 2u) != 0u) {
       uint32_t mode = control & 7u;
       uint32_t i;
-      for (i = 0u; i < k_snes_hdma_length[mode]; i++) {
+      for (i = 0u; i < k_snes_dma_pattern_length[mode]; i++) {
         uint32_t addr;
         uint32_t data;
         if ((control & 0x40u) != 0u) {
@@ -2416,14 +2432,14 @@ static void snes_hdma_line(superfriendo_core_sys *s) {
           s->snes_dma_regs[c][9] = (at >> 8) & 0xFFu;
         }
         data = snes_hdma_read(s, addr);
-        snes_ppu_write(s, 0x2100u | ((s->snes_dma_regs[c][1] + k_snes_hdma_offsets[mode][i]) & 0xFFu), data);
+        snes_ppu_write(s, 0x2100u | ((s->snes_dma_regs[c][1] + k_snes_dma_pattern_offsets[mode][i]) & 0xFFu), data);
       }
     }
     counter = s->snes_dma_regs[c][10] & 0xFFu;
     left = (counter - 1u) & 0x7Fu;
     s->snes_dma_regs[c][10] = (counter & 0x80u) | left;
     if (left == 0u) snes_hdma_next_entry(s, c);
-    else s->snes_hdma_state[c] = 1u | ((counter & 0x80u) != 0u ? 2u : 0u);
+    else s->snes_hdma_state[c] = (s->snes_hdma_state[c] & 0xFF00u) | 1u | ((counter & 0x80u) != 0u ? 2u : 0u);
   }
 }
 
@@ -2450,6 +2466,15 @@ static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t
     if (reg == 0x213Bu) s->snes_ppu_read_pending = s->snes_ppu_cgram_read_high == 0u ? 3u : 4u;
     else if (reg == 0x2138u) s->snes_ppu_read_pending = 5u;
     else if (reg == 0x2180u) s->snes_ppu_read_pending = 6u; /* WRAM data port: post-increment after the read (plan 49-01) */
+    else if (reg == 0x2137u) { /* $2137: latch the current H/V pair once on the 0-to-1 transition (plan 61-01) */
+      if (((s->snes_ppu_beam >> 18) & 1u) == 0u) {
+        uint32_t h = (s->snes_horizontal >> 2) & 0x1FFu;
+        uint32_t v = (uint32_t)s->snes_line & 0x1FFu;
+        s->snes_ppu_beam = (s->snes_ppu_beam & ~0x3FFFFu) | (h | (v << 9) | (1u << 18));
+      }
+    } else if (reg == 0x213Cu) s->snes_ppu_read_pending = 8u; /* $213C: OPHCT byte selected by bit 19 */
+    else if (reg == 0x213Du) s->snes_ppu_read_pending = 9u; /* $213D: OPVCT byte selected by bit 20 */
+    else if (reg == 0x213Fu) s->snes_ppu_read_pending = 7u; /* $213F: clear the latch and selectors after sampling */
   }
 }
 
@@ -2474,6 +2499,9 @@ static void snes_after_access(superfriendo_core_sys *s) {
     s->snes_ppu_cgram_addr = (s->snes_ppu_cgram_addr + 1u) & 0xFFu;
   }
   else if (s->snes_ppu_read_pending == 6u) s->snes_wram_port_addr = (s->snes_wram_port_addr + 1u) & 0x1FFFFu;
+  else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 19); /* $213C toggles the OPHCT byte selector */
+  else if (s->snes_ppu_read_pending == 9u) s->snes_ppu_beam ^= (1u << 20); /* $213D toggles the OPVCT byte selector */
+  else if (s->snes_ppu_read_pending == 7u) s->snes_ppu_beam &= ~((1u << 18) | (1u << 19) | (1u << 20)); /* $213F clears the latch and selectors */
   s->snes_ppu_read_pending = 0u;
 }
 
@@ -2755,6 +2783,37 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
       if (s->snes_ppu_cgram_read_high != 0u) return (uint32_t)(s->snes_cgram[byte_addr] & 0x7Fu) | 0x7F00u;
       return (uint32_t)s->snes_cgram[byte_addr] | 0xFF00u;
     }
+    if (reg == 0x213Cu || reg == 0x213Du) { /* $213C/$213D: the latched counter byte selected by bit 19/20 (plan 61-01) */
+      uint32_t sel = (reg == 0x213Cu) ? 19u : 20u;
+      uint32_t counter = (reg == 0x213Cu) ? (s->snes_ppu_beam & 0x1FFu) : ((s->snes_ppu_beam >> 9) & 0x1FFu);
+      if (((s->snes_ppu_beam >> sel) & 1u) == 0u) return (counter & 0xFFu) | 0xFF00u;
+      return ((counter >> 8) & 1u) | 0xFF00u;
+    }
+    if (reg >= 0x2134u && reg <= 0x2136u) { /* $2134-$2136: signed 16x8 product bytes (plan 61-02; BEAM-01) */
+      /* M7A read as signed 16, M7B high byte read as signed 8; the product fits int32_t (bounded 16x8) and
+       * is cast to uint32_t before every shift, so no signed overflow or signed right shift is reachable. */
+      int32_t p = snes_m7_s16(s->snes_ppu_m7[0]) * snes_m7_s8((s->snes_ppu_m7[1] >> 8) & 0xFFu);
+      uint32_t u = (uint32_t)p;
+      return ((u >> (8u * (reg - 0x2134u))) & 0xFFu) | 0xFF00u;
+    }
+    if (reg == 0x213Eu) { /* $213E STAT77: time-over bit 7, range-over bit 6 (plan 61-02; BEAM-03) */
+      /* Each mapped bit on its own line so a mutant can name it. Only snes_ppu_stat bits 0 and 1 are exposed;
+       * bits 2 (priority enable) and 9:3 (priority base) never leak. */
+      return (((s->snes_ppu_stat >> 0) & 1u) << 7) |
+             (((s->snes_ppu_stat >> 1) & 1u) << 6) |
+             (0u << 5) | /* master/slave: 0 = normal = master */
+             (0u << 4) | /* PPU1 open bus modelled 0 */
+             1u |        /* PPU1 version nibble (pinned model constant, not a hardware claim) */
+             0xFF00u;
+    }
+    if (reg == 0x213Fu) { /* $213F STAT78: interlace field bit 7, counter-latch bit 6 (plan 61-02; BEAM-03) */
+      return (((s->snes_field & 1u) << 7) |
+              (((s->snes_ppu_beam >> 18) & 1u) << 6) |
+              (0u << 5) | /* PPU2 open bus modelled 0 */
+              (((s->snes_region == SUPERFRIENDO_SNES_REGION_NTSC) ? 0u : 1u) << 4) | /* PAL bit */
+              3u |        /* PPU2 version nibble (pinned model constant, not a hardware claim) */
+              0xFF00u);
+    }
   }
   if (row == 4u && reg == 0x4016u) {
     uint32_t bit;
@@ -2767,7 +2826,14 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
   if (row == 5u) {
     if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
-    if (reg == 0x4212u) return ((s->snes_vblank & 1u) << 7) | ((s->snes_auto_busy & 1u) << 0) | 0x8100u;
+    if (reg == 0x4212u) { /* $4212: H/V blank flags and auto-joypad busy (plan 61-03; BEAM-04) */
+      /* H-blank is the stated line-granular model rule: the last 340 master clocks of the 1364-clock line
+       * (snes_horizontal >= 1024 = the visible width * 4), evaluated from the settled beam and never derived
+       * from snes_vblank. 0xC100 drives bits 7, 6 and 0; appending 0x8140 would set value bit 6 and leave it
+       * undriven under the value | driven << 8 encoding. */
+      uint32_t hblank = s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 4u) ? 1u : 0u;
+      return ((s->snes_vblank & 1u) << 7) | (hblank << 6) | ((s->snes_auto_busy & 1u) << 0) | 0xC100u;
+    }
     if (reg == 0x4214u) return (s->snes_rddiv & 0xFFu) | 0xFF00u;
     if (reg == 0x4215u) return ((s->snes_rddiv >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x4216u) return (s->snes_rdmpy & 0xFFu) | 0xFF00u;
@@ -2980,7 +3046,7 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_hdma_enable);
   for (i = 0u; i < SUPERFRIENDO_SNES_DMA_CHANNELS; i++) at = sched_put32(dst, at, s->snes_hdma_state[i]);
   at = sched_put32(dst, at, s->snes_wram_port_addr);
-  at = sched_put32(dst, at, s->snes_hdma_reserved);
+  at = sched_put32(dst, at, s->snes_ppu_beam);
   at = sched_put32(dst, at, s->snes_ppu_stat);
   for (i = 0u; i < SUPERFRIENDO_SNES_OAM_BYTES; i++) dst[at + i] = s->snes_oam[i];
   at += SUPERFRIENDO_SNES_OAM_BYTES;
@@ -2989,11 +3055,6 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = snes_apu_write_state(s, dst, at);
   return at;
 }
-
-static const uint8_t k_snes_dma_pattern_length[8] = {1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u};
-static const uint8_t k_snes_dma_pattern_offsets[8][4] = {
-    {0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u},
-    {0u, 1u, 2u, 3u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}};
 
 static uint32_t snes_dma_first_channel(uint32_t mask) {
   uint32_t channel;

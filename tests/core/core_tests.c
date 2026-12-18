@@ -4021,14 +4021,14 @@ static void case_s0_status_peek(void) {
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
   if (SUPERFRIENDO_BUS_DRIVEN(peek) != 0x80u || (SUPERFRIENDO_BUS_BYTE(peek) & 0x80u) != 0u)
     case_failf("pre-event NMI peek expected driven=80 flag=0, got pack=%08x", (unsigned)peek);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0x81u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0xC1u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
   read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == event && s->snes_vblank == 1u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && SUPERFRIENDO_BUS_BYTE(read) == 0xB5u);
   after = superfriendo_core_bus_peek(s, 0x004210u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(after) == 0x80u && (SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
   vblank_peek = superfriendo_core_bus_peek(s, 0x004212u);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0x81u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0xC1u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
   CHECK(s->latch_cpu == 0xB5u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
   CHECK(s->nmi_edge_at == event); /* reading status clears the flag, not an already latched NMI edge */
   superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
@@ -5176,6 +5176,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_window.h"
 #include "ppu_cases_math.h"
 #include "ppu_cases_m7.h"
+#include "ppu_cases_status.h"
 #include "ppu_cases_classb.h"
 #include "ppu_cases_modes23.h"
 #include "ppu_cases_modes45.h"
@@ -5354,6 +5355,7 @@ static const case_entry g_cases[] = {
     {"s0.ppu-timing", case_s0_ppu_timing},
     {"ppu.muldiv-guest", case_ppu_muldiv_guest},
     {"ppu.muldiv-bus", case_ppu_muldiv_bus},
+    {"ppu.mul2134", case_ppu_mul2134},
     {"ppu.mode1-bg", case_ppu_mode1_bg},
     {"ppu.mode1-bg16-quadrants", case_ppu_mode1_bg16_quadrants},
     {"ppu.mode1-bg16-wrap", case_ppu_mode1_bg16_wrap},
@@ -5481,13 +5483,21 @@ static const case_entry g_cases[] = {
     {"ppu.obj-rotation", case_ppu_obj_rotation},
     {"ppu.obj-timeover", case_ppu_obj_timeover},
     {"ppu.oam-port", case_ppu_oam_port},
+    {"ppu.slhv-latch", case_ppu_slhv_latch},
+    {"ppu.ophct-opvct", case_ppu_ophct_opvct},
+    {"ppu.hvboj-hblank", case_ppu_hvboj_hblank},
+    {"ppu.stat77", case_ppu_stat77},
+    {"ppu.stat78", case_ppu_stat78},
     {"ppu.write-log", case_ppu_write_log},
     {"ppu.irq-raster", case_ppu_irq_raster},
+    {"ppu.hdma-btoa", case_ppu_hdma_btoa},
     {"ppu.hdma-patterns", case_ppu_hdma_patterns},
     {"ppu.hdma-counter", case_ppu_hdma_counter},
     {"ppu.hdma-channels", case_ppu_hdma_channels},
     {"ppu.hdma-indirect", case_ppu_hdma_indirect},
+    {"ppu.hdma-indirect-latch", case_ppu_hdma_indirect_latch},
     {"ppu.hdma-linecount", case_ppu_hdma_linecount},
+    {"ppu.hdma-midframe-dmap", case_ppu_hdma_midframe_dmap},
     {"ppu.hdma-guest", case_ppu_hdma_guest},
     {"cart.lorom-validate-pin", case_cart_lorom_validate_pin},
     {"cart.hirom-tracer", case_cart_hirom_tracer},

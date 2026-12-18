@@ -379,16 +379,18 @@ typedef struct superfriendo_core_sys {
   uint32_t snes_ppu_mosaic;      /* $2106: bits 7-4 size-1, bits 3-0 BG1-BG4 enable; raw masked byte */
   uint32_t snes_ppu_setini;      /* $2133 raw: bit 0 screen interlace, bit 1 OBJ interlace, bit 2 overscan, bit 3 pseudo-hires, bit 6 EXTBG */
   uint32_t snes_ppu_bg4sc; /* $210A BG4SC: bits 7-2 map base, bits 1-0 map size; consumes the former PPU2 reserved word */
-  /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
+  /* Plan 06-04 (D6-04); plan 61-04: HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on
+   * this line, bits 8-15 the frame-start DMAP control latch). */
   uint32_t snes_hdma_enable;
   uint32_t snes_hdma_state[SUPERFRIENDO_SNES_DMA_CHANNELS];
   /* Plan 49-01: the $2180-$2183 WRAM data port. snes_wram_port_addr is the 17-bit transfer address
    * (bit 16 = the $2183 bank bit); a $2180 access transfers one byte and post-increments it, wrapping
    * at 0x1FFFF. It occupies the first former HDMA reserved word, so the state size is unchanged. */
   uint32_t snes_wram_port_addr;
-  /* Plan 60-01: the second former HDMA reserved word is consumed as STAT77 state; the first stays a
-   * reserved scalar for Phase 61 to rename to snes_ppu_beam. */
-  uint32_t snes_hdma_reserved;
+  /* Plan 61-01: the last former HDMA reserved word is the packed $2137/$213C/$213D/$213F beam latch:
+   * bits 8:0 latched OPHCT (snes_horizontal >> 2), 17:9 latched OPVCT (snes_line), 18 counter_latch,
+   * 19 ophct_byte (0 next read low, 1 next read high), 20 opvct_byte. */
+  uint32_t snes_ppu_beam;
   uint32_t snes_ppu_stat; /* STAT77: bit 0 time_over, bit 1 range_over, bit 2 oam_prio_enable,
                            * bits 9:3 oam_prio_base 0..127 (bit 10 is always 0); produced in Phase 60, read through $213E in Phase 61 */
   uint8_t snes_oam[SUPERFRIENDO_SNES_OAM_BYTES];

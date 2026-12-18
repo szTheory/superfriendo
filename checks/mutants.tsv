@@ -208,8 +208,26 @@
 #   sys-math-half-fixed-skipped (pins MR-C1: half also needs CGWSEL bit 1, the 09-CONTEXT reading): ppu.math-half (both sub-cases),
 #     ppu.math-half-fixed (a) and ppu.math-clip-black (its CGWSEL 0 control). Not ppu.math-clamp (31 either way) and not the subscreen
 #     cases (CGWSEL bit 1 is set there; the transparent and window cases never halve).
+# Phase 61 plan 61-05 (close-out: the two stale declared sets recorded in the phase's deferred-items file):
+#   The required lane runs this table as two shards with `--exclude-prefix cart.,sram.`, so a declared set can name
+#   only cases that run there: a row that declares an excluded case is refused by `mutants.excluded-declared`.
+#   bus-double-charge (every read advances the clock twice) gains the two Phase 61 cases that assert read clocks:
+#     ppu.slhv-latch (61-01: exact OPHCT/OPVCT values after a 6-clock read cost) and ppu.hvboj-hblank (61-03: the
+#     guest's three $4212 reads land on hand-derived clocks). Both were added after this row's set was last derived,
+#     so the required-lane run reported them as observed-not-declared until this edit.
+#   cpu-rep-operand-addr (REP reads its immediate at PC instead of PC+1): unchanged. Its observed set under the
+#     required-lane exclusion is exactly the declared three cases; the extra kills are cart.hirom-guest-fail,
+#     cart.hirom-guest-pass, cart.size-copier, cart.size-mirror, sram.guest-controls, sram.guest-fail and
+#     sram.guest-power-cycle, all removed by --exclude-prefix and therefore undeclarable in this row.
+#   cpu-nop-extra-io (NOP reads an extra program byte) gains ppu.hvboj-hblank: the 61-03 guest counts fixed NOP
+#     slides to land three $4212 reads at hand-derived clocks, so one extra read per NOP moves them (found by the
+#     first 61-05 required-lane run, not by the deferred-items note, which predates 61-03).
+#   Consequence, recorded so it is not re-opened as a defect: an UNFILTERED sweep of this table reports the excluded
+#   kills as mismatches for these two rows (bus-double-charge additionally kills sram.guest-controls, sram.guest-fail
+#   and sram.guest-power-cycle). The required-lane sharded run is the gating instrument; the exclusion exists so the
+#   cart./sram. cases and their 4 MiB images stay out of the sweep (docs/checks.md, Phase 12 mutant harness).
 id	file	old	new	expect
-bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt,trace.read-first-instruction,trace.read-window
+bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,ppu.hvboj-hblank,ppu.slhv-latch,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt,trace.read-first-instruction,trace.read-window
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == SUPERFRIENDO_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == SUPERFRIENDO_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
 bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers,s0.view-state
@@ -221,7 +239,7 @@ cpu-emx-leak	c/core/cpu_exec.inc	  return status;	  s->pins_emx = cpu_pins_snaps
 cpu-invariant-silent	c/core/cpu_exec.inc	  if (r != 0u) superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_INVARIANT, SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);	  if (r != 0u) superfriendo_core_fault_set(s, SUPERFRIENDO_FAULT_NONE, SUPERFRIENDO_FAULT_STAGE_CPU_INVARIANT);	core=cpu.fault-sticky,fault.first-only,cpu.invariants
 none	c/core/bus.inc	/* Start of the next cycle: max(clock, hold_until). */	/* Start of the next cycle: max(clock, hold_until); comment only. */	core=-;mini=-;sample=-
 cpu-sec-flag-invert	c/core/cpu_exec.inc	      case SUPERFRIENDO_MN_SEC: cpu_op_flags(s, 0u, 0x01u); break;	      case SUPERFRIENDO_MN_SEC: cpu_op_flags(s, 0x01u, 0u); break;	core=cpu.hand-flag-ops;mini=ops:38;sample=ops:38
-cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == SUPERFRIENDO_MN_NOP) (void)superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
+cpu-nop-extra-io	c/core/cpu_exec.inc	        s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	        if (mn == SUPERFRIENDO_MN_NOP) (void)superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), 0u); s->pc = (s->pc + (mn == SUPERFRIENDO_MN_NOP ? 1u : 2u)) & 0xFFFFu;	core=bus.trace-record,cpu.hand-pc-wraps-in-bank,cpu.pins-snapshot,cpu.recipe-shape,ppu.hvboj-hblank,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction;mini=ops:ea;sample=ops:ea
 cpu-rep-operand-addr	c/core/cpu_exec.inc	  uint32_t imm = superfriendo_core_bus_read(s, cpu_prog_addr(s, 1u), SUPERFRIENDO_PIN_VPA) & 0xFFu;	  uint32_t imm = superfriendo_core_bus_read(s, cpu_prog_addr(s, is_sep != 0u ? 1u : 0u), SUPERFRIENDO_PIN_VPA) & 0xFFu;	core=cpu.hand-pins-pre-instruction,cpu.hand-rep-emulation-mx-stay,cpu.hand-sep-x-clears-high;mini=ops:c2;sample=ops:c2
 cpu-abs-operand-order	c/core/cpu_modes.inc	  lo = cpu_fetch_byte(s, 1u);	  hi = cpu_fetch_byte(s, 2u); lo = cpu_fetch_byte(s, 1u); if (0u)	core=bus.cpu-open-bus-lda,cpu.hand-abs-x-bank-carry,cpu.hand-index-io-cycle;sample=ops:0c,0d,0e,0f,19,1c,1d,1e,1f,2c,2d,2e,2f,39,3c,3d,3e,3f,4d,4e,4f,59,5d,5e,5f,6d,6e,6f,79,7d,7e,7f,8c,8d,8e,8f,99,9c,9d,9e,9f,ac,ad,ae,af,b9,bc,bd,be,bf,cc,cd,ce,cf,d9,dd,de,df,ec,ed,ee,ef,f9,fd,fe,ff
 sys-hdma-linecount-mask	c/core/sys.c	    left = (counter - 1u) & 0x7Fu;	    left = (counter - 1u) & 0x3Fu;	core=ppu.hdma-linecount
@@ -382,16 +400,21 @@ sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 
 #   sys-hdma-repeat-bit (repeat bit read from bit 6 of the counter as it stands at the start of the line: the table byte on the first line,
 #     bit 7 | the remaining count afterwards): ppu.hdma-counter (0x83 -> bit 6 clear, no repeat: y = 6, 7 keep GREEN), ppu.hdma-indirect (0x82:
 #     line 1 loses its transfer), ppu.hdma-linecount (0xC0: repeat for line 1 only, since the stored 0xBF has bit 6 clear, so y = 2 stays GREEN;
-#     the 0x40 control gains repeat). Not patterns (one-line tables never reach the state line), channels, guest, math bands and m7 lines
+#     the 0x40 control gains repeat) and ppu.hdma-midframe-dmap (0x8A: bit 6 clear, so line 0 transfers once and the checked line 3 does not
+#     advance the log). Not patterns (one-line tables never reach the state line), channels, guest, math bands and m7 lines
 #     (counts below 0x40 without bit 7).
 #   sys-hdma-init-start (current table address low byte taken from the high byte of the start): every case writes a start with different bytes
 #     (0x1000, 0x1100, 0x8800), so each starts at 0x1010, 0x1111 or 0x8888 and cannot produce its asserted writes, pixels or pointer:
 #     patterns, counter, linecount, channels, indirect, guest (ROM 0x8888 is zero: no counter, the channel ends), math-hdma-bands (first
-#     COLDATA write 0x6E) and m7-hdma-lines (A = 0x0A6E at line 0): all eight.
+#     COLDATA write 0x6E) and m7-hdma-lines (A = 0x0A6E at line 0), plus ppu.hdma-midframe-dmap (start 0x1000 starts at 0x1010, which that
+#     case clears to a zero counter, so no transfer happens and the checked line's log count does not advance): all nine.
 #   sys-hdma-indirect-step (indirect entry advances the table address by 1, not 2): only ppu.hdma-indirect has an indirect table: the next
 #     counter is read at 0x1002 (0x20, then the pointer 0x8C00 from 0x1003-4), so after the run the pointer is 0x8C04, not 0x2008.
-#   sys-hdma-mode3-length (pattern 3 writes 2 bytes, not 4): the cases with DMAP & 7 = 3: patterns (mode 3 expects four writes), counter,
-#     linecount, channels, indirect (0x43) and guest (colour data never written). Not math bands (pattern 0) and m7 lines (pattern 2).
+#   sys-hdma-mode3-length (pattern 3 writes 2 bytes, not 4; plan 61-04 repoints the row at the shared eight-entry table
+#     `{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}`): the general-DMA case s0.dma-transfer loops all eight patterns and fails at its
+#     mode-3 third byte; the HDMA cases with DMAP & 7 = 3 are patterns (mode 3 expects four writes), counter, linecount,
+#     channels, indirect (0x43), guest (colour data never written) and ppu.hdma-midframe-dmap (the checked line transfers
+#     two bytes, so the log advances by 2 not 4). Not math bands (pattern 0) and m7 lines (pattern 2).
 #   sys-hdma-zero-ends (a zero counter no longer ends the channel: it transfers the bytes after the terminator once and idles 127 lines).
 #     Classified case by case by when the terminator is reached and what is observed afterwards, using the fill bytes above:
 #     ppu.hdma-counter FAILS (the no-repeat control reads a zero counter at line 8: bytes 0x100B..0x100E = 00 00 7C 00 set CGRAM[0] = 0x007C
@@ -402,8 +425,26 @@ sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 
 #     is at line 1 and the last writes are line 0's), ppu.hdma-linecount (both tables end exactly at line 223, after the last visible line),
 #     ppu.hdma-channels (the channel 0 terminator transfer at line 1 writes CGRAM[0x9C], channel 1's at line 10 is below the probes at
 #     lines 0 and 5), ppu.m7-hdma-lines (the terminator is at the end of line 7, probes are at lines 2 to 5). Row kept, no replacement.
-#   sys-hdma-refuse-pattern (pattern 4 refused as well): ppu.hdma-patterns only (mode 4 expects four writes). `> 5u` was not used: pattern 5
-#     would index k_snes_hdma_length[5], out of bounds in the mutant build; pattern 5 and the direction bit refusals are already asserted.
+#   The old pattern-refusal row (pattern 4 refused as well) is REMOVED by plan 61-04: patterns 5-7 are modelled now, so the
+#     `(s->snes_dma_regs[c][0] & 7u) > 4u` term it mutated no longer exists; the old `> 5u` note is moot because the shared
+#     eight-entry table makes every `control & 7` index in bounds. The count drops 135 -> 134 here; plan 61-04 task 2 adds
+#     the mid-frame-latch row as its one-for-one replacement.
+#   The mid-frame-latch row (the live $43n0 read instead of the frame-start latch): ppu.hdma-midframe-dmap only. The
+#     mid-frame rewrite to pattern 5 applies at once, so the checked line writes 0x34,0x35,0x34,0x35 instead of the latched
+#     0x34,0x34,0x35,0x35; the frame-boundary control is unchanged because the live byte is already 5 there. This row is
+#     the one-for-one replacement for the removed pattern-refusal row, so the count returns to 135.
+#   Review fix WR-01 (ppu.hdma-indirect-latch): the new case flips DMAP bit 6 mid-frame in both directions, so the
+#     entry parse must read the latched control. New row sys-hdma-indirect-latch (the live $43n0 bit in
+#     snes_hdma_next_entry) is killed by ppu.hdma-indirect-latch only: every other HDMA case keeps the live bit equal to
+#     the latched one (none rewrites bit 6). The five rows whose declared sets gain the new case:
+#     sys-hdma-repeat-bit (0x83 loses its repeat transfer after line 0, so the checked line 3 never writes),
+#     sys-hdma-init-start (the table starts at 0x1010, a zero counter, so the channel ends at once),
+#     sys-hdma-indirect-step (the control's init advances the table address by 1, so line 3 reads a different entry),
+#     sys-hdma-mode3-length (two writes per line, so the four-byte GREEN set never appears), and
+#     sys-hdma-midframe-latch (the control's line 2 parses direct from the live 0x03, moving the table pointer to
+#     0x1007, a zero counter, so line 3 never writes). sys-hdma-linecount-mask and sys-hdma-zero-ends survive: every
+#     count is below 0x40 and the terminator is reached at the end of line 3, after the asserted writes.
+#     EXPECT_MUTANTS 135 -> 136.
 #   sys-render-forceblank (the forced-blank test removed from the render condition): ppu.forceblank-bright only (INIDISP 0x8F and 0x87
 #     render red and 14 instead of black). Every other forced-blank write is INIDISP 0x80, brightness 0, black either way: a new case was
 #     required, otherwise this row would have been equivalent against the existing cases.
@@ -415,12 +456,13 @@ sys-m7-s13-sign	c/core/sys.c	if ((raw & 0x1000u) != 0u) v -= 0x2000;	if ((raw & 
 sys-m7-clip-neg	c/core/sys.c	return n >= 0 ? m : m - 1024;	return m;	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-offset-clip,ppu.m7-rotate90,ppu.m7-signext,ppu.m7-tile0,ppu.m7-transparent,ppu.m7-wrap
 sys-m7-fill-tile0	c/core/sys.c	if (over == 3u)	if (over == 1u)	core=ppu.m7-tile0,ppu.m7-wrap
 sys-m7-oob-low	c/core/sys.c	px < 0 ||	px < -1 ||	core=ppu.m7-floor-neg,ppu.m7-floor-quarter,ppu.m7-signext
-sys-hdma-repeat-bit	c/core/sys.c	(counter & 0x80u) != 0u ? 2u : 0u	(counter & 0x40u) != 0u ? 2u : 0u	core=ppu.hdma-counter,ppu.hdma-indirect,ppu.hdma-linecount
-sys-hdma-init-start	c/core/sys.c	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][2];	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][3];	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest,ppu.math-hdma-bands,ppu.m7-hdma-lines
-sys-hdma-indirect-step	c/core/sys.c	at = (at + 2u) & 0xFFFFu;	at = (at + 1u) & 0xFFFFu;	core=ppu.hdma-indirect
-sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u}	{1u, 2u, 2u, 2u, 4u}	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest
+sys-hdma-repeat-bit	c/core/sys.c	(counter & 0x80u) != 0u ? 2u : 0u	(counter & 0x40u) != 0u ? 2u : 0u	core=ppu.hdma-counter,ppu.hdma-indirect,ppu.hdma-indirect-latch,ppu.hdma-linecount,ppu.hdma-midframe-dmap
+sys-hdma-init-start	c/core/sys.c	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][2];	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][3];	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-indirect-latch,ppu.hdma-guest,ppu.math-hdma-bands,ppu.m7-hdma-lines,ppu.hdma-midframe-dmap
+sys-hdma-indirect-step	c/core/sys.c	at = (at + 2u) & 0xFFFFu;	at = (at + 1u) & 0xFFFFu;	core=ppu.hdma-indirect,ppu.hdma-indirect-latch
+sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}	{1u, 2u, 2u, 2u, 4u, 4u, 2u, 4u}	core=s0.dma-transfer,ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-indirect-latch,ppu.hdma-guest,ppu.hdma-midframe-dmap
+sys-hdma-midframe-latch	c/core/sys.c	control = (s->snes_hdma_state[c] >> 8) & 0xFFu;	control = s->snes_dma_regs[c][0];	core=ppu.hdma-midframe-dmap,ppu.hdma-indirect-latch
+sys-hdma-indirect-latch	c/core/sys.c	    if ((((s->snes_hdma_state[c] >> 8) & 0xFFu) & 0x40u) != 0u) {	    if ((s->snes_dma_regs[c][0] & 0x40u) != 0u) {	core=ppu.hdma-indirect-latch
 sys-hdma-zero-ends	c/core/sys.c	if (counter == 0u) {	if (counter == 0xFFu) {	core=ppu.hdma-counter,ppu.hdma-guest,ppu.math-hdma-bands,ppu.hdma-indirect
-sys-hdma-refuse-pattern	c/core/sys.c	(s->snes_dma_regs[c][0] & 7u) > 4u	(s->snes_dma_regs[c][0] & 7u) > 3u	core=ppu.hdma-patterns
 sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u	brightness != 0u	core=ppu.forceblank-bright
 # Plan 11-04 (Phase 11 snapshot mutants, STA-01; DEV2-M7: 89 mutants plus `none` after this plan, named ceiling 91). Rows mutate a value or a
 #   guard condition of one uniquely named line of c/core/snap.inc (or one snapshot writer line of c/core/sys.c) and never delete a loop (a
@@ -842,3 +884,13 @@ sys-obj-m6-backdrop	c/core/sys.c	bg == 5u ? 0u : k_m6_rank[4u + ((packed >> 11) 
 #     declared: it would also direct-colour the layer-1 BG2 wins in ppu.mode3-direct-color, ppu.mode4-direct-color and
 #     ppu.mode7-extbg, making the observed set larger than the declared one.
 sys-math-direct-obj-gate	c/core/sys.c	uint32_t main_rgb = (direct != 0u && layer == 0u) ?	uint32_t main_rgb = (direct != 0u && (layer == 0u || layer == 4u)) ?	core=ppu.mode7-obj,ppu.obj-direct
+sys-ppu-slhv-transition	c/core/sys.c	if (((s->snes_ppu_beam >> 18) & 1u) == 0u) {	if (((s->snes_ppu_beam >> 18) & 1u) < 2u) {	core=ppu.slhv-latch
+sys-ppu-ophct-selector	c/core/sys.c	else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 19);	else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 20);	core=ppu.ophct-opvct
+sys-m7-s8-sign	c/core/sys.c	if ((raw & 0x80u) != 0u) v -= 0x100;	if ((raw & 0x80u) != 0u) v -= 0;	core=ppu.mul2134
+sys-ppu-stat77-map	c/core/sys.c	(((s->snes_ppu_stat >> 0) & 1u) << 7) |	(((s->snes_ppu_stat >> 0) & 1u) << 0) |	core=ppu.stat77
+sys-ppu-stat78-latch	c/core/sys.c	(((s->snes_ppu_beam >> 18) & 1u) << 6) |	(((s->snes_ppu_beam >> 18) & 1u) << 5) |	core=ppu.stat78
+# Plan 61-03 (BEAM-04): the H-blank threshold row below drops the threshold from 1024 to 512 master clocks.
+#   Only the guest's middle read (about horizontal 776, >= 512 and < 1024) flips from clear to set, so its byte-1
+#   bit-6 assertion fails; the first read (about 84) and the third (about 1118) are unchanged. s0.status-peek only
+#   masks 0x81, so it survives, and no other case reads $4212 bit 6.
+sys-ppu-hblank-threshold	c/core/sys.c	s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 4u)	s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 2u)	core=ppu.hvboj-hblank

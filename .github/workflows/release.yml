@@ -6,8 +6,11 @@ name: Superfriendo release
 # set matches checks/release-assets.expected exactly. No release is created by this change.
 
 on:
-  push:
-    tags: ['v*']
+  # Tag-triggered runs are OFF until the shared-library packaging pipeline lands. A `v*` tag push
+  # would otherwise start a run that can only fail at "Stage the owner-approved release assets"
+  # (build/release is absent), so the milestone-close previews are manual owner-authorised releases.
+  # Re-enable the `push: tags` trigger in the same change that implements `build/release`; the
+  # publish job stays owner-gated on vars.RELEASE_OWNER_APPROVED.
   workflow_dispatch:
     inputs:
       tag:

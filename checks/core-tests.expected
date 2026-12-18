@@ -125,12 +125,16 @@ power.splitmix-published
 power.wram-not-zero-seed0
 ppu.class-a-remap
 ppu.forceblank-bright
+ppu.hdma-btoa
 ppu.hdma-channels
 ppu.hdma-counter
 ppu.hdma-guest
 ppu.hdma-indirect
+ppu.hdma-indirect-latch
 ppu.hdma-linecount
+ppu.hdma-midframe-dmap
 ppu.hdma-patterns
+ppu.hvboj-hblank
 ppu.irq-raster
 ppu.m7-center-y-sign
 ppu.m7-direct-color
@@ -229,6 +233,7 @@ ppu.mosaic-origin
 ppu.mosaic-priority
 ppu.mosaic-size
 ppu.mosaic-window
+ppu.mul2134
 ppu.muldiv-bus
 ppu.muldiv-guest
 ppu.oam-port
@@ -247,8 +252,12 @@ ppu.obj-rangeover
 ppu.obj-rotation
 ppu.obj-select
 ppu.obj-timeover
+ppu.ophct-opvct
 ppu.scroll
 ppu.setini
+ppu.slhv-latch
+ppu.stat77
+ppu.stat78
 ppu.vmain-remap
 ppu.window-edges
 ppu.window-empty

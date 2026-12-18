@@ -1305,19 +1305,20 @@ boundary invariants that settle establishes (event cursor and audio clock equal 
 | scheduler | next_line_clock | above the clock: settle leaves no pending line. The preflight alone would accept up to 262 pending lines, but the first line event it would then process is earlier than the audio clock, which `snes_audio_advance` refuses (fault); the differential case found this drift (scenario `next_line_pending_many`) and the restore refuses the whole class | S:585-601, S:1370-1384, S:493 |
 | PPU | inidisp, bgmode, bg1sc, bg2sc, bg3sc, bg12nba, bg34nba, vmain, cgram_latch, tm | inidisp at most 0x8F, the rest at most 0xFF | S:676-683, 696-726 |
 | PPU | vram_addr, cgram_addr | at most 0x7FFF, at most 0xFF | S:613, 684-685, 709 |
-| PPU | cgram_write_high, cgram_read_high, read_pending | at most 1, 1, 5 | S:702, 1208-1212, 1229-1234 |
+| PPU | cgram_write_high, cgram_read_high, read_pending | at most 1, 1, 9 (codes 7/8/9 are the $213F/$213C/$213D post-read selector actions added in Phase 61) | S:snes_ppu_write (CGRAM arms), snes_read_effect ($213C/$213D/$213F arms), snes_after_access |
 | PPU | obsel, oam_addr, oam_latch, ofs_latch, hofs_latch, hofs[4], vofs[4] | 0xFF, 0x3FF, 0xFF, 0xFF, 0xFF, 0x3FF, 0x3FF | S:537-541 |
 | PPU | w12sel w34sel wobjsel wh[4] wbglog wobjlog ts tmw tsw cgwsel cgadsub | at most 0xFF | S:542-546 |
 | PPU | fixed[3], m7sel, m7[4], m7x, m7y, m7hofs, m7vofs, m7_latch | 31, 0xFF, 0xFFFF, 0x1FFF each, 0xFF | S:546-551 |
 | PPU | snes_ppu_mosaic | at most 0xFF (a `$2106` write stores the 8-bit data byte; bit 4-7 are the block size and bits 0-2 the per-layer enable) | S:807 ($2106 arm), 1084 |
 | PPU | snes_ppu_bg4sc | at most 0xFF (a `$210A` write stores the 8-bit data byte; bits 7-2 map base, bits 1-0 map size) | S:snes_ppu_write ($210A arm), snes_m0_bg_pixel |
 | PPU | snes_ppu_stat | at most 0x3FF (bit 0 time_over, bit 1 range_over, bit 2 oam_prio_enable, bits 9:3 oam_prio_base 0..127, bit 10 always 0) | S:snes_ppu_write ($2103 arm), snes_obj_line |
+| PPU | snes_ppu_beam | at most 0x1FFFFF (bits 8:0 latched OPHCT, 17:9 latched OPVCT, 18 counter_latch, 19 ophct_byte, 20 opvct_byte) | S:snes_read_effect, snes_after_access, snes_device_word |
 | PPU | wrmpya, wrdiv, rddiv, rdmpy | 0xFF, 0xFFFF, 0xFFFF, 0xFFFF | S:555 |
 | DMA | snes_dma_regs (88 words) | each at most 0xFF | S:1274 (data and 0xFF), 1123, 1185 |
 | DMA | pending_mask, active, channel, pattern_index | at most 0xFF, 1, 8, 3 | S:1270, 1735, 1721-1727, 1824 |
 | DMA | active transfer | channel below 8 and its pending bit set; pattern_index below the pattern length of the channel's mode; every pending channel has remaining in 1..65536 equal (modulo 65536) to its count registers; every other channel has remaining 0 | S:1739-1769, 1815-1824, 1844-1847 |
 | DMA | snes_dma_remaining | each at most 65536 | S:1740, 1765 |
-| HDMA | snes_hdma_enable, snes_hdma_state[8] | at most 0xFF, each at most 3 | S:552-554 |
+| HDMA | snes_hdma_enable, snes_hdma_state[8] | at most 0xFF, each at most 0x7F03 (bits 8-15 hold the frame-start DMAP control latch, whose bit 7 is never latched: B-to-A is a refusal) | S:552-554 |
 | HDMA | snes_wram_port_addr | at most 0x1FFFF (the 17-bit `$2181-$2183` WRAM transfer address; a `$2180` access indexes `wram[]` with it and increments modulo 0x20000) | S:1943-1960, S:2168 |
 | SPC700 | flat | 0 | P:93-100 (flat selects the plain RAM map) |
 | SPC700 | ctl | no bit outside 0x87 | P:74 |

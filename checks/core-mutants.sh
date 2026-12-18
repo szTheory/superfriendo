@@ -138,7 +138,39 @@ EXCLUDED_COUNT=0
 # Plan 60-04 (OBJ-01, OBJ-02, the 256-dot hires OBJ at the hires column) adds sys-obj-hires-column, sys-obj-256dot
 # and sys-obj-m5-prio-bit in task 1 (124 -> 127) and sys-obj-m6-backdrop in task 2 (127 -> 128).
 # Plan 60-05 (OBJ-05, the direct-colour OBJ gate) adds sys-math-direct-obj-gate in task 1 (128 -> 129).
-EXPECT_MUTANTS=129
+# Plan 61-01 (BEAM-02) adds sys-ppu-slhv-transition (129 -> 130) and sys-ppu-ophct-selector (130 -> 131):
+#   the always-re-latch guard kills ppu.slhv-latch only (ppu.ophct-opvct clears the latch via $213F before each
+#   re-latch), and the OPHCT selector toggle moved to bit 20 kills ppu.ophct-opvct only (ppu.slhv-latch reads
+#   no $213C).
+# Plan 61-02 (BEAM-01, BEAM-03) adds sys-m7-s8-sign, sys-ppu-stat77-map and sys-ppu-stat78-latch (131 -> 134):
+#   the sign-extension drop kills ppu.mul2134 only (its negative-M7B control reads 0x01 instead of 0xFF; the
+#   positive and changed-M7A controls are unchanged), the STAT77 time-over bit moved to bit 0 kills ppu.stat77
+#   only (0x001 reads 0x01 instead of 0x81, and the 0x003/0x3FF pokes read 0x41 instead of 0xC1), and the STAT78
+#   latch bit moved to bit 5 kills ppu.stat78 only (the latched read returns 0x23 instead of 0x43; the 0x03 and
+#   0x83 assertions are unchanged).
+# Plan 61-03 (BEAM-04) adds sys-ppu-hblank-threshold (134 -> 135): the threshold dropped from 1024 to 512 master
+#   clocks flips only the $4212 guest's middle read (about horizontal 776) from clear to set, so ppu.hvboj-hblank
+#   fails on its byte-1 bit-6 assertion; the first read (about 84) and the third (about 1118) are unchanged, and
+#   s0.status-peek only masks 0x81, so neither flips.
+# Plan 61-04 (DMA-01, DMA-02, DMA-03) task 1 REMOVES sys-hdma-refuse-pattern (135 -> 134): patterns 5-7 are modelled
+#   now, so the refusal term it mutated no longer exists, and the shared eight-entry table keeps every control & 7
+#   index in bounds. sys-hdma-mode3-length is repointed at the shared table `{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}` with the
+#   re-derived set core=s0.dma-transfer,ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,
+#   ppu.hdma-indirect,ppu.hdma-guest: s0.dma-transfer loops all eight patterns and fails at its mode-3 third byte, and
+#   the six HDMA cases are the old set unchanged.
+# Plan 61-04 (DMA-01, DMA-02, DMA-03) task 2 adds sys-hdma-midframe-latch (134 -> 135), the one-for-one replacement for
+#   the removed pattern-refusal row, so the count is preserved. The live $43n0 read applies the mid-frame pattern-5
+#   rewrite at once and kills ppu.hdma-midframe-dmap only (the checked line writes 0x34,0x35,0x34,0x35 instead of the
+#   latched 0x34,0x34,0x35,0x35; the frame-boundary control is unchanged). The three extended sets were re-derived by
+#   hand from the new case's log-count and offset assertions: sys-hdma-mode3-length (two bytes on the checked line),
+#   sys-hdma-init-start (the wrong address reads the zeroed 0x1010 counter and ends the channel) and sys-hdma-repeat-bit
+#   (0x8A without the repeat flag transfers on line 0 only); sys-hdma-indirect-step and sys-hdma-zero-ends are unchanged
+#   (the case is direct and its checked line is inside the ten-line block, before the terminator).
+# Review fix WR-01 adds sys-hdma-indirect-latch (135 -> 136): snes_hdma_next_entry reads the live $43n0 indirect bit
+#   instead of the frame-start latched control, killed by ppu.hdma-indirect-latch only. Five existing rows gain the new
+#   case in their declared sets (repeat-bit, init-start, indirect-step, mode3-length, midframe-latch); the derivation is
+#   in checks/mutants.tsv.
+EXPECT_MUTANTS=136
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

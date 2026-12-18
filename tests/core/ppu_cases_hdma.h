@@ -48,16 +48,18 @@ static superfriendo_core_snes *hdma_pattern_run(uint32_t dmap, uint8_t **image) 
   return snes;
 }
 
-/* Transfer patterns 0-4: the B-bus registers written, in order, are the hand-derived offsets from $2134. */
+/* Transfer patterns 0-7: the B-bus registers written, in order, are the hand-derived offsets from $2134.
+ * Patterns 6 and 7 are aliases of 2 and 3 (same offsets, same byte count). */
 static void case_ppu_hdma_patterns(void) {
-  /* pattern: offsets  0: 0 | 1: 0,1 | 2: 0,0 | 3: 0,0,1,1 | 4: 0,1,2,3 ; data bytes A1..A4 in table order */
-  static const uint32_t length[5] = {1u, 2u, 2u, 4u, 4u};
-  static const uint32_t offsets[5][4] = {{0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}, {0u, 1u, 2u, 3u}};
+  /* pattern: offsets  0: 0 | 1: 0,1 | 2: 0,0 | 3: 0,0,1,1 | 4: 0,1,2,3 | 5: 0,1,0,1 | 6: 0,0 | 7: 0,0,1,1 ; data A1..A4 in table order */
+  static const uint32_t length[8] = {1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u};
+  static const uint32_t offsets[8][4] = {{0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u},
+                                         {0u, 1u, 2u, 3u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}};
   uint32_t mode;
   uint32_t i;
   uint8_t *image;
   superfriendo_core_snes *snes;
-  for (mode = 0u; mode < 5u; mode++) {
+  for (mode = 0u; mode < 8u; mode++) {
     superfriendo_core_sys *s;
     snes = hdma_pattern_run(mode, &image);
     s = &snes->state;
@@ -83,22 +85,170 @@ static void case_ppu_hdma_patterns(void) {
   CHECK(hdma_last_reg(&snes->state, 2u) == 0x35u);
   free(snes);
   free(image);
-  /* Refusals: pattern 5 and the B-to-A direction bit write nothing. */
-  for (mode = 5u; mode < 7u; mode++) {
-    uint32_t before;
-    uint32_t dmap = mode == 5u ? 5u : 0x83u;
-    snes = hdma_machine(&image);
-    snes->state.wram[0x1000u] = 0x01u;
-    snes->state.wram[0x1001u] = 0xA1u;
-    hdma_regs(&snes->state, 0u, dmap, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
-    iow(&snes->state, 0x420Cu, 0x01u);
-    ppu_run_frames(&snes->state, 1u);
-    before = snes->state.snes_ppu_log_count;
-    ppu_run_frames(&snes->state, 2u);
-    CHECK(snes->state.snes_ppu_log_count == before);
-    free(snes);
-    free(image);
+}
+
+/* The B-to-A direction bit (DMAP bit 7) is a tested refusal: the channel ends at frame start and nothing is written.
+ * Non-vacuity is carried by ppu.hdma-patterns, which runs the same one-line table with the direction bit clear and
+ * sees four pattern-3 writes; this control repeats that shape and requires the write count to advance. */
+static void case_ppu_hdma_btoa(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = hdma_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t before;
+  s->wram[0x1000u] = 0x01u;
+  s->wram[0x1001u] = 0xA1u;
+  hdma_regs(s, 0u, 0x83u, 0x34u, 0x1000u, 0x7Eu, 0x7Eu); /* DMAP $83: pattern 3, direction B-to-A */
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 1u);
+  before = s->snes_ppu_log_count;
+  ppu_run_frames(s, 2u);
+  CHECK(s->snes_ppu_log_count == before);
+  free(snes);
+  free(image);
+  /* Control: the same table with the direction bit clear writes, so the silence above is the refusal. */
+  snes = hdma_machine(&image);
+  s = &snes->state;
+  s->wram[0x1000u] = 0x01u;
+  s->wram[0x1001u] = 0xA1u;
+  hdma_regs(s, 0u, 0x03u, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 1u);
+  before = s->snes_ppu_log_count;
+  ppu_run_frames(s, 2u);
+  CHECK(s->snes_ppu_log_count > before);
+  free(snes);
+  free(image);
+}
+
+/* The mid-frame $43n0 guard: the DMAP control is latched at frame start, so a hostile mid-frame rewrite to pattern 5
+ * changes nothing until the next frame start. Channel 0 runs pattern 3 (BBAD $34; offsets 0,0,1,1 -> registers
+ * $34,$34,$35,$35) from a repeat table of ten lines, so the checked line (line 3, inside the block) transfers four
+ * bytes. The direct data pointer advances four bytes per transfer and has passed the A1..A4 row by line 3, so the
+ * assertion covers the offsets and the four-write count, never the data values. 0x1010 is cleared so the wrong-start
+ * mutant (which reads its counter there, 0x10 from the high byte of the start) ends the channel instead of transferring. */
+static void case_ppu_hdma_midframe_dmap(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = hdma_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t before;
+  uint32_t i;
+  s->wram[0x1000u] = 0x8Au; /* repeat, ten lines */
+  s->wram[0x1001u] = 0xA1u;
+  s->wram[0x1002u] = 0xA2u;
+  s->wram[0x1003u] = 0xA3u;
+  s->wram[0x1004u] = 0xA4u;
+  s->wram[0x1005u] = 0x00u;
+  s->wram[0x1010u] = 0x00u;
+  hdma_regs(s, 0u, 0x03u, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * 2u) == SUPERFRIENDO_RUN_TARGET);
+  CHECK(s->snes_line >= 1u && s->snes_line <= 222u);
+  before = s->snes_ppu_log_count;
+  iow(s, 0x4300u, 0x05u); /* hostile mid-frame rewrite to pattern 5 */
+  CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS) == SUPERFRIENDO_RUN_TARGET);
+  CHECK(s->snes_ppu_log_count == before + 4u);
+  for (i = 0u; i < 4u; i++) {
+    uint32_t want = i < 2u ? 0x34u : 0x35u; /* latched pattern 3 offsets 0,0,1,1 */
+    if (hdma_last_reg(s, 4u - i) != want)
+      case_failf("mid-frame latched write %u expected reg %02x got %02x", (unsigned)i, (unsigned)want, (unsigned)hdma_last_reg(s, 4u - i));
   }
+  free(snes);
+  free(image);
+  /* Control: the same rewrite at a frame boundary (after line 0, before the next frame start) takes effect next
+   * frame, where the writes follow pattern 5's offsets 0,1,0,1 ($34,$35,$34,$35). */
+  snes = hdma_machine(&image);
+  s = &snes->state;
+  s->wram[0x1000u] = 0x8Au;
+  s->wram[0x1001u] = 0xA1u;
+  s->wram[0x1002u] = 0xA2u;
+  s->wram[0x1003u] = 0xA3u;
+  s->wram[0x1004u] = 0xA4u;
+  s->wram[0x1005u] = 0x00u;
+  s->wram[0x1010u] = 0x00u;
+  hdma_regs(s, 0u, 0x03u, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  iow(s, 0x4300u, 0x05u); /* after frame 3's line 0, before frame 4's start */
+  ppu_run_frames(s, 1u);
+  for (i = 0u; i < 4u; i++) {
+    uint32_t want = (i & 1u) == 0u ? 0x34u : 0x35u; /* pattern 5 offsets 0,1,0,1 */
+    if (hdma_last_reg(s, 4u - i) != want)
+      case_failf("frame-boundary rewrite write %u expected reg %02x got %02x", (unsigned)i, (unsigned)want, (unsigned)hdma_last_reg(s, 4u - i));
+  }
+  free(snes);
+  free(image);
+}
+
+/* The frame-start DMAP latch governs the entry parse, not only the per-line pattern: the indirect bit (DMAP bit 6)
+ * decides in snes_hdma_next_entry whether the next entry is a counter byte alone (direct) or a counter plus a
+ * two-byte data address (indirect). A mid-frame $43n0 rewrite that flips bit 6 must not move that parse.
+ * Primary: a direct channel (DMAP $03) runs a three-line repeat block of RED at $1000 (one 4-byte data set per
+ * line), then a one-line block at $100D whose four data bytes are GREEN. The rewrite to $43 lands after line 1; at
+ * line 2's end the latched $03 reads the $100D counter and takes the four table bytes $100E-$1011 (00 00 E0 03) for
+ * line 3. A live $43 read instead parses $100E-$100F as an indirect address ($0000) and line 3 writes four zero
+ * bytes from $7E:0000. */
+static void case_ppu_hdma_indirect_latch(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = hdma_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t at = 0x1000u;
+  uint32_t i;
+  s->wram[at++] = 0x83u; /* three lines, repeat */
+  for (i = 0u; i < 3u; i++) {
+    s->wram[at++] = 0x00u; s->wram[at++] = 0x00u; s->wram[at++] = COL_RED & 0xFFu; s->wram[at++] = COL_RED >> 8;
+  }
+  s->wram[at++] = 0x01u; /* one line, no repeat */
+  s->wram[at++] = 0x00u; s->wram[at++] = 0x00u; s->wram[at++] = COL_GREEN & 0xFFu; s->wram[at++] = COL_GREEN >> 8;
+  s->wram[at++] = 0x00u;
+  hdma_regs(s, 0u, 0x03u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS) == SUPERFRIENDO_RUN_TARGET);
+  iow(s, 0x4300u, 0x43u); /* hostile mid-frame rewrite: indirect bit set, the latched $03 still governs */
+  CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * 2u) == SUPERFRIENDO_RUN_TARGET);
+  /* line 2 keeps the repeat block's third RED set, line 3 takes the latched-direct GREEN set; four writes each */
+  for (i = 0u; i < 4u; i++) {
+    uint32_t want_red = i < 2u ? 0x00u : (i == 2u ? (COL_RED & 0xFFu) : (COL_RED >> 8));
+    uint32_t want = i < 2u ? 0x00u : (i == 2u ? (COL_GREEN & 0xFFu) : (COL_GREEN >> 8));
+    if (hdma_last_value(s, 8u - i) != want_red)
+      case_failf("latched direct line 2 byte %u expected %02x got %02x", (unsigned)i, (unsigned)want_red, (unsigned)hdma_last_value(s, 8u - i));
+    if (hdma_last_value(s, 4u - i) != want)
+      case_failf("latched direct line 3 byte %u expected %02x got %02x", (unsigned)i, (unsigned)want, (unsigned)hdma_last_value(s, 4u - i));
+  }
+  free(snes);
+  free(image);
+  /* Control: start indirect ($43) and rewrite $4300 to direct ($03) mid-frame. The latched $43 still reads the
+   * two-byte address at $1004-$1005 ($3000) at line 2's end, so line 3 writes the GREEN set at $7E:3000. A live $03
+   * read would instead take the four table bytes $1004-$1007 (00 30 00 00) for line 3. */
+  snes = hdma_machine(&image);
+  s = &snes->state;
+  s->wram[0x1000u] = 0x83u;
+  s->wram[0x1001u] = 0x00u;
+  s->wram[0x1002u] = 0x20u; /* indirect data at $7E:2000 */
+  s->wram[0x1003u] = 0x01u;
+  s->wram[0x1004u] = 0x00u;
+  s->wram[0x1005u] = 0x30u; /* indirect data at $7E:3000 */
+  s->wram[0x1006u] = 0x00u;
+  for (i = 0u; i < 3u; i++) {
+    s->wram[0x2000u + i * 4u] = 0x00u; s->wram[0x2001u + i * 4u] = 0x00u;
+    s->wram[0x2002u + i * 4u] = COL_RED & 0xFFu; s->wram[0x2003u + i * 4u] = COL_RED >> 8;
+  }
+  s->wram[0x3000u] = 0x00u; s->wram[0x3001u] = 0x00u;
+  s->wram[0x3002u] = COL_GREEN & 0xFFu; s->wram[0x3003u] = COL_GREEN >> 8;
+  hdma_regs(s, 0u, 0x43u, 0x21u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 3u);
+  CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS) == SUPERFRIENDO_RUN_TARGET);
+  iow(s, 0x4300u, 0x03u); /* hostile mid-frame rewrite: indirect bit clear, the latched $43 still governs */
+  CHECK(superfriendo_core_sys_run(s, s->clock + (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * 2u) == SUPERFRIENDO_RUN_TARGET);
+  for (i = 0u; i < 4u; i++) {
+    uint32_t want = i < 2u ? 0x00u : (i == 2u ? (COL_GREEN & 0xFFu) : (COL_GREEN >> 8));
+    if (hdma_last_value(s, 4u - i) != want)
+      case_failf("latched indirect line 3 byte %u expected %02x got %02x", (unsigned)i, (unsigned)want, (unsigned)hdma_last_value(s, 4u - i));
+  }
+  free(snes);
+  free(image);
 }
 
 /* Line counter and repeat bit through the picture: backdrop colour per line from a CGRAM table (pattern 3 writes
