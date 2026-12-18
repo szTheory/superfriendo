@@ -208,8 +208,23 @@
 #   sys-math-half-fixed-skipped (pins MR-C1: half also needs CGWSEL bit 1, the 09-CONTEXT reading): ppu.math-half (both sub-cases),
 #     ppu.math-half-fixed (a) and ppu.math-clip-black (its CGWSEL 0 control). Not ppu.math-clamp (31 either way) and not the subscreen
 #     cases (CGWSEL bit 1 is set there; the transparent and window cases never halve).
+# Phase 61 plan 61-05 (close-out: the two stale declared sets recorded in the phase's deferred-items file):
+#   The required lane runs this table as two shards with `--exclude-prefix cart.,sram.`, so a declared set can name
+#   only cases that run there: a row that declares an excluded case is refused by `mutants.excluded-declared`.
+#   bus-double-charge (every read advances the clock twice) gains the two Phase 61 cases that assert read clocks:
+#     ppu.slhv-latch (61-01: exact OPHCT/OPVCT values after a 6-clock read cost) and ppu.hvboj-hblank (61-03: the
+#     guest's three $4212 reads land on hand-derived clocks). Both were added after this row's set was last derived,
+#     so the required-lane run reported them as observed-not-declared until this edit.
+#   cpu-rep-operand-addr (REP reads its immediate at PC instead of PC+1): unchanged. Its observed set under the
+#     required-lane exclusion is exactly the declared three cases; the extra kills are cart.hirom-guest-fail,
+#     cart.hirom-guest-pass, cart.size-copier, cart.size-mirror, sram.guest-controls, sram.guest-fail and
+#     sram.guest-power-cycle, all removed by --exclude-prefix and therefore undeclarable in this row.
+#   Consequence, recorded so it is not re-opened as a defect: an UNFILTERED sweep of this table reports the excluded
+#   kills as mismatches for these two rows (bus-double-charge additionally kills sram.guest-controls, sram.guest-fail
+#   and sram.guest-power-cycle). The required-lane sharded run is the gating instrument; the exclusion exists so the
+#   cart./sram. cases and their 4 MiB images stay out of the sweep (docs/checks.md, Phase 12 mutant harness).
 id	file	old	new	expect
-bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt,trace.read-first-instruction,trace.read-window
+bus-double-charge	c/core/bus.inc	  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	  s->clock += (uint64_t)cost;  bus_trace(s, start, a, pins & ~SUPERFRIENDO_PIN_WR, w1, cost, stall);	core=bus.cpu-open-bus-lda,bus.flat-costs,bus.flat-nomem-read,bus.hold-basic,bus.hold-monotone,bus.idle-nomem,bus.trace-overflow-sticky,bus.trace-record,bus.unmapped-read,bus.unmapped-table,cpu.hand-abs-x-bank-carry,cpu.hand-dl-extra-cycle,cpu.hand-dp-nowrap-long,cpu.hand-dp-nowrap-long-y,cpu.hand-dp-wrap-ind,cpu.hand-dp-wrap-ind-y,cpu.hand-dp-wrap-x-ind,cpu.hand-dp-x-page-wrap,cpu.hand-index-io-cycle,ppu.hvboj-hblank,ppu.slhv-latch,s0.frame-guest-modes,s0.status-peek,s0.view-state,sched.stall-baseline,sched.stall-a,sched.stall-b,sched.stall-c,sched.inject-mid-instruction,sched.wai-idle,sched.stp-halt,trace.read-first-instruction,trace.read-window
 bus-ignore-hold	c/core/bus.inc	  if (s->hold_until > s->clock) return s->hold_until;	  if (0u) return s->hold_until;	core=bus.hold-basic,bus.hold-no-latch-effect,bus.stall-width,sched.stall-a,sched.stall-b,sched.inject-mid-instruction,sched.hold-during-wai
 bus-alias-ppu1-cpu	c/core/bus.inc	  if (src == SUPERFRIENDO_SRC_PPU1) return s->latch_ppu1 & 0xFFu;	  if (src == SUPERFRIENDO_SRC_PPU1) return s->latch_cpu & 0xFFu;	core=bus.merge
 bus-driven-ff-unmapped	c/core/bus.inc	  return 0u; /* no device, or a write-only register: undriven */	  return 0xFF00u; /* no device, or a write-only register: undriven */	core=bus.cpu-open-bus-lda,bus.latch-owners,bus.memsel,bus.peek-no-effect,bus.unmapped-read,bus.unmapped-table,cpu.hand-reset-reads-not-writes,cpu.hand-reset-registers,s0.view-state
