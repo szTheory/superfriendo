@@ -279,7 +279,8 @@ Revisit the quantum if a coprocessor requires two drivers interleaved within one
 
 The Phase 3 paragraph above is historical. The source-built S0 guest's 6,144-byte event transfer is an
 incrementing transfer (control `$40`: mode 0, address-adjust bits 4-3 = `00`; bit 6 is set and is HDMA-indirect
-only, so general DMA ignores it). It crosses the first V-Blank while the CPU is held, and A1T returns to `$FFFE`
+only, so general DMA ignores it). It crosses the first V-Blank while the CPU is held and its A1T ends at `$1AFF`
+(`$02FF + 6,144`). Separately, the `s0.dma-boundary` zero-count (65,536-byte) transfer returns A1T to `$FFFE`
 because 65,536 increments wrap the 16-bit offset.
 
 ## Deviations
