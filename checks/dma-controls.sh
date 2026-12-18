@@ -81,7 +81,7 @@ if [ "$CONTROL" = 1 ]; then
     echo "FAIL-REASON: dma.controls no-failure the unpatched image ran clean although a failure was declared"
     exit 1
   fi
-  echo "FAIL-REASON: dma.controls wrong-reason the unpatched image did not pass (exit $rc)"
+  echo "FAIL-REASON: dma.controls.wrong-reason the unpatched image did not pass (exit $rc)"
   exit 1
 fi
 
