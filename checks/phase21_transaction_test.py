@@ -5480,8 +5480,18 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertIsNotNone(commit, "provenance must record the exact source commit")
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
         # The Phase 62 record carries the live TESTED_MODULE_SHA256 and the
-        # superseded Phase 57 literal.
-        self.assertIn(owner_module.TESTED_MODULE_SHA256, document)
+        # superseded Phase 57 literal. The pin must be a full 64-hex value and
+        # appear as the exact module_sha256 field of the ARTIFACT-IDENTITY line,
+        # not merely as a substring of the document.
+        self.assertRegex(owner_module.TESTED_MODULE_SHA256, r"^[0-9a-f]{64}$")
+        artifact_identity = re.search(r"^ARTIFACT-IDENTITY: .*$", document, re.MULTILINE)
+        self.assertIsNotNone(
+            artifact_identity, "provenance must record the ARTIFACT-IDENTITY line"
+        )
+        self.assertIn(
+            f"module_sha256={owner_module.TESTED_MODULE_SHA256}",
+            artifact_identity.group(0),
+        )
         self.assertIn("package_manifest_sha256", document)
         self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
         self.assertIn(
