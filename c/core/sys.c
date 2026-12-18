@@ -2817,7 +2817,14 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
   if (row == 5u) {
     if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
-    if (reg == 0x4212u) return ((s->snes_vblank & 1u) << 7) | ((s->snes_auto_busy & 1u) << 0) | 0x8100u;
+    if (reg == 0x4212u) { /* $4212: H/V blank flags and auto-joypad busy (plan 61-03; BEAM-04) */
+      /* H-blank is the stated line-granular model rule: the last 340 master clocks of the 1364-clock line
+       * (snes_horizontal >= 1024 = the visible width * 4), evaluated from the settled beam and never derived
+       * from snes_vblank. 0xC100 drives bits 7, 6 and 0; appending 0x8140 would set value bit 6 and leave it
+       * undriven under the value | driven << 8 encoding. */
+      uint32_t hblank = s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 4u) ? 1u : 0u;
+      return ((s->snes_vblank & 1u) << 7) | (hblank << 6) | ((s->snes_auto_busy & 1u) << 0) | 0xC100u;
+    }
     if (reg == 0x4214u) return (s->snes_rddiv & 0xFFu) | 0xFF00u;
     if (reg == 0x4215u) return ((s->snes_rddiv >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x4216u) return (s->snes_rdmpy & 0xFFu) | 0xFF00u;

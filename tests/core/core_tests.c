@@ -4021,14 +4021,14 @@ static void case_s0_status_peek(void) {
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
   if (SUPERFRIENDO_BUS_DRIVEN(peek) != 0x80u || (SUPERFRIENDO_BUS_BYTE(peek) & 0x80u) != 0u)
     case_failf("pre-event NMI peek expected driven=80 flag=0, got pack=%08x", (unsigned)peek);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0x81u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0xC1u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
   read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == event && s->snes_vblank == 1u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && SUPERFRIENDO_BUS_BYTE(read) == 0xB5u);
   after = superfriendo_core_bus_peek(s, 0x004210u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(after) == 0x80u && (SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
   vblank_peek = superfriendo_core_bus_peek(s, 0x004212u);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0x81u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0xC1u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
   CHECK(s->latch_cpu == 0xB5u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
   CHECK(s->nmi_edge_at == event); /* reading status clears the flag, not an already latched NMI edge */
   superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
@@ -5485,6 +5485,7 @@ static const case_entry g_cases[] = {
     {"ppu.oam-port", case_ppu_oam_port},
     {"ppu.slhv-latch", case_ppu_slhv_latch},
     {"ppu.ophct-opvct", case_ppu_ophct_opvct},
+    {"ppu.hvboj-hblank", case_ppu_hvboj_hblank},
     {"ppu.stat77", case_ppu_stat77},
     {"ppu.stat78", case_ppu_stat78},
     {"ppu.write-log", case_ppu_write_log},
