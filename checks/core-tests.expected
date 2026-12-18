@@ -247,8 +247,10 @@ ppu.obj-rangeover
 ppu.obj-rotation
 ppu.obj-select
 ppu.obj-timeover
+ppu.ophct-opvct
 ppu.scroll
 ppu.setini
+ppu.slhv-latch
 ppu.vmain-remap
 ppu.window-edges
 ppu.window-empty

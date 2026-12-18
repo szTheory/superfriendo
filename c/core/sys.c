@@ -2450,6 +2450,15 @@ static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t
     if (reg == 0x213Bu) s->snes_ppu_read_pending = s->snes_ppu_cgram_read_high == 0u ? 3u : 4u;
     else if (reg == 0x2138u) s->snes_ppu_read_pending = 5u;
     else if (reg == 0x2180u) s->snes_ppu_read_pending = 6u; /* WRAM data port: post-increment after the read (plan 49-01) */
+    else if (reg == 0x2137u) { /* $2137: latch the current H/V pair once on the 0-to-1 transition (plan 61-01) */
+      if (((s->snes_ppu_beam >> 18) & 1u) == 0u) {
+        uint32_t h = (s->snes_horizontal >> 2) & 0x1FFu;
+        uint32_t v = (uint32_t)s->snes_line & 0x1FFu;
+        s->snes_ppu_beam = (s->snes_ppu_beam & ~0x3FFFFu) | (h | (v << 9) | (1u << 18));
+      }
+    } else if (reg == 0x213Cu) s->snes_ppu_read_pending = 8u; /* $213C: OPHCT byte selected by bit 19 */
+    else if (reg == 0x213Du) s->snes_ppu_read_pending = 9u; /* $213D: OPVCT byte selected by bit 20 */
+    else if (reg == 0x213Fu) s->snes_ppu_read_pending = 7u; /* $213F: clear the latch and selectors after sampling */
   }
 }
 
@@ -2474,6 +2483,9 @@ static void snes_after_access(superfriendo_core_sys *s) {
     s->snes_ppu_cgram_addr = (s->snes_ppu_cgram_addr + 1u) & 0xFFu;
   }
   else if (s->snes_ppu_read_pending == 6u) s->snes_wram_port_addr = (s->snes_wram_port_addr + 1u) & 0x1FFFFu;
+  else if (s->snes_ppu_read_pending == 8u) s->snes_ppu_beam ^= (1u << 19); /* $213C toggles the OPHCT byte selector */
+  else if (s->snes_ppu_read_pending == 9u) s->snes_ppu_beam ^= (1u << 20); /* $213D toggles the OPVCT byte selector */
+  else if (s->snes_ppu_read_pending == 7u) s->snes_ppu_beam &= ~((1u << 18) | (1u << 19) | (1u << 20)); /* $213F clears the latch and selectors */
   s->snes_ppu_read_pending = 0u;
 }
 
@@ -2754,6 +2766,12 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
       uint32_t byte_addr = (s->snes_ppu_cgram_addr & 0xFFu) * 2u + (s->snes_ppu_cgram_read_high != 0u ? 1u : 0u);
       if (s->snes_ppu_cgram_read_high != 0u) return (uint32_t)(s->snes_cgram[byte_addr] & 0x7Fu) | 0x7F00u;
       return (uint32_t)s->snes_cgram[byte_addr] | 0xFF00u;
+    }
+    if (reg == 0x213Cu || reg == 0x213Du) { /* $213C/$213D: the latched counter byte selected by bit 19/20 (plan 61-01) */
+      uint32_t sel = (reg == 0x213Cu) ? 19u : 20u;
+      uint32_t counter = (reg == 0x213Cu) ? (s->snes_ppu_beam & 0x1FFu) : ((s->snes_ppu_beam >> 9) & 0x1FFu);
+      if (((s->snes_ppu_beam >> sel) & 1u) == 0u) return (counter & 0xFFu) | 0xFF00u;
+      return ((counter >> 8) & 1u) | 0xFF00u;
     }
   }
   if (row == 4u && reg == 0x4016u) {

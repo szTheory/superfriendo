@@ -5176,6 +5176,7 @@ static void case_s0_timeline_overflow(void) {
 #include "ppu_cases_window.h"
 #include "ppu_cases_math.h"
 #include "ppu_cases_m7.h"
+#include "ppu_cases_status.h"
 #include "ppu_cases_classb.h"
 #include "ppu_cases_modes23.h"
 #include "ppu_cases_modes45.h"
@@ -5481,6 +5482,8 @@ static const case_entry g_cases[] = {
     {"ppu.obj-rotation", case_ppu_obj_rotation},
     {"ppu.obj-timeover", case_ppu_obj_timeover},
     {"ppu.oam-port", case_ppu_oam_port},
+    {"ppu.slhv-latch", case_ppu_slhv_latch},
+    {"ppu.ophct-opvct", case_ppu_ophct_opvct},
     {"ppu.write-log", case_ppu_write_log},
     {"ppu.irq-raster", case_ppu_irq_raster},
     {"ppu.hdma-patterns", case_ppu_hdma_patterns},
