@@ -125,6 +125,7 @@ power.splitmix-published
 power.wram-not-zero-seed0
 ppu.class-a-remap
 ppu.forceblank-bright
+ppu.hdma-btoa
 ppu.hdma-channels
 ppu.hdma-counter
 ppu.hdma-guest

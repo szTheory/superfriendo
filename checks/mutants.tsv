@@ -390,8 +390,10 @@ sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 
 #     COLDATA write 0x6E) and m7-hdma-lines (A = 0x0A6E at line 0): all eight.
 #   sys-hdma-indirect-step (indirect entry advances the table address by 1, not 2): only ppu.hdma-indirect has an indirect table: the next
 #     counter is read at 0x1002 (0x20, then the pointer 0x8C00 from 0x1003-4), so after the run the pointer is 0x8C04, not 0x2008.
-#   sys-hdma-mode3-length (pattern 3 writes 2 bytes, not 4): the cases with DMAP & 7 = 3: patterns (mode 3 expects four writes), counter,
-#     linecount, channels, indirect (0x43) and guest (colour data never written). Not math bands (pattern 0) and m7 lines (pattern 2).
+#   sys-hdma-mode3-length (pattern 3 writes 2 bytes, not 4; plan 61-04 repoints the row at the shared eight-entry table
+#     `{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}`): the general-DMA case s0.dma-transfer loops all eight patterns and fails at its
+#     mode-3 third byte; the HDMA cases with DMAP & 7 = 3 are patterns (mode 3 expects four writes), counter, linecount,
+#     channels, indirect (0x43) and guest (colour data never written). Not math bands (pattern 0) and m7 lines (pattern 2).
 #   sys-hdma-zero-ends (a zero counter no longer ends the channel: it transfers the bytes after the terminator once and idles 127 lines).
 #     Classified case by case by when the terminator is reached and what is observed afterwards, using the fill bytes above:
 #     ppu.hdma-counter FAILS (the no-repeat control reads a zero counter at line 8: bytes 0x100B..0x100E = 00 00 7C 00 set CGRAM[0] = 0x007C
@@ -402,8 +404,10 @@ sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 
 #     is at line 1 and the last writes are line 0's), ppu.hdma-linecount (both tables end exactly at line 223, after the last visible line),
 #     ppu.hdma-channels (the channel 0 terminator transfer at line 1 writes CGRAM[0x9C], channel 1's at line 10 is below the probes at
 #     lines 0 and 5), ppu.m7-hdma-lines (the terminator is at the end of line 7, probes are at lines 2 to 5). Row kept, no replacement.
-#   sys-hdma-refuse-pattern (pattern 4 refused as well): ppu.hdma-patterns only (mode 4 expects four writes). `> 5u` was not used: pattern 5
-#     would index k_snes_hdma_length[5], out of bounds in the mutant build; pattern 5 and the direction bit refusals are already asserted.
+#   The old pattern-refusal row (pattern 4 refused as well) is REMOVED by plan 61-04: patterns 5-7 are modelled now, so the
+#     `(s->snes_dma_regs[c][0] & 7u) > 4u` term it mutated no longer exists; the old `> 5u` note is moot because the shared
+#     eight-entry table makes every `control & 7` index in bounds. The count drops 135 -> 134 here; plan 61-04 task 2 adds
+#     sys-hdma-midframe-latch as its one-for-one replacement.
 #   sys-render-forceblank (the forced-blank test removed from the render condition): ppu.forceblank-bright only (INIDISP 0x8F and 0x87
 #     render red and 14 instead of black). Every other forced-blank write is INIDISP 0x80, brightness 0, black either way: a new case was
 #     required, otherwise this row would have been equivalent against the existing cases.
@@ -418,9 +422,8 @@ sys-m7-oob-low	c/core/sys.c	px < 0 ||	px < -1 ||	core=ppu.m7-floor-neg,ppu.m7-fl
 sys-hdma-repeat-bit	c/core/sys.c	(counter & 0x80u) != 0u ? 2u : 0u	(counter & 0x40u) != 0u ? 2u : 0u	core=ppu.hdma-counter,ppu.hdma-indirect,ppu.hdma-linecount
 sys-hdma-init-start	c/core/sys.c	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][2];	s->snes_dma_regs[c][8] = s->snes_dma_regs[c][3];	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest,ppu.math-hdma-bands,ppu.m7-hdma-lines
 sys-hdma-indirect-step	c/core/sys.c	at = (at + 2u) & 0xFFFFu;	at = (at + 1u) & 0xFFFFu;	core=ppu.hdma-indirect
-sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u}	{1u, 2u, 2u, 2u, 4u}	core=ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest
+sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}	{1u, 2u, 2u, 2u, 4u, 4u, 2u, 4u}	core=s0.dma-transfer,ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,ppu.hdma-indirect,ppu.hdma-guest
 sys-hdma-zero-ends	c/core/sys.c	if (counter == 0u) {	if (counter == 0xFFu) {	core=ppu.hdma-counter,ppu.hdma-guest,ppu.math-hdma-bands,ppu.hdma-indirect
-sys-hdma-refuse-pattern	c/core/sys.c	(s->snes_dma_regs[c][0] & 7u) > 4u	(s->snes_dma_regs[c][0] & 7u) > 3u	core=ppu.hdma-patterns
 sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u	brightness != 0u	core=ppu.forceblank-bright
 # Plan 11-04 (Phase 11 snapshot mutants, STA-01; DEV2-M7: 89 mutants plus `none` after this plan, named ceiling 91). Rows mutate a value or a
 #   guard condition of one uniquely named line of c/core/snap.inc (or one snapshot writer line of c/core/sys.c) and never delete a loop (a

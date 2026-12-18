@@ -152,7 +152,13 @@ EXCLUDED_COUNT=0
 #   clocks flips only the $4212 guest's middle read (about horizontal 776) from clear to set, so ppu.hvboj-hblank
 #   fails on its byte-1 bit-6 assertion; the first read (about 84) and the third (about 1118) are unchanged, and
 #   s0.status-peek only masks 0x81, so neither flips.
-EXPECT_MUTANTS=135
+# Plan 61-04 (DMA-01, DMA-02, DMA-03) task 1 REMOVES sys-hdma-refuse-pattern (135 -> 134): patterns 5-7 are modelled
+#   now, so the refusal term it mutated no longer exists, and the shared eight-entry table keeps every control & 7
+#   index in bounds. sys-hdma-mode3-length is repointed at the shared table `{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}` with the
+#   re-derived set core=s0.dma-transfer,ppu.hdma-patterns,ppu.hdma-counter,ppu.hdma-linecount,ppu.hdma-channels,
+#   ppu.hdma-indirect,ppu.hdma-guest: s0.dma-transfer loops all eight patterns and fails at its mode-3 third byte, and
+#   the six HDMA cases are the old set unchanged.
+EXPECT_MUTANTS=134
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {

@@ -460,7 +460,7 @@ static uint32_t snap_device_words_ok(const uint8_t *src) {
   if (snap_get32(src, SNAP_O_snes_wrmpya) > 0xFFu || snap_get32(src, SNAP_O_snes_wrdiv) > 0xFFFFu ||
       snap_get32(src, SNAP_O_snes_rddiv) > 0xFFFFu || snap_get32(src, SNAP_O_snes_rdmpy) > 0xFFFFu) return 0u;
   if (snap_get32(src, SNAP_O_snes_hdma_enable) > 0xFFu ||
-      snap_words_le(src, SNAP_O_snes_hdma_state, SUPERFRIENDO_SNES_DMA_CHANNELS, 3u) == 0u) return 0u;
+      snap_words_le(src, SNAP_O_snes_hdma_state, SUPERFRIENDO_SNES_DMA_CHANNELS, 0xFF03u) == 0u) return 0u;
   /* every audio sample needs at least 512 clocks of elapsed time (4000 samples per 2684659 clocks), so the total cannot exceed the clock */
   if (snap_get64(src, SNAP_O_snes_audio_samples_total) > snap_get64(src, SNAP_O_clock)) return 0u;
   return 1u;

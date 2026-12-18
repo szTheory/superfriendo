@@ -48,16 +48,18 @@ static superfriendo_core_snes *hdma_pattern_run(uint32_t dmap, uint8_t **image) 
   return snes;
 }
 
-/* Transfer patterns 0-4: the B-bus registers written, in order, are the hand-derived offsets from $2134. */
+/* Transfer patterns 0-7: the B-bus registers written, in order, are the hand-derived offsets from $2134.
+ * Patterns 6 and 7 are aliases of 2 and 3 (same offsets, same byte count). */
 static void case_ppu_hdma_patterns(void) {
-  /* pattern: offsets  0: 0 | 1: 0,1 | 2: 0,0 | 3: 0,0,1,1 | 4: 0,1,2,3 ; data bytes A1..A4 in table order */
-  static const uint32_t length[5] = {1u, 2u, 2u, 4u, 4u};
-  static const uint32_t offsets[5][4] = {{0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}, {0u, 1u, 2u, 3u}};
+  /* pattern: offsets  0: 0 | 1: 0,1 | 2: 0,0 | 3: 0,0,1,1 | 4: 0,1,2,3 | 5: 0,1,0,1 | 6: 0,0 | 7: 0,0,1,1 ; data A1..A4 in table order */
+  static const uint32_t length[8] = {1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u};
+  static const uint32_t offsets[8][4] = {{0u, 0u, 0u, 0u}, {0u, 1u, 0u, 0u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u},
+                                         {0u, 1u, 2u, 3u}, {0u, 1u, 0u, 1u}, {0u, 0u, 0u, 0u}, {0u, 0u, 1u, 1u}};
   uint32_t mode;
   uint32_t i;
   uint8_t *image;
   superfriendo_core_snes *snes;
-  for (mode = 0u; mode < 5u; mode++) {
+  for (mode = 0u; mode < 8u; mode++) {
     superfriendo_core_sys *s;
     snes = hdma_pattern_run(mode, &image);
     s = &snes->state;
@@ -83,22 +85,39 @@ static void case_ppu_hdma_patterns(void) {
   CHECK(hdma_last_reg(&snes->state, 2u) == 0x35u);
   free(snes);
   free(image);
-  /* Refusals: pattern 5 and the B-to-A direction bit write nothing. */
-  for (mode = 5u; mode < 7u; mode++) {
-    uint32_t before;
-    uint32_t dmap = mode == 5u ? 5u : 0x83u;
-    snes = hdma_machine(&image);
-    snes->state.wram[0x1000u] = 0x01u;
-    snes->state.wram[0x1001u] = 0xA1u;
-    hdma_regs(&snes->state, 0u, dmap, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
-    iow(&snes->state, 0x420Cu, 0x01u);
-    ppu_run_frames(&snes->state, 1u);
-    before = snes->state.snes_ppu_log_count;
-    ppu_run_frames(&snes->state, 2u);
-    CHECK(snes->state.snes_ppu_log_count == before);
-    free(snes);
-    free(image);
-  }
+}
+
+/* The B-to-A direction bit (DMAP bit 7) is a tested refusal: the channel ends at frame start and nothing is written.
+ * Non-vacuity is carried by ppu.hdma-patterns, which runs the same one-line table with the direction bit clear and
+ * sees four pattern-3 writes; this control repeats that shape and requires the write count to advance. */
+static void case_ppu_hdma_btoa(void) {
+  uint8_t *image;
+  superfriendo_core_snes *snes = hdma_machine(&image);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t before;
+  s->wram[0x1000u] = 0x01u;
+  s->wram[0x1001u] = 0xA1u;
+  hdma_regs(s, 0u, 0x83u, 0x34u, 0x1000u, 0x7Eu, 0x7Eu); /* DMAP $83: pattern 3, direction B-to-A */
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 1u);
+  before = s->snes_ppu_log_count;
+  ppu_run_frames(s, 2u);
+  CHECK(s->snes_ppu_log_count == before);
+  free(snes);
+  free(image);
+  /* Control: the same table with the direction bit clear writes, so the silence above is the refusal. */
+  snes = hdma_machine(&image);
+  s = &snes->state;
+  s->wram[0x1000u] = 0x01u;
+  s->wram[0x1001u] = 0xA1u;
+  hdma_regs(s, 0u, 0x03u, 0x34u, 0x1000u, 0x7Eu, 0x7Eu);
+  iow(s, 0x420Cu, 0x01u);
+  ppu_run_frames(s, 1u);
+  before = s->snes_ppu_log_count;
+  ppu_run_frames(s, 2u);
+  CHECK(s->snes_ppu_log_count > before);
+  free(snes);
+  free(image);
 }
 
 /* Line counter and repeat bit through the picture: backdrop colour per line from a CGRAM table (pattern 3 writes

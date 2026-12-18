@@ -5490,6 +5490,7 @@ static const case_entry g_cases[] = {
     {"ppu.stat78", case_ppu_stat78},
     {"ppu.write-log", case_ppu_write_log},
     {"ppu.irq-raster", case_ppu_irq_raster},
+    {"ppu.hdma-btoa", case_ppu_hdma_btoa},
     {"ppu.hdma-patterns", case_ppu_hdma_patterns},
     {"ppu.hdma-counter", case_ppu_hdma_counter},
     {"ppu.hdma-channels", case_ppu_hdma_channels},

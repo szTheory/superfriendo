@@ -379,7 +379,8 @@ typedef struct superfriendo_core_sys {
   uint32_t snes_ppu_mosaic;      /* $2106: bits 7-4 size-1, bits 3-0 BG1-BG4 enable; raw masked byte */
   uint32_t snes_ppu_setini;      /* $2133 raw: bit 0 screen interlace, bit 1 OBJ interlace, bit 2 overscan, bit 3 pseudo-hires, bit 6 EXTBG */
   uint32_t snes_ppu_bg4sc; /* $210A BG4SC: bits 7-2 map base, bits 1-0 map size; consumes the former PPU2 reserved word */
-  /* Plan 06-04 (D6-04): HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on this line). */
+  /* Plan 06-04 (D6-04); plan 61-04: HDMA channel enable and per-channel state (bit 0 active, bit 1 transfer on
+   * this line, bits 8-15 the frame-start DMAP control latch). */
   uint32_t snes_hdma_enable;
   uint32_t snes_hdma_state[SUPERFRIENDO_SNES_DMA_CHANNELS];
   /* Plan 49-01: the $2180-$2183 WRAM data port. snes_wram_port_addr is the 17-bit transfer address
