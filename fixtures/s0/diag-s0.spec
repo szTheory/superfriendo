@@ -60,8 +60,10 @@ pad_manual_expected=0x0a52
 pad_auto_expected=0x0a52
 
 [dma]
-# This fixed-source bus transfer crosses the first V-Blank event while the CPU
-# is held. The later tile upload uses incrementing WRAM data and validates each
+# This incrementing bus transfer (control $40: mode 0,
+# address-adjust bits 4-3 = 00; bit 6 is set and is HDMA-indirect only, so
+# general DMA ignores it) crosses the first V-Blank event while the CPU is held.
+# The later tile upload uses incrementing WRAM data and validates each
 # destination byte through the PPU read ports before setting the result bit.
 dma_event_bytes=0x1800
 dma_expected_event_bytes=0x1800

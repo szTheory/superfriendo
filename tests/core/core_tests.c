@@ -164,6 +164,38 @@ static uint8_t *load_size_image(const char *name, uint32_t *image_bytes) {
   return image;
 }
 
+/* The DMA fixtures live in their own directory (Phase 63, plan 63-01), so the S0, size and cartridge
+ * loaders are unchanged. */
+static uint8_t *load_dma_image(const char *name, uint32_t *image_bytes) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *image;
+  size_t got;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/dma-source/run-a/%s", check_out, name);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/dma-source/run-a/%s", g_root, check_out, name);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open generated DMA image %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) <= 0L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size generated DMA image %s", path);
+  }
+  image = (uint8_t *)malloc((size_t)end);
+  if (image == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading generated DMA image");
+  }
+  got = fread(image, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(image);
+    case_failf("short read of generated DMA image %s", path);
+  }
+  *image_bytes = (uint32_t)end;
+  return image;
+}
+
 /* ---- the checking read ---- */
 
 /* 0 when the pack satisfies the D-07 invariant, else a reason code:
@@ -4173,7 +4205,7 @@ static void case_s0_dma_extended_contract(void) {
     superfriendo_core_trace trace[8];
     uint32_t i;
     s->wram[0x0200u] = 0x6Du;
-    s0_dma_write_channel(s, 0u, 0x41u, 0x18u, 0x0200u, 0x7Eu, 4u); /* fixed A address */
+    s0_dma_write_channel(s, 0u, 0x09u, 0x18u, 0x0200u, 0x7Eu, 4u); /* mode 1, adjust 01 => fixed A address */
     superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
@@ -4192,7 +4224,7 @@ static void case_s0_dma_extended_contract(void) {
     uint32_t i;
     static const uint8_t descending[4] = {0xC3u, 0x3Cu, 0x5Au, 0xA5u};
     for (i = 0u; i < 4u; i++) s->wram[0x0202u - i] = descending[i];
-    s0_dma_write_channel(s, 0u, 0x21u, 0x18u, 0x0202u, 0x7Eu, 4u); /* decrement A address */
+    s0_dma_write_channel(s, 0u, 0x11u, 0x18u, 0x0202u, 0x7Eu, 4u); /* mode 1, adjust 10 => decrement A address */
     superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(s0_dma_trace_window(s, s->snes_dma_last_start, s->snes_dma_last_end, trace, 8u) == 8u);
@@ -4286,6 +4318,8 @@ static void case_s0_dma_stall(void) {
     CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->snes_nmitimen == 0x90u);
     held_pc = interrupts->pc;
     interrupts->wram[0x0400u] = 0x5Cu;
+    /* control 0x40 = mode 0, adjust 00: increment; bit 6 is HDMA-indirect only and general DMA ignores it; the
+     * zero count (65,536 bytes) is the subject, not the source step. */
     s0_dma_write_channel(interrupts, 0u, 0x40u, 0x18u, 0x0400u, 0x7Eu, 0u);
     superfriendo_core_bus_write(interrupts, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     input_at = interrupts->clock + 100u; /* This timestamp lands inside the 65,536-byte DMA hold. */
@@ -4371,7 +4405,11 @@ static void case_s0_dma_boundary(void) {
   CHECK(s->snes_dma_bytes_total == before_bytes + 10u && s->snes_dma_last_end == s->snes_dma_last_start + 80u);
   CHECK(s->snes_vram[0] == 0x11u); /* the first complete byte survives the frame yield */
 
-  /* A zero DAS count is exactly 65536 bytes; A1T wraps through $FFFF and resumes across a frame. */
+  /* control 0x40 = mode 0, adjust 00: increment. A1T returns to $FFFE because 65,536 increments wrap the 16-bit
+   * offset; a fixed source would also read $FFFE, which is why the data byte below exists. */
+  s->wram[0xFFFDu] = 0x5Au;
+  s->snes_ppu_vmain = 0x80u;
+  s->snes_ppu_vram_addr = 0u;
   s0_dma_write_channel(s, 0u, 0x40u, 0x18u, 0xFFFEu, 0x7Eu, 0u);
   superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   target = s->clock + 1000000u;
@@ -4380,6 +4418,7 @@ static void case_s0_dma_boundary(void) {
   CHECK(s->snes_dma_bytes_total == before_bytes + 10u + 65536u);
   CHECK(s->snes_dma_regs[0][2] == 0xFEu && s->snes_dma_regs[0][3] == 0xFFu);
   CHECK(s->snes_dma_regs[0][5] == 0u && s->snes_dma_regs[0][6] == 0u);
+  CHECK(s->snes_vram[0] == 0x5Au); /* the 65,536th read at $7E:FFFD survives */
 
   /* Two selected channels run in ascending priority and preserve each channel's B address. */
   s->wram[0x0300u] = 0xA1u;
@@ -5192,6 +5231,7 @@ static void case_s0_timeline_overflow(void) {
 #include "region_cases.h"
 #include "size_cases.h"
 #include "header_cases.h"
+#include "dma_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
@@ -5349,6 +5389,10 @@ static const case_entry g_cases[] = {
     {"s0.dma-transfer", case_s0_dma_transfer},
     {"s0.dma-stall", case_s0_dma_stall},
     {"s0.dma-boundary", case_s0_dma_boundary},
+    {"dma.fixed-vram", case_dma_fixed_vram},
+    {"dma.fixed-oam", case_dma_fixed_oam},
+    {"dma.decrement", case_dma_decrement},
+    {"dma.adjust-unused-bits", case_dma_adjust_unused_bits},
     {"s0.ppu-glyph", case_s0_ppu_glyph},
     {"s0.ppu-bounds", case_s0_ppu_bounds},
     {"s0.ppu-increments", case_s0_ppu_increments},

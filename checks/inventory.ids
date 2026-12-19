@@ -103,3 +103,5 @@ size-source
 core-mutants-size
 profile-rule-cross-check
 core-mutants-header
+dma-source
+dma-controls

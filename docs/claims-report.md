@@ -108,7 +108,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - rung: L0 (diagnostic)
 - statement: the model bus contract reports a value, driven mask and latch owner per read and matches hand-derived unmapped-read, latch, cost and hold expectations
 - evidence: core-tests (inventory rung L0), core-mutants (inventory rung L0)
-- not tested (13):
+- not tested (14):
   - open-bus decay
   - idle-cycle latch behaviour is an assumption
   - the unused part of $4000-$41FF speed
@@ -122,6 +122,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - warm reset and the A1Bn conflict
   - the sweep cannot prove independence; equivalence is internal consistency, not hardware timing
   - any hardware behaviour
+  - the corrected general-DMA $43n0 address adjust is exercised for bits 4-3 = 00 (increment), 01 and 11 (fixed) and 10 (decrement) from A-bus starts in $0200-$0207, pinned by dma.fixed-vram, dma.fixed-oam, dma.decrement and dma.adjust-unused-bits with the exact-kill mutants sys-dma-adjust-superseded and sys-dma-adjust-3-fixed; the $FFFF-wrap decrement is not exercised and no hardware comparison exists
 
 ### core-power-on-001
 - status: current
@@ -229,9 +230,10 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 - rung: L0 (diagnostic)
 - statement: the model PPU matches hand-derived rules in cases: ppu.mul2134, ppu.slhv-latch, ppu.ophct-opvct, ppu.stat77/78, ppu.hvboj-hblank, ppu.hdma-*, ppu.mode0-*, ppu.obj-* and the existing ppu.* families
 - evidence: core-tests (inventory rung L0)
-- not tested (46):
+- not tested (47):
   - half-colour math with a fixed-colour operand: the half step applies by model rule MR-C1 (the Fullsnes reading), a model choice not verified against hardware; the alternative reading (no half step with a fixed-colour operand, see docs/decisions/phase9-half-colour-rule-2026-12-02.md) would change those pixels
   - mid-scanline effects inside one line: a register write is visible from the next line boundary by a stated model rule, not a hardware claim
+  - HDMA ignores DMAP bits 4-3 (DMA-only address adjust) and bit 5 (unused) by a stated model rule; no required-lane case sets either bit on an HDMA channel
   - HDMA timing against the CPU or general DMA, HDMA while a general DMA is active, enabling a channel after the frame-start initialisation, and the hardware latching of a mid-frame $43n0 write; patterns 5-7 are modelled, with 6 and 7 stated as exact aliases of 2 and 3, and a mid-frame $43n0 write takes effect at the next frame start by a stated model rule
   - hardware latency of the multiply (8 machine cycles) and divide (16 machine cycles) and reads of the result while the unit is busy
   - power-on values of $4202, $4204-$4205 and $4214-$4217 (model defaults are zero)
