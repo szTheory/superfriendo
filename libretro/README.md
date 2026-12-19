@@ -28,11 +28,12 @@ shasum -a 256 "$TASK_DIR/module-build/superfriendo_libretro.dylib" \
   "$TASK_DIR/moved-prefix/share/superfriendo/package.sha256"
 ```
 
-`SUPERFRIENDO_PREFIX` must name the moved install. The CMake project refuses non-macOS,
-non-arm64 and absent-prefix configurations. `checks/libretro-link.sh` repeats
-the package build/install/move, records the import paths and link command,
-checks the module's arm64 architecture, exact exports and system dependencies,
-and starts the relocated runner. `checks/libretro-contract.sh` also prints an
+`SUPERFRIENDO_PREFIX` must name the moved install on every host, and an absent prefix is
+refused. On macOS the CMake project requires `CMAKE_OSX_ARCHITECTURES=arm64`; Linux x86_64 is
+also supported (see the preview build below and `docs/release.md`). `checks/libretro-link.sh`
+repeats the package build/install/move, records the import paths and link command, checks the
+host architecture (arm64 via `lipo`, ELF64/x86-64 via `readelf`), the exact exports and the
+system dependencies, and starts the relocated runner. `checks/libretro-contract.sh` also prints an
 `ARTIFACT-IDENTITY` line with the exact module SHA-256, package-manifest
 SHA-256, fixture identity and pinned header identity for that run. Keep that
 line with any later comparison; rebuilding may produce a different module
