@@ -53,19 +53,23 @@ convention, not a compatibility statement.
 
 ## Install
 
-RetroArch reads the module from its `cores` directory and metadata from its `info` directory. The
-Steam Deck Flatpak keeps both under the application config directory:
+RetroArch reads the module from its `cores` directory and metadata from its `info` directory, so
+the two files go to separate places. The Steam Deck Flatpak keeps both under the application
+config directory:
 
 ```sh
 CORES="$HOME/.var/app/org.libretro.RetroArch/config/retroarch/cores"
+INFO="$HOME/.var/app/org.libretro.RetroArch/config/retroarch/info"
 install -m 0644 libsuperfriendo-linux-x86_64.so "$CORES/superfriendo_libretro.so"
-install -m 0644 libsuperfriendo-linux-x86_64.info "$CORES/superfriendo_libretro.info"
+install -m 0644 libsuperfriendo-linux-x86_64.info "$INFO/superfriendo_libretro.info"
 ```
 
-The Steam Deck Flatpak cores directory is
-`~/.var/app/org.libretro.RetroArch/config/retroarch/cores`. On a desktop install the same two
-commands apply with `CORES` set to `~/.config/retroarch/cores` and, when the frontend keeps a
-separate metadata directory, the `.info` copied to `~/.config/retroarch/info`.
+The Steam Deck Flatpak module directory is
+`~/.var/app/org.libretro.RetroArch/config/retroarch/cores` and its metadata directory is
+`~/.var/app/org.libretro.RetroArch/config/retroarch/info`. On a desktop install the same two
+commands apply with `CORES` set to `~/.config/retroarch/cores` and `INFO` set to
+`~/.config/retroarch/info`. The example installs the `.info` in `info`, matching the directory
+model above.
 
 ES-DE uses the same RetroArch core directory; install the `_libretro` rename there as well so the
 frontend and RetroArch resolve the same module and metadata.
