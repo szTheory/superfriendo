@@ -555,6 +555,18 @@ release_check() {
   block_expect_contains "$file" preflight 'gh release view' 1 || return 1
   block_expect_contains "$file" preflight 'git status --porcelain' 1 || return 1
   block_expect_contains "$file" preflight 'checks/release-assets.expected' 1 || return 1
+  # T-66-12: the tag must be v-prefixed and shell-safe, and the existing-release lookup must
+  # fail closed on any outcome other than a not-found response.
+  block_expect_exact "$file" preflight '            v*) ;;' 1 || return 1
+  block_expect_contains "$file" preflight '*[!0-9A-Za-z._-]*)' 1 || return 1
+  block_expect_contains "$file" preflight '*"release not found"*|*"Not Found"*)' 1 || return 1
+  block_expect_contains "$file" preflight 'the release lookup failed unexpectedly' 1 || return 1
+  # Each platform gate must wait for the preflight, so a build cannot start before the gate.
+  for id in linux macos windows; do
+    block_expect_exact "$file" "$id" '    needs: preflight' 1 || return 1
+  done
+  # Every release checkout refuses persisted credentials.
+  expect_exact '          persist-credentials: false' "$file" 5 || return 1
   # Each platform reruns its own gate from scratch and stages through the release command,
   # handing it the resolved tag so the staged .info matches the published version.
   block_expect_contains "$file" linux 'scripts/release.sh --platform linux-x86_64' 1 || return 1
@@ -591,7 +603,7 @@ release_check() {
   for forbidden in \
     'pull_request_target' 'workflow_run' 'secrets.' 'write-all' 'packages: write' \
     'id-token: write' 'actions/cache' 'cache:' 'strategy:' 'container:' 'services:' \
-    'self-hosted' 'continue-on-error:' '|| true'; do
+    'self-hosted' 'continue-on-error:' '|| true' 'paths:' 'paths-ignore:'; do
     if grep -Fq -- "$forbidden" "$file"; then
       reason="release.forbidden:$forbidden"
       return 1
@@ -1567,6 +1579,25 @@ selftest() {
   awk -v line="    needs: [preflight, linux, macos, windows]" '$0 == line { print "    needs: [linux, macos, windows]"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-wrong-needs.yml"
   release_check "$temp/release-wrong-needs.yml" >/dev/null 2>&1 && { fail selftest-release-wrong-needs-passed; return 1; }
   case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-wrong-needs-reason; return 1 ;; esac
+  # Each new safety pin has a negative control: removing the property must turn release_check red.
+  awk '/^  linux:$/ { injob = 1; print; next } injob && /^    needs: preflight$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW_RELEASE" > "$temp/release-linux-no-needs.yml"
+  release_check "$temp/release-linux-no-needs.yml" >/dev/null 2>&1 && { fail selftest-release-linux-needs-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-linux-needs-reason; return 1 ;; esac
+  awk '$0 == "            v*) ;;" { next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-vprefix.yml"
+  release_check "$temp/release-no-vprefix.yml" >/dev/null 2>&1 && { fail selftest-release-no-vprefix-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-no-vprefix-reason; return 1 ;; esac
+  sed '/characters outside \[0-9A-Za-z._-\]/d' "$WORKFLOW_RELEASE" > "$temp/release-no-charset.yml"
+  release_check "$temp/release-no-charset.yml" >/dev/null 2>&1 && { fail selftest-release-no-charset-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-no-charset-reason; return 1 ;; esac
+  sed '/the release lookup failed unexpectedly/d' "$WORKFLOW_RELEASE" > "$temp/release-no-failclosed.yml"
+  release_check "$temp/release-no-failclosed.yml" >/dev/null 2>&1 && { fail selftest-release-no-failclosed-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-no-failclosed-reason; return 1 ;; esac
+  awk '/^          persist-credentials: false$/ { n++; if (n == 1) next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-persist.yml"
+  release_check "$temp/release-no-persist.yml" >/dev/null 2>&1 && { fail selftest-release-no-persist-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-release-no-persist-reason; return 1 ;; esac
+  awk '/^jobs:$/ { print; print "  # paths: [\"src/**\"]"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-paths.yml"
+  release_check "$temp/release-paths.yml" >/dev/null 2>&1 && { fail selftest-release-paths-passed; return 1; }
+  case "$reason" in release.forbidden:paths:*) ;; *) fail selftest-release-paths-reason; return 1 ;; esac
   mkdir -p "$temp/authority"
   {
     echo 'decision=approved'
