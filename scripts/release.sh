@@ -312,6 +312,7 @@ case "$WORK/" in
 esac
 WORK=$(cd "$WORK" && pwd -P) || exit 2
 
+BASE_IMAGE=debian:bookworm-slim
 CONTAINER_NAME=
 TASK_TAG=
 IMAGE_REF=
@@ -325,8 +326,19 @@ cleanup() {
   if [ -n "$TASK_TAG" ] && [ -n "$CONTAINER_RUNTIME" ]; then
     "$CONTAINER_RUNTIME" rmi "$TASK_TAG" >/dev/null 2>&1 || true
   fi
-  if [ "$PULLED_IMAGE" = 1 ] && [ -n "$IMAGE_REF" ] && [ -n "$CONTAINER_RUNTIME" ]; then
-    "$CONTAINER_RUNTIME" rmi "$IMAGE_REF" >/dev/null 2>&1 || true
+  if [ "$PULLED_IMAGE" = 1 ] && [ -n "$CONTAINER_RUNTIME" ]; then
+    # This invocation pulled the base image, so remove its tag first and then the digest
+    # reference. Removing the digest alone usually fails while the tag still points at the
+    # image. A pre-existing shared image (PULLED_IMAGE=0) is never touched.
+    "$CONTAINER_RUNTIME" rmi "$BASE_IMAGE" >/dev/null 2>&1 || true
+    if [ -n "$IMAGE_REF" ]; then
+      "$CONTAINER_RUNTIME" rmi "$IMAGE_REF" >/dev/null 2>&1 || true
+    fi
+    # Report (but do not fail the already-verified build) if either reference still resolves.
+    if "$CONTAINER_RUNTIME" image inspect "$BASE_IMAGE" >/dev/null 2>&1 \
+       || { [ -n "$IMAGE_REF" ] && "$CONTAINER_RUNTIME" image inspect "$IMAGE_REF" >/dev/null 2>&1; }; then
+      echo "ENV: release.container-cleanup (a pulled image reference still resolves)" >&2
+    fi
   fi
   if [ -n "$WORK" ] && [ -d "$WORK" ]; then
     rm -rf "$WORK" || status=2
@@ -341,7 +353,7 @@ if [ "$MODE" = container ]; then
     echo 'ENV: release.container-missing (docker or podman required)' >&2
     exit 2
   fi
-  IMAGE_NAME=debian:bookworm-slim
+  IMAGE_NAME=$BASE_IMAGE
   if "$CONTAINER_RUNTIME" image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
     PREEXISTED=1
   else
