@@ -130,18 +130,26 @@ release_assert_install_name() {  # MODULE
 }
 
 release_assert_glibc() {  # MODULE MAX (for example GLIBC_2.33 or 2.33)
-  local module=$1 max=$2 found newest
+  local module=$1 max=$2 found newest version_info
   [ -s "$module" ] || { echo 'ENV: release.glibc module is missing' >&2; return 2; }
   command -v readelf >/dev/null 2>&1 || { echo 'ENV: release.glibc requires readelf' >&2; return 2; }
   case "$max" in
     GLIBC_*) ;;
     *) max="GLIBC_$max" ;;
   esac
-  found=$(readelf --version-info "$module" 2>/dev/null | sed -n 's/.*Name: \(GLIBC_[0-9][0-9.]*\).*/\1/p' | sort -u) || {
+  # Capture readelf's own status before the pipeline; a pipeline reports sort's status, so the
+  # old `||` branch was unreachable. A failed inspection must fail, not pass silently.
+  version_info=$(readelf --version-info "$module" 2>/dev/null) || {
     echo 'FAIL-REASON: release.glibc (readelf --version-info failed)' >&2
     return 1
   }
-  [ -n "$found" ] || return 0
+  found=$(printf '%s\n' "$version_info" | sed -n 's/.*Name: \(GLIBC_[0-9][0-9.]*\).*/\1/p' | sort -u)
+  # The released module is dynamically linked to libc, so no GLIBC_* reference means the
+  # inspection did not actually read version information; treat that as a failure.
+  if [ -z "$found" ]; then
+    echo 'FAIL-REASON: release.glibc (no GLIBC version references found)' >&2
+    return 1
+  fi
   newest=$(printf '%s\n' "$found" | sort -V | tail -n 1)
   if [ "$(printf '%s\n%s\n' "$newest" "$max" | sort -V | tail -n 1)" != "$max" ]; then
     echo "FAIL-REASON: release.glibc (max $newest exceeds $max)" >&2
