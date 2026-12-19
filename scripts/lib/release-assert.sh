@@ -117,10 +117,12 @@ release_assert_install_name() {  # MODULE
     echo 'FAIL-REASON: release.install-name (otool -D failed)' >&2
     return 1
   }
+  # A MODULE target may carry no LC_ID_DYLIB at all (otool -D prints only the header).
+  # That is a bare install name; anything containing a path separator is not.
   case "$install_name" in
-    ''|*/*)
+    */*)
       echo 'FAIL-REASON: release.install-name' >&2
-      [ -z "$install_name" ] || printf '%s\n' "$install_name" >&2
+      printf '%s\n' "$install_name" >&2
       return 1
       ;;
   esac
