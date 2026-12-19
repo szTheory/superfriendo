@@ -1,14 +1,15 @@
 # Optional Libretro module
 
 `superfriendo_libretro.dylib` is a local macOS arm64 consumer of the installed `superfriendo`
-CMake package. It is excluded from the default build and package. The module
+CMake package. The same sources also build a Linux x86_64 module; the release contract for both
+host pairs is `docs/release.md`. The module is excluded from the default build and package. The module
 imports `superfriendo::superfriendo` from an explicit relocated `SUPERFRIENDO_PREFIX`, uses the public
 facade, and exports the pinned 25 Libretro entry points. It has no RetroArch,
 `libretro-common`, or other runtime-library dependency.
 
-The Libretro system metadata reports the neutral library name `superfriendo` and version
-`experimental local core`, matching the module's technical identity and the
-exact-module mock contract.
+The Libretro system metadata reports `corename = "Superfriendo"` (matching the module's
+self-reported library name) and the tracked `display_version = "@VERSION@"` sentinel, which
+`scripts/release.sh` replaces in the staged copies; see `docs/release.md`.
 
 ## Build from the relocated package
 
@@ -162,8 +163,8 @@ is not an identity or integrity guarantee.
 
 The module pin `TESTED_MODULE_SHA256` in `checks/phase21_owner_smoke.py`
 describes the last released candidate. This save-state source change makes that
-pin stale; the re-pin is deferred to the next release and the pin is not edited
-by this change.
+pin stale; the re-pin is deferred to the Phase 68 module re-pin and the pin is not
+edited by this change.
 
 ## Checked experimental SRAM behavior
 
