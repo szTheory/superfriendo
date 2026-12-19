@@ -105,3 +105,5 @@ profile-rule-cross-check
 core-mutants-header
 dma-source
 dma-controls
+release-check
+release-channel

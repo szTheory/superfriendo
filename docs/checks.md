@@ -2813,3 +2813,22 @@ and fullsnes, with the model `file:line` and each residual (AUDIT-01, AUDIT-03).
 historical `753297c` identity described under the `### Phase 12 cartridge generator and HiROM guest` heading,
 although the seven generated S0 images stay byte-identical. This is model-level decode evidence, not a hardware,
 accuracy or compatibility result.
+
+## Phase 66 release-channel rows
+
+The release channel is registered as two rows (owner decision 2026-12-19; the human contract is
+`docs/release.md`).
+
+| id | lane | rung | timeout_s | control token | what it catches |
+|----|------|------|-----------|---------------|-----------------|
+| release-check | required | L0 | 60 | `release.asset-set` | the seven-name release asset set, the `.info` sentinel or metadata, the 25-symbol export list or the container decision drifts from the release contract; the row builds nothing |
+| release-channel | owner-local | L0 | 900 | `release.exports` | the full host build, the staged pair, the injected version or the export set drifts from the release contract; the row builds into an invocation-owned scratch directory outside the tree |
+
+`release-check` runs `scripts/release.sh --check` on every required-lane run; its control renames one
+asset in an invocation-owned copy and requires `release.asset-set`. `release-channel` runs the full
+host build with an explicit `--version 0.0.0-local`; its control exercises
+`scripts/lib/release-assert.sh` with a 24-symbol actual list and requires `release.exports`.
+
+`libretro-link` is host-neutral: the same build seam supports Darwin/arm64 and Linux/x86_64, selects
+the per-host tools, arch flag, module suffix and symbol/dependency inspection branch, and keeps every
+macOS assertion unchanged.

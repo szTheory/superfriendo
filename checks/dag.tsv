@@ -85,6 +85,7 @@ fault-provenance	4	gen-l0-repro,build-relocate,s0-source	current_row_pass gen-l0
 boot-live-expected	4	-	lane not audited for parallel use; exclusive; compiles the model and regenerates the boot-assets blob twice into a temp dir, read-only on the repo	1
 admission-sweep	1	build-relocate,s0-source,size-source	reads the consumer-build/superfriendo-admit binary, the S0 images under fixtures/s0-source and the three size images under fixtures/size-source (checks/admission-sweep.sh); read-only on the repo, writes only an invocation-owned mktemp directory; the tool prints no path and writes nothing	1
 profile-rule-cross-check	1	-	read-only on libretro/superfriendo_libretro.c and consumer/admission.c; extracts the two marked profile-rule blocks and compiles two tiny drivers in its own mktemp directory (checks/profile-rule-cross-check.sh); writes nothing else	1
+release-check	1	-	read-only preflight; builds nothing	1
 identity-validate	1	*	reads CHECK_OUT/s0-run-evidence.tsv written by s0-replay (checks/identity-validate.sh:181,237; checks/s0-replay.sh:729-730) and the run results (:111); depends on every other row; its private foreign consumer build (:272-274) runs last and alone, so weight 1 with the exported level 1 is correct (its logged 1s duration is the only affected figure)	1
 perf-throughput	4	-	lane not audited for parallel use; exclusive	1
 measure-tracer	4	-	lane not audited for parallel use; exclusive	1
@@ -124,3 +125,4 @@ boot-replay	4	prism-replay	lane not audited for parallel use; exclusive; writes 
 boot-live	4	boot-replay	owner-local; lane not audited for parallel use; exclusive; writes build/check/work/boot-live and shares the consumer-build tree with boot-replay, scenario-replay and prism-replay through consumer_ensure (a build-relocate rm -rf of consumer-build), so the rows must never overlap under --workers N above 1	1
 libretro-boot	4	-	owner-local; builds the boot ROM with the pinned cc65 and the relocated package/module/mock in an invocation-owned out-of-repo scratch directory (an in-repo scratch is refused with exit 2)	1
 phase25-decoy-rehearsal	4	-	owner-local; builds the exact module and the task-owned app copy in an invocation-owned scratch directory and runs the shared transaction against fake task-owned cores; no owner path or process is touched	1
+release-channel	4	-	owner-local full build in invocation-owned scratch	1
