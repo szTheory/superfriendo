@@ -511,9 +511,10 @@ SOURCE_COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null) || {
 }
 CMAKE_VERSION=$(cmake --version 2>/dev/null | awk 'NR==1 {print $3}')
 COMPILER_RAW=$(clang --version 2>/dev/null | head -n 1)
+COMPILER_VERSION=$(printf '%s' "$COMPILER_RAW" | sed -n 's/.*clang version \([0-9][0-9.]*\).*/\1/p')
 case "$COMPILER_RAW" in
-  *"Apple clang version"*) COMPILER="apple-clang-$(printf '%s' "$COMPILER_RAW" | awk '{print $4}')" ;;
-  *"clang version"*) COMPILER="clang-$(printf '%s' "$COMPILER_RAW" | awk '{print $3}')" ;;
+  *"Apple clang version"*) COMPILER="apple-clang-${COMPILER_VERSION:-unknown}" ;;
+  *"clang version"*) COMPILER="clang-${COMPILER_VERSION:-unknown}" ;;
   *) COMPILER=$(printf '%s' "$COMPILER_RAW" | sed 's/[^A-Za-z0-9._-]/_/g') ;;
 esac
 CONTAINER_IMAGE="${SUPERFRIENDO_CONTAINER_IMAGE:-none}"
