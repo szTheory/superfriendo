@@ -110,13 +110,16 @@ release_assert_dependencies() {  # MODULE PLATFORM
 }
 
 release_assert_install_name() {  # MODULE
-  local module=$1 install_name
+  local module=$1 install_name otool_out
   [ -s "$module" ] || { echo 'ENV: release.install-name module is missing' >&2; return 2; }
   command -v otool >/dev/null 2>&1 || { echo 'ENV: release.install-name requires otool' >&2; return 2; }
-  install_name=$(otool -D "$module" 2>/dev/null | sed '1d' | awk 'NF {print; exit}') || {
+  # Capture otool's own status first: a pipeline reports the last element's status, so the old
+  # `||` branch was unreachable and a failed inspection passed as an empty install name.
+  otool_out=$(otool -D "$module" 2>/dev/null) || {
     echo 'FAIL-REASON: release.install-name (otool -D failed)' >&2
     return 1
   }
+  install_name=$(printf '%s\n' "$otool_out" | sed '1d' | awk 'NF {print; exit}')
   # A MODULE target may carry no LC_ID_DYLIB at all (otool -D prints only the header).
   # That is a bare install name; anything containing a path separator is not.
   case "$install_name" in
