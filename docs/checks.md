@@ -513,15 +513,26 @@ full three-shard lane with the pinned Homebrew LLVM 21 bottle and aarch64 macOS 
 build, then the core test sweep if it builds); it is explicitly not a required lane and there is
 no Windows artifact today. macOS and Windows must pass before a release.
 
-`.github/workflows/release.yml` runs on `v*` tag pushes and manual dispatch. The `linux`, `macos`
-and `windows` jobs rebuild and rerun their gates from scratch; `publish` has `needs: [linux,
-macos, windows]`, `if: always()`, fails unless every result is `success` (never `skipped` or
+`.github/workflows/release.yml` runs on `v*` tag pushes and manual dispatch and has five jobs:
+`preflight`, `linux`, `macos`, `windows` and `publish`. The three platform gates rebuild and rerun
+their gates from scratch and need the preflight; `publish` has `needs: [preflight, linux, macos,
+windows]`, `if: always()`, fails unless every result is `success` (never `skipped` or
 `cancelled`), verifies every `SHA256SUMS`, asserts the owner-approved asset list in
-`checks/release-assets.expected`, and only then runs `gh release create --prerelease
---verify-tag`. `contents: write` is set only on `publish`, and an automated publish additionally
-requires `vars.RELEASE_OWNER_APPROVED=true`. The shared-library packaging pipeline is owner-gated
-and not implemented yet, so the platform jobs refuse at the asset-staging step and no release can
-be created.
+`checks/release-assets.expected`, and only then runs `gh release create --prerelease --verify-tag`
+with `--notes-file "docs/release-notes/$TAG.md"`. `contents: write` is set only on `publish`, and
+an automated publish additionally requires `vars.RELEASE_OWNER_APPROVED=true`. The shared-library
+packaging pipeline is implemented: `scripts/release.sh --platform linux-x86_64` and
+`--platform macos-arm64` stage each host pair from one relocated package into `build/release`,
+with the resolved tag injected into the staged `.info`. The seven-name asset set is unchanged, and
+the amendment is recorded in `docs/decisions/G5-release-tag-trigger-2026-12-19.md`.
+
+### Release preflight
+
+The `preflight` job (`ubuntu-24.04`, five minutes) runs before any build and refuses an unsafe
+candidate: a tag that is not `v*` or contains characters outside `[0-9A-Za-z._-]`; a tag absent
+from `origin`; a tag commit that is not `HEAD`; an existing release; a dirty worktree; a missing
+`docs/release-notes/<tag>.md`; or an asset list that is not exactly seven names or contains a
+notes asset. `linux`, `macos` and `windows` need it, and `publish` refuses unless it succeeded.
 
 `/bin/bash checks/ci-workflow.sh --selftest` checks local policy for all three workflows, the
 exact commands and immutable action pins, the classifier/aggregator contract, the shard-3

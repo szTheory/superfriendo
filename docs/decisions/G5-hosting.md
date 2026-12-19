@@ -949,3 +949,26 @@ existing safety properties.
 requiring the consumed one-shot window to be unused. The historical window records and the old
 G5 fields are not rewritten or deleted. No release was created and no branch protection was
 applied by this change.
+
+## Amendment 2026-12-19 (twelfth): release tag trigger, preflight and notes file
+
+**Owner decision (owner-direct, 2026-12-19).** The owner directed that releases are cut through
+GitHub Actions with CI/CD from now on and that the Linux x86_64 pair ships with the macOS arm64
+pair. The full record, verbatim owner reply and residual notes are in
+`docs/decisions/G5-release-tag-trigger-2026-12-19.md`; this section is the dated pointer.
+
+What this amendment changes, and only this: `.github/workflows/release.yml` gains the real
+`push: tags: ['v*']` trigger alongside manual dispatch, a five-minute `preflight` job that refuses
+an unsafe, absent or moved tag, an existing release, a dirty tree, a missing notes file and a
+wrong asset set, `needs: preflight` on the three platform gates, a `publish` that also needs the
+preflight and passes `--notes-file "docs/release-notes/$TAG.md"`, and `scripts/release.sh
+--platform ... --version "$TAG"` staging on Linux and macOS. `checks/ci-workflow.sh` pins the new
+shape and its selftest goes from red (`ci.workflow.fragment-count:tags::0`) to green.
+
+**What did not change.** `contents: read` at the top, `contents: write` only on `publish`, the
+owner gate `vars.RELEASE_OWNER_APPROVED`, the downloaded-byte verification, the combined
+`SHA256SUMS`, the exact seven-name diff, `--prerelease --verify-tag`, the forbidden-token list and
+the per-ref concurrency. `.github/workflows/required.yml` and `.github/workflows/platform-gate.yml`
+are unchanged (`other_workflow_changed=none`), so the decision-record `workflow_sha256` above and
+the `G5-linux-pr-ci-2026-12-17` binding stay intact. No tag, release, publication or push was
+created by this amendment.
