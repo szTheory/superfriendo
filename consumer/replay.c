@@ -47,8 +47,17 @@
 #endif
 
 #include <errno.h>
+#if defined(_WIN32)
+/* The Windows compile probe has no POSIX headers; win32_compat.h supplies the surface used
+ * below. macOS and Linux keep their native includes unchanged. */
+#include "win32_compat.h"
+#else
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 #include <inttypes.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -56,10 +65,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "expect.h"
 #include "recording.h"

@@ -152,6 +152,11 @@ install(CODE [[
 
 install(TARGETS superfriendo EXPORT superfriendoTargets ARCHIVE DESTINATION lib)
 add_executable(superfriendo-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c)
+if(WIN32)
+  # The Windows compile probe has no POSIX headers; this supplies the runner's small POSIX
+  # surface. It is built only into the runner and never changes the macOS/Linux object bytes.
+  target_sources(superfriendo-run PRIVATE consumer/win32_compat.c)
+endif()
 target_include_directories(superfriendo-run PRIVATE ${CMAKE_SOURCE_DIR}/consumer)
 target_link_libraries(superfriendo-run PRIVATE superfriendo)
 target_compile_definitions(superfriendo-run PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}")
