@@ -176,6 +176,12 @@ if(SUPERFRIENDO_CONTENT)
       COMMAND superfriendo-contract s0-case restore-wrong-content --content ${SUPERFRIENDO_S0_CONTENT}
               --other-content ${SUPERFRIENDO_S0_OTHER_CONTENT})
     list(APPEND SUPERFRIENDO_TEST_NAMES contract_s0_restore-wrong-content)
+    # The observation tool's one-record shape, refused-load silence and no-path/no-hash privacy contract
+    # (Phase 69; OBS-01). The S0 path is guaranteed by this block.
+    add_test(NAME observe_record_shape
+      COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/observe-shape.sh
+              $<TARGET_FILE:superfriendo-observe> ${SUPERFRIENDO_S0_CONTENT} ${SUPERFRIENDO_CONTENT})
+    list(APPEND SUPERFRIENDO_TEST_NAMES observe_record_shape)
   endif()
   set_tests_properties(${SUPERFRIENDO_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
