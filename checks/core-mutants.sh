@@ -713,11 +713,13 @@ export CHECK_OUT
 . "$ROOT/scripts/lib/ensure-size-fixtures.sh" || exit 2
 . "$ROOT/scripts/lib/ensure-ppu-fixtures.sh" || exit 2
 . "$ROOT/scripts/lib/ensure-dma-fixtures.sh" || exit 2
+. "$ROOT/scripts/lib/ensure-firstframe-fixtures.sh" || exit 2
 ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.s0-fixtures'; exit 2; }
 ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.cart-fixtures'; exit 2; }
 ensure_size_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.size-fixtures'; exit 2; }
 ensure_ppu_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.ppu-fixtures'; exit 2; }
 ensure_dma_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.dma-fixtures'; exit 2; }
+ensure_firstframe_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: mutants.firstframe-fixtures'; exit 2; }
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null)
 case "$JOBS" in ''|*[!0-9]*) JOBS=1 ;; esac
