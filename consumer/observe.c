@@ -75,8 +75,8 @@ static int usage(const char *message) {
 }
 
 /* Reads the content file. Returns 0 on failure, 1 when the whole file is in *out, and 2 when the file length exceeds
- * the facade's content cap: then *out holds only a bounded prefix of min(length, 0x7FD7) bytes and *size_out holds the
- * claimed file length, so the caller refuses without allocating the claimed length. */
+ * the facade's content cap: the caller refuses without allocating or reading a prefix, so *out is NULL and *size_out
+ * is 0 (unlike the admission tool, this tool never needs the over-cap prefix). */
 static int read_content(const char *path, uint8_t **out, uint32_t *size_out) {
   FILE *fp;
   long length;
@@ -94,24 +94,9 @@ static int read_content(const char *path, uint8_t **out, uint32_t *size_out) {
     return 0;
   }
   if ((unsigned long)length > (unsigned long)SUPERFRIENDO_S0_MAX_CONTENT_BYTES) {
-    bytes = (size_t)length < 0x7FD7u ? (size_t)length : 0x7FD7u;
-    if (fseek(fp, 0L, SEEK_SET) != 0) {
-      fclose(fp);
-      return 0;
-    }
-    buf = (uint8_t *)malloc(bytes > 0u ? bytes : 1u);
-    if (buf == NULL) {
-      fclose(fp);
-      return 0;
-    }
-    if (bytes > 0u && fread(buf, 1u, bytes, fp) != bytes) {
-      free(buf);
-      fclose(fp);
-      return 0;
-    }
     fclose(fp);
-    *out = buf;
-    *size_out = (uint32_t)length;
+    *out = NULL;
+    *size_out = 0u;
     return 2;
   }
   if (fseek(fp, 0L, SEEK_SET) != 0) {
