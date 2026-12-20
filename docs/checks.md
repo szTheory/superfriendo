@@ -2843,3 +2843,61 @@ host build with an explicit `--version 0.0.0-local`; its control exercises
 `libretro-link` is host-neutral: the same build seam supports Darwin/arm64 and Linux/x86_64, selects
 the per-host tools, arch flag, module suffix and symbol/dependency inspection branch, and keeps every
 macOS assertion unchanged.
+
+## Phase 69 observation tool and visibility definition
+
+`superfriendo-observe` is a build-tree target (`consumer/observe.c`) built by `checks/build-relocate.sh` from the
+moved sanitized prefix and never installed (the `superfriendo-admit` pattern; `checks/check-names.sh` pins the
+installed file list). It advances one content image through N completed frames and prints exactly one
+tab-separated six-field record on stdout, in the locked order `frames_observed`, `first_visible_frame`,
+`distinct_nonbackdrop_at_first`, `backdrop_at_first`, `halt_at_end`, `category`:
+
+```
+frames_observed=3	first_visible_frame=0	distinct_nonbackdrop_at_first=1	backdrop_at_first=0x0000	halt_at_end=0	category=advancing
+```
+
+The fields are:
+
+- `frames_observed` is the number of completed frames the tool advanced through, capped at `--frames`
+  (default 1500, range 0..1000000).
+- `first_visible_frame` is the 0-based completed-frame ordinal of the first visible frame, or `none` when no
+  frame was visible.
+- `distinct_nonbackdrop_at_first` is the count of distinct non-backdrop 15-bit pixel values in that first
+  visible frame, and 0 when no frame was visible.
+- `backdrop_at_first` is the boundary backdrop of that frame, or the final boundary's backdrop when no frame
+  was visible, in the model's packed 15-bit form `red | green<<5 | blue<<10` printed as four hex digits. It is
+  the accessor's `backdrop_rgb565` field, the same form as a `superfriendo_read_video` pixel
+  (`SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE`), not 16-bit 565.
+- `halt_at_end` is the raw CPU halt value after the final advance: 0 run, 1 WAI, 2 STP.
+- `category` has the strict precedence `fault` (a core fault was recorded) > `advancing` (a visible frame was
+  found) > `halted` (halt is not run) > `spinning` (halt is run and no visible frame).
+
+**Visibility definition.** A frame is visible when it is the first completed frame with at least one RGB565
+pixel differing from the frame-boundary backdrop, where the backdrop is CGRAM entry 0 scaled by `INIDISP` with
+the renderer's floor rule (`((channel * brightness) / 15)` per 5-bit channel) and `0x0000` under forced blank or
+brightness 0. The definition shares only the backdrop comparison with `classify_first_screen`; that function's
+eight-distinct floor and guest WRAM shadow are not the threshold, so a solid non-backdrop first screen reads as
+visible rather than blank.
+
+**Self-test.** A synthetic `classifier_self_test` runs unconditionally at tool start, before any content read,
+and as the required-lane consumer CTest case `observe_classifier_self_test` (its `PASS_REGULAR_EXPRESSION` is
+`OBSERVE-SELFTEST ok cases=9`, so the marker proves all nine cases ran). The five frame cases are: all-backdrop
+(not visible, distinct 0); solid non-backdrop (visible, distinct 1); solid black `0x0000` over a non-black
+backdrop (visible, distinct 1); a backdrop-majority frame with exactly eight distinct non-backdrop values
+(visible, distinct 8, the discriminator against a modal or pixel-(0,0) heuristic); and a three-frame sequence
+all-backdrop, all-backdrop, one non-backdrop pixel (first-visible ordinal 2, at-first count 1). A four-tuple
+table proves the category precedence with all four outcomes reachable. The self-test reads no content, calls no
+allocator hook and prints only its marker or a `FAIL-REASON: observe.self-test` line.
+
+The record shape, refused-load silence and the no-path/no-hash privacy contract are pinned by the required-lane
+CTest `observe_record_shape`. The accessor's validation order and no-allocation property are pinned by the four
+`contract_s0_observation-*` cases: before-load is `BAD_STATE`, a NULL machine or output is
+`INVALID_ARGUMENT`, L0 is `UNSUPPORTED` (each with the output untouched), and a loaded S0 machine's repeated
+reads call no allocator hook.
+
+**Privacy contract.** The tool reads only the file named by `--content`, prints no path and no content hash,
+reads no audio and writes nothing. A refused load prints no record on stdout and exits non-zero; its refusal
+detail goes to stderr and never names a path.
+
+**Evidence boundary.** This is model observation evidence from the deterministic core, not a compatibility,
+hardware-accuracy, timing or audio-fidelity claim.
