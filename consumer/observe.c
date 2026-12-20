@@ -400,7 +400,6 @@ int main(int argc, char **argv) {
   uint64_t first_visible = 0u;
   uint32_t distinct_at_first = 0u;
   uint32_t backdrop_at_first = 0u;
-  uint32_t final_backdrop = 0u;
   uint32_t halt_at_end = SUPERFRIENDO_HALT_RUN;
   uint32_t fault_code = SUPERFRIENDO_FAULT_NONE;
   int visible_seen = 0;
@@ -498,7 +497,6 @@ int main(int argc, char **argv) {
       (void)superfriendo_destroy(&machine);
       return 1;
     }
-    final_backdrop = obs.backdrop_rgb565;
 
     status = superfriendo_read_video(machine, &vd, NULL, 0u, &needed);
     if (status != SUPERFRIENDO_OK) {
