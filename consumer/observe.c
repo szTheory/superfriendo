@@ -28,7 +28,7 @@
  * detail goes to stderr and never names a path. This is observation evidence, not a compatibility,
  * accuracy or timing claim.
  *
- * Usage: superfriendo-observe --content PATH [--frames N] [--profile ID]
+ * Usage: superfriendo-observe --content PATH [--frames N] [--profile ID] [--self-test]
  *   --content PATH  the content image to load and observe (required unless --self-test).
  *   --frames N      completed frames to advance through; default 1500, 0..1000000.
  *   --profile ID    optional; default s0-ntsc-lorom.
@@ -70,7 +70,7 @@ static void observe_free(void *ctx, void *ptr, uint32_t bytes) {
 
 static int usage(const char *message) {
   fprintf(stderr, "superfriendo-observe: %s\n", message);
-  fprintf(stderr, "usage: superfriendo-observe --content PATH [--frames N] [--profile ID]\n");
+  fprintf(stderr, "usage: superfriendo-observe --content PATH [--frames N] [--profile ID] [--self-test]\n");
   return 2;
 }
 
