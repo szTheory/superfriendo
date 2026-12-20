@@ -2461,6 +2461,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
     return 1;
   }
 
+  if (audio_mutation == AUDIO_MUTATION_NONSILENT && audio_mutation_applied == 0) {
+    (void)superfriendo_destroy(&m);
+    printf("FAIL-REASON: s0.audio-control nonsilent mutation was never applied\n");
+    return 1;
+  }
+
   if (s0 != 0) {
     st = superfriendo_read_report(m, NULL, 0u, &guest_report_needed);
     if (st != SUPERFRIENDO_OK || guest_report_needed != SUPERFRIENDO_S0_REPORT_BYTES) {
