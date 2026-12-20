@@ -1239,7 +1239,7 @@ static uint32_t snes_cgram_color(const superfriendo_core_sys *s, uint32_t index)
  * guards are negated on purpose so the pinned sys-render-forceblank mutant text stays a single occurrence
  * in this file (checks/mutants.tsv). */
 uint32_t superfriendo_core_snes_backdrop(const superfriendo_core_sys *s) {
-  uint32_t cgram0 = (uint32_t)s->snes_cgram[0] | ((uint32_t)(s->snes_cgram[1] & 0x7Fu) << 8);
+  uint32_t cgram0 = snes_cgram_color(s, 0u);
   uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
   uint32_t red;
   uint32_t green;
