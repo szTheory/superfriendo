@@ -545,6 +545,8 @@ uint32_t superfriendo_core_sys_run(superfriendo_core_sys *s, uint64_t target);
  * init and the bytes moved by general DMA since init. Neither changes any state. */
 uint32_t superfriendo_core_snes_trace_read(const superfriendo_core_sys *s, uint64_t ordinal, superfriendo_core_trace *out);
 void superfriendo_core_snes_trace_counters(const superfriendo_core_sys *s, uint64_t *records, uint64_t *dma_bytes);
+/* The frame-boundary backdrop: CGRAM entry 0 scaled by INIDISP with the renderer's floor rule, and 0x0000 under forced blank or brightness 0. */
+uint32_t superfriendo_core_snes_backdrop(const superfriendo_core_sys *s);
 /* Serialize machine state explicitly, excluding trace storage/identity and the test-only sync policy. */
 uint32_t superfriendo_core_sys_write_state(const superfriendo_core_sys *s, uint8_t *dst, uint32_t cap);
 

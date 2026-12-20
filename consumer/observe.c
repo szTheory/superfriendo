@@ -1,0 +1,363 @@
+/*
+ * superfriendo-observe - build-tree first-visible-frame observation tool (Phase 69; OBS-01, OBS-03).
+ *
+ * Runs one content image for N frames and prints exactly one tab-separated six-key record in the locked
+ * order on stdout:
+ *
+ *   frames_observed=<N>\tfirst_visible_frame=<ordinal|none>\tdistinct_nonbackdrop_at_first=<count>\t
+ *   backdrop_at_first=0x<hhhh>\thalt_at_end=<0|1|2>\tcategory=<fault|advancing|halted|spinning>
+ *
+ * "Visible" is the first completed frame with at least one pixel differing from the frame-boundary
+ * backdrop, where the backdrop is CGRAM entry 0 scaled by INIDISP with the renderer's floor rule (0x0000
+ * under forced blank or brightness 0). first_visible_frame is the 0-based ordinal progress.frames - 1 of
+ * the first visible frame, or none when no frame was visible. distinct_nonbackdrop_at_first is the count
+ * of distinct non-backdrop pixel values in that first visible frame (0 when none was visible).
+ * backdrop_at_first is the boundary backdrop of that frame, or the final boundary's backdrop when no
+ * frame was visible, in the model's packed 15-bit form red | green<<5 | blue<<10 (the same form as a
+ * superfriendo_read_video pixel). halt_at_end is the raw CPU halt value after the final advance
+ * (0 run, 1 WAI, 2 STP). category has strict precedence: fault (a core fault was recorded) >
+ * advancing (a visible frame was found) > halted (halt is not run) > spinning (halt is run and no
+ * visible frame).
+ *
+ * Privacy: the tool reads only the file named by --content, prints no path and no content hash, reads no
+ * audio, and writes nothing. A refused load prints no record on stdout and exits non-zero; its refusal
+ * detail goes to stderr and never names a path. This is observation evidence, not a compatibility,
+ * accuracy or timing claim.
+ *
+ * Usage: superfriendo-observe --content PATH [--frames N] [--profile ID]
+ *   --content PATH  the content image to load and observe (required unless --self-test).
+ *   --frames N      completed frames to advance through; default 1500, 0..1000000.
+ *   --profile ID    optional; default s0-ntsc-lorom.
+ *   --self-test     run the classifier self-test and exit (reserved; body lands in plan 69-02).
+ * Exit: 0 a record line was printed; 1 a refused load or a facade failure; 2 usage or a read failure.
+ */
+#include <errno.h>
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "superfriendo/superfriendo.h"
+
+#ifndef SUPERFRIENDO_BUILD_ID
+#error "SUPERFRIENDO_BUILD_ID must be defined (consumer/CMakeLists.txt requires it non-empty)"
+#endif
+
+/* The candidate scanline in clocks: one advance call cannot complete more than one field. */
+#define OBSERVE_ADVANCE_UNITS 1364u
+#define OBSERVE_DEFAULT_FRAMES 1500ul
+#define OBSERVE_MAX_FRAMES 1000000ul
+#define OBSERVE_SEED 0x0123456789abcdefull
+/* A frame is 1364 * 262 master clocks, so 264 advance calls of OBSERVE_ADVANCE_UNITS cover one frame
+ * boundary with slack; used only to bound the loop when no frame ever completes. */
+#define OBSERVE_CALLS_PER_FRAME 264u
+
+static void *observe_alloc(void *ctx, uint32_t bytes) {
+  (void)ctx;
+  return malloc((size_t)bytes);
+}
+
+static void observe_free(void *ctx, void *ptr, uint32_t bytes) {
+  (void)ctx;
+  (void)bytes;
+  free(ptr);
+}
+
+static int usage(const char *message) {
+  fprintf(stderr, "superfriendo-observe: %s\n", message);
+  fprintf(stderr, "usage: superfriendo-observe --content PATH [--frames N] [--profile ID]\n");
+  return 2;
+}
+
+/* Reads the content file. Returns 0 on failure, 1 when the whole file is in *out, and 2 when the file length exceeds
+ * the facade's content cap: then *out holds only a bounded prefix of min(length, 0x7FD7) bytes and *size_out holds the
+ * claimed file length, so the caller refuses without allocating the claimed length. */
+static int read_content(const char *path, uint8_t **out, uint32_t *size_out) {
+  FILE *fp;
+  long length;
+  uint8_t *buf;
+  size_t bytes;
+  fp = fopen(path, "rb");
+  if (fp == NULL) return 0;
+  if (fseek(fp, 0L, SEEK_END) != 0) {
+    fclose(fp);
+    return 0;
+  }
+  length = ftell(fp);
+  if (length < 0) {
+    fclose(fp);
+    return 0;
+  }
+  if ((unsigned long)length > (unsigned long)SUPERFRIENDO_S0_MAX_CONTENT_BYTES) {
+    bytes = (size_t)length < 0x7FD7u ? (size_t)length : 0x7FD7u;
+    if (fseek(fp, 0L, SEEK_SET) != 0) {
+      fclose(fp);
+      return 0;
+    }
+    buf = (uint8_t *)malloc(bytes > 0u ? bytes : 1u);
+    if (buf == NULL) {
+      fclose(fp);
+      return 0;
+    }
+    if (bytes > 0u && fread(buf, 1u, bytes, fp) != bytes) {
+      free(buf);
+      fclose(fp);
+      return 0;
+    }
+    fclose(fp);
+    *out = buf;
+    *size_out = (uint32_t)length;
+    return 2;
+  }
+  if (fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    return 0;
+  }
+  bytes = (size_t)length;
+  buf = (uint8_t *)malloc(bytes > 0u ? bytes : 1u);
+  if (buf == NULL) {
+    fclose(fp);
+    return 0;
+  }
+  if (bytes > 0u && fread(buf, 1u, bytes, fp) != bytes) {
+    free(buf);
+    fclose(fp);
+    return 0;
+  }
+  fclose(fp);
+  *out = buf;
+  *size_out = (uint32_t)bytes;
+  return 1;
+}
+
+/* Parses a strict non-negative decimal count in 0..max; returns 0 on any non-digit, sign or overflow. */
+static int parse_count(const char *text, unsigned long max, unsigned long *out) {
+  char *end = NULL;
+  unsigned long value;
+  if (text == NULL || text[0] == '\0') return 0;
+  if (text[0] == '-' || text[0] == '+') return 0;
+  errno = 0;
+  value = strtoul(text, &end, 10);
+  if (errno != 0 || end == text || *end != '\0') return 0;
+  if (value > max) return 0;
+  *out = value;
+  return 1;
+}
+
+/* Pure classifier: returns 1 when any pixel differs from backdrop, and writes the count of distinct
+ * non-backdrop values. A 32768-bit bitset covers every 15-bit pixel value. */
+static int classify_frame(const uint8_t *pixels, uint32_t backdrop, uint32_t *distinct_out) {
+  uint8_t seen[32768u / 8u];
+  uint32_t i;
+  uint32_t distinct = 0u;
+  int visible = 0;
+  memset(seen, 0, sizeof seen);
+  for (i = 0u; i < 256u * 224u; i++) {
+    uint32_t px = (uint32_t)pixels[i * 2u] | ((uint32_t)(pixels[i * 2u + 1u] & 0x7Fu) << 8);
+    if (px == backdrop) continue;
+    visible = 1;
+    if ((seen[px >> 3] & (uint8_t)(1u << (px & 7u))) == 0u) {
+      seen[px >> 3] |= (uint8_t)(1u << (px & 7u));
+      distinct++;
+    }
+  }
+  *distinct_out = distinct;
+  return visible;
+}
+
+/* Pure category ladder with the locked precedence fault > advancing > halted > spinning. */
+static const char *category_for(uint32_t fault_code, int visible, uint32_t halt) {
+  if (fault_code != SUPERFRIENDO_FAULT_NONE) return "fault";
+  if (visible != 0) return "advancing";
+  if (halt != SUPERFRIENDO_HALT_RUN) return "halted";
+  return "spinning";
+}
+
+int main(int argc, char **argv) {
+  const char *content = NULL;
+  const char *profile = "s0-ntsc-lorom";
+  unsigned long frames = OBSERVE_DEFAULT_FRAMES;
+  int self_test = 0;
+  uint8_t *bytes = NULL;
+  uint32_t size = 0u;
+  superfriendo_allocator alloc = {NULL, observe_alloc, observe_free};
+  superfriendo_machine *machine = NULL;
+  const char *refusal = NULL;
+  superfriendo_status status;
+  superfriendo_progress progress;
+  superfriendo_observation obs;
+  superfriendo_fault_info fault;
+  superfriendo_video_desc vd;
+  uint8_t *video = NULL;
+  uint32_t video_capacity = 0u;
+  uint32_t needed = 0u;
+  uint64_t frames_target;
+  uint64_t max_calls;
+  uint64_t call;
+  uint64_t prev_frames = 0u;
+  uint64_t frames_observed = 0u;
+  uint64_t first_visible = 0u;
+  uint32_t distinct_at_first = 0u;
+  uint32_t backdrop_at_first = 0u;
+  uint32_t final_backdrop = 0u;
+  uint32_t halt_at_end = SUPERFRIENDO_HALT_RUN;
+  uint32_t fault_code = SUPERFRIENDO_FAULT_NONE;
+  int visible_seen = 0;
+  int i;
+
+  for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--content") == 0) {
+      if (i + 1 >= argc) return usage("--content needs a path");
+      content = argv[++i];
+    } else if (strcmp(argv[i], "--frames") == 0) {
+      if (i + 1 >= argc || !parse_count(argv[++i], OBSERVE_MAX_FRAMES, &frames))
+        return usage("--frames needs a count in 0..1000000");
+    } else if (strcmp(argv[i], "--profile") == 0) {
+      if (i + 1 >= argc) return usage("--profile needs an id");
+      profile = argv[++i];
+    } else if (strcmp(argv[i], "--self-test") == 0) {
+      self_test = 1;
+    } else {
+      return usage("unknown argument");
+    }
+  }
+  /* The classifier self-test body lands in plan 69-02; the flag is reserved here so the CLI shape is
+   * stable and plan 69-02 registers the CTest case without a parse change. */
+  if (self_test) return 0;
+  if (content == NULL) return usage("--content is required");
+
+  {
+    int read_status = read_content(content, &bytes, &size);
+    if (read_status == 0) return usage("cannot read the content file");
+    if (read_status == 2) {
+      /* A refused load prints no record and exits non-zero; the refusal detail never names a path. */
+      fprintf(stderr, "superfriendo-observe: content exceeds the %u-byte cap\n",
+              (unsigned)SUPERFRIENDO_S0_MAX_CONTENT_BYTES);
+      free(bytes);
+      return 1;
+    }
+  }
+
+  status = superfriendo_create(profile, &alloc, &machine, &refusal);
+  if (status != SUPERFRIENDO_OK || machine == NULL) {
+    fprintf(stderr, "superfriendo-observe: create failed status=%s reason=%s\n",
+            superfriendo_status_name(status), refusal != NULL ? refusal : "none");
+    free(bytes);
+    return 1;
+  }
+
+  status = superfriendo_load(machine, bytes, size, OBSERVE_SEED, &refusal);
+  free(bytes); /* superfriendo_load copies the content; the tool's buffer is no longer needed */
+  bytes = NULL;
+  if (status == SUPERFRIENDO_UNSUPPORTED) {
+    fprintf(stderr, "superfriendo-observe: load refused reason=%s\n", refusal != NULL ? refusal : "none");
+    (void)superfriendo_destroy(&machine);
+    return 1;
+  }
+  if (status != SUPERFRIENDO_OK) {
+    fprintf(stderr, "superfriendo-observe: load failed status=%s\n", superfriendo_status_name(status));
+    (void)superfriendo_destroy(&machine);
+    return 1;
+  }
+
+  frames_target = (uint64_t)frames;
+  max_calls = (frames_target + 2u) * (uint64_t)OBSERVE_CALLS_PER_FRAME;
+  memset(&progress, 0, sizeof progress);
+  for (call = 0u; call < max_calls && frames_observed < frames_target; call++) {
+    status = superfriendo_advance(machine, OBSERVE_ADVANCE_UNITS, &progress);
+    if (status != SUPERFRIENDO_OK) {
+      fprintf(stderr, "superfriendo-observe: advance failed status=%s\n", superfriendo_status_name(status));
+      free(video);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    if (progress.frames <= prev_frames) continue; /* no frame completed on this call */
+    prev_frames = progress.frames;
+    frames_observed = progress.frames;
+
+    status = superfriendo_read_observation(machine, &obs);
+    if (status != SUPERFRIENDO_OK) {
+      fprintf(stderr, "superfriendo-observe: read_observation failed status=%s\n", superfriendo_status_name(status));
+      free(video);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    final_backdrop = obs.backdrop_rgb565;
+
+    status = superfriendo_read_video(machine, &vd, NULL, 0u, &needed);
+    if (status != SUPERFRIENDO_OK) {
+      fprintf(stderr, "superfriendo-observe: read_video size query failed status=%s\n", superfriendo_status_name(status));
+      free(video);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    if (needed > video_capacity) {
+      uint8_t *grown = (uint8_t *)realloc(video, (size_t)needed);
+      if (grown == NULL) {
+        fprintf(stderr, "superfriendo-observe: cannot allocate %u video bytes\n", (unsigned)needed);
+        free(video);
+        (void)superfriendo_destroy(&machine);
+        return 1;
+      }
+      video = grown;
+      video_capacity = needed;
+    }
+    status = superfriendo_read_video(machine, &vd, video, video_capacity, &needed);
+    if (status != SUPERFRIENDO_OK) {
+      fprintf(stderr, "superfriendo-observe: read_video copy failed status=%s\n", superfriendo_status_name(status));
+      free(video);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+
+    {
+      uint32_t distinct = 0u;
+      int frame_visible = classify_frame(video, obs.backdrop_rgb565, &distinct);
+      if (frame_visible != 0 && visible_seen == 0) {
+        visible_seen = 1;
+        first_visible = progress.frames - 1u;
+        distinct_at_first = distinct;
+        backdrop_at_first = obs.backdrop_rgb565;
+      }
+    }
+
+    status = superfriendo_read_fault(machine, &fault);
+    if (status != SUPERFRIENDO_OK) {
+      fprintf(stderr, "superfriendo-observe: read_fault failed status=%s\n", superfriendo_status_name(status));
+      free(video);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    fault_code = fault.code;
+    if (fault_code != SUPERFRIENDO_FAULT_NONE) break;
+  }
+
+  /* The halt and, when nothing was visible, the backdrop are read at the final boundary. */
+  status = superfriendo_read_observation(machine, &obs);
+  if (status != SUPERFRIENDO_OK) {
+    fprintf(stderr, "superfriendo-observe: final read_observation failed status=%s\n", superfriendo_status_name(status));
+    free(video);
+    (void)superfriendo_destroy(&machine);
+    return 1;
+  }
+  halt_at_end = obs.halt;
+  if (visible_seen == 0) {
+    distinct_at_first = 0u;
+    backdrop_at_first = obs.backdrop_rgb565;
+  }
+
+  {
+    char ordinal_buf[32];
+    snprintf(ordinal_buf, sizeof ordinal_buf, "%" PRIu64, first_visible);
+    printf("frames_observed=%" PRIu64 "\tfirst_visible_frame=%s\tdistinct_nonbackdrop_at_first=%u"
+           "\tbackdrop_at_first=0x%04x\thalt_at_end=%u\tcategory=%s\n",
+           frames_observed, visible_seen != 0 ? ordinal_buf : "none", (unsigned)distinct_at_first,
+           (unsigned)backdrop_at_first, (unsigned)halt_at_end,
+           category_for(fault_code, visible_seen, halt_at_end));
+  }
+
+  free(video);
+  (void)superfriendo_destroy(&machine);
+  return 0;
+}

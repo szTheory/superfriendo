@@ -32,6 +32,14 @@ target_compile_definitions(superfriendo-admit PRIVATE SUPERFRIENDO_BUILD_ID="${S
 target_compile_options(superfriendo-admit PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# The build-tree first-visible-frame observation (Phase 69; OBS-01): one tab-separated six-key record for
+# N frames. Not installed (checks/check-names.sh pins the installed file list, the superfriendo-admit pattern).
+add_executable(superfriendo-observe observe.c)
+target_link_libraries(superfriendo-observe PRIVATE superfriendo::superfriendo)
+target_compile_definitions(superfriendo-observe PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}")
+target_compile_options(superfriendo-observe PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
 # sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
 add_executable(superfriendo-replay replay.c recording.c sha256.c expect.c)
