@@ -148,20 +148,28 @@ static int parse_count(const char *text, unsigned long max, unsigned long *out) 
 }
 
 /* Pure classifier: returns 1 when any pixel differs from backdrop, and writes the count of distinct
- * non-backdrop values. A 32768-bit bitset covers every 15-bit pixel value. */
-static int classify_frame(const uint8_t *pixels, uint32_t backdrop, uint32_t *distinct_out) {
+ * non-backdrop values. It walks the descriptor's height rows of stride bytes and decodes width 15-bit
+ * little-endian pixels per row, so it never assumes 256x224 or a 2-byte stride. The caller must have
+ * validated the descriptor and the buffer length before calling. A 32768-bit bitset covers every
+ * 15-bit pixel value. */
+static int classify_frame(const uint8_t *pixels, const superfriendo_video_desc *vd, uint32_t backdrop,
+                          uint32_t *distinct_out) {
   uint8_t seen[32768u / 8u];
-  uint32_t i;
   uint32_t distinct = 0u;
+  uint32_t y;
+  uint32_t x;
   int visible = 0;
   memset(seen, 0, sizeof seen);
-  for (i = 0u; i < 256u * 224u; i++) {
-    uint32_t px = (uint32_t)pixels[i * 2u] | ((uint32_t)(pixels[i * 2u + 1u] & 0x7Fu) << 8);
-    if (px == backdrop) continue;
-    visible = 1;
-    if ((seen[px >> 3] & (uint8_t)(1u << (px & 7u))) == 0u) {
-      seen[px >> 3] |= (uint8_t)(1u << (px & 7u));
-      distinct++;
+  for (y = 0u; y < vd->height; y++) {
+    const uint8_t *row = pixels + (size_t)y * (size_t)vd->stride;
+    for (x = 0u; x < vd->width; x++) {
+      uint32_t px = (uint32_t)row[x * 2u] | ((uint32_t)(row[x * 2u + 1u] & 0x7Fu) << 8);
+      if (px == backdrop) continue;
+      visible = 1;
+      if ((seen[px >> 3] & (uint8_t)(1u << (px & 7u))) == 0u) {
+        seen[px >> 3] |= (uint8_t)(1u << (px & 7u));
+        distinct++;
+      }
     }
   }
   *distinct_out = distinct;
@@ -199,8 +207,12 @@ static int format_record(char *buf, size_t cap, uint64_t frames_observed, int vi
                   category_for(fault_code, visible_seen, halt_at_end));
 }
 
-/* The self-test frame buffer is file-scope so the 114688-byte image never sits on the stack. */
+/* The self-test frame buffer is file-scope so the 114688-byte image never sits on the stack. Its
+ * descriptor matches the buffer exactly: 256x224 pixels, 2-byte stride, 15-bit little-endian. */
 static uint8_t g_selftest_frame[256u * 224u * 2u];
+static const superfriendo_video_desc g_selftest_video = {
+    256u, 224u, SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE, 512u,
+    SUPERFRIENDO_VIDEO_FIELD_NONINTERLACED, SUPERFRIENDO_VIDEO_REGION_NTSC, 0u};
 
 /* Fills the whole frame with one 15-bit value, little-endian, the high bit of the odd byte masked (the
  * same 15-bit packed form classify_frame reads back). */
@@ -236,7 +248,7 @@ static int classifier_self_test(int announce) {
 
   /* 1: all-backdrop -> not visible, distinct 0. */
   selftest_fill(backdrop);
-  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
   if (visible != 0 || distinct != 0u) {
     printf("FAIL-REASON: observe.self-test all-backdrop\n");
     return 1;
@@ -245,7 +257,7 @@ static int classifier_self_test(int announce) {
 
   /* 2: solid non-backdrop -> visible, distinct 1. */
   selftest_fill(0x0F0Fu);
-  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
   if (visible == 0 || distinct != 1u) {
     printf("FAIL-REASON: observe.self-test solid-nonbackdrop\n");
     return 1;
@@ -255,7 +267,7 @@ static int classifier_self_test(int announce) {
   /* 3: solid black 0x0000 over a non-black backdrop -> visible, distinct 1 (a pixel differs from the
    * backdrop even though it is black). */
   selftest_fill(0x0000u);
-  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
   if (visible == 0 || distinct != 1u) {
     printf("FAIL-REASON: observe.self-test solid-black\n");
     return 1;
@@ -266,7 +278,7 @@ static int classifier_self_test(int announce) {
    * This is the discriminator: a modal or pixel-(0,0) heuristic sees the backdrop and misreads it. */
   selftest_fill(backdrop);
   for (i = 0u; i < 8u; i++) selftest_pixel(i, 0x0001u + i);
-  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
   if (visible == 0 || distinct != 8u) {
     printf("FAIL-REASON: observe.self-test backdrop-majority-eight\n");
     return 1;
@@ -280,7 +292,7 @@ static int classifier_self_test(int announce) {
   for (ordinal = 0; ordinal < 3; ordinal++) {
     selftest_fill(backdrop);
     if (ordinal == 2) selftest_pixel(0u, 0x0002u);
-    visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+    visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
     if (visible != 0 && first_visible < 0) {
       first_visible = ordinal;
       distinct_at_first = distinct;
@@ -497,10 +509,27 @@ int main(int argc, char **argv) {
       (void)superfriendo_destroy(&machine);
       return 1;
     }
+    /* The classifier trusts the descriptor, so reject any geometry or format the scan cannot read
+     * safely: a non-15-bit format, a zero dimension, a stride narrower than one 15-bit row, or a
+     * stride*height larger than the bytes the facade copied. */
+    {
+      uint64_t row_bytes = (uint64_t)vd.width * 2u;
+      uint64_t required = (uint64_t)vd.stride * (uint64_t)vd.height;
+      if (vd.format != SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE || vd.width == 0u || vd.height == 0u ||
+          (uint64_t)vd.stride < row_bytes || required > (uint64_t)needed) {
+        fprintf(stderr,
+                "superfriendo-observe: unsupported video descriptor width=%u height=%u stride=%u format=%u needed=%u\n",
+                (unsigned)vd.width, (unsigned)vd.height, (unsigned)vd.stride, (unsigned)vd.format,
+                (unsigned)needed);
+        free(video);
+        (void)superfriendo_destroy(&machine);
+        return 1;
+      }
+    }
 
     {
       uint32_t distinct = 0u;
-      int frame_visible = classify_frame(video, obs.backdrop_rgb565, &distinct);
+      int frame_visible = classify_frame(video, &vd, obs.backdrop_rgb565, &distinct);
       if (frame_visible != 0 && visible_seen == 0) {
         visible_seen = 1;
         first_visible = progress.frames - 1u;
