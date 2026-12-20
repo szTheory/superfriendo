@@ -125,12 +125,12 @@ typedef struct superfriendo_dir {
 
 /* ---- the mapped surface (implemented in win32_compat.c) ---- */
 
-int superfriendo_open(const char *path, int flags, mode_t mode);
+int superfriendo_open(const char *path, int flags, ...);
 int superfriendo_close(int fd);
 int superfriendo_fstat(int fd, struct stat *st);
 int superfriendo_lstat(const char *path, struct stat *st);
 char *superfriendo_realpath(const char *path, char *resolved);
-int superfriendo_openat(int dirfd, const char *name, int flags, mode_t mode);
+int superfriendo_openat(int dirfd, const char *name, int flags, ...);
 int superfriendo_renameat(int from_dir, const char *from, int to_dir, const char *to);
 int superfriendo_unlinkat(int dirfd, const char *name, int flags);
 int superfriendo_mkdir(const char *path, mode_t mode);
@@ -150,7 +150,7 @@ int superfriendo_closedir(DIR *directory);
 #define fstat(fd, st) superfriendo_fstat((fd), (st))
 #define lstat(path, st) superfriendo_lstat((path), (st))
 #define realpath(path, resolved) superfriendo_realpath((path), (resolved))
-#define openat(dirfd, name, flags, mode) superfriendo_openat((dirfd), (name), (flags), (mode))
+#define openat superfriendo_openat
 #define renameat(from_dir, from, to_dir, to) superfriendo_renameat((from_dir), (from), (to_dir), (to))
 #define unlinkat(dirfd, name, flags) superfriendo_unlinkat((dirfd), (name), (flags))
 #define mkdir(path, mode) superfriendo_mkdir((path), (mode))

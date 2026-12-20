@@ -11,6 +11,7 @@
 
 #if defined(_WIN32)
 
+#include <stdarg.h>
 #include <string.h>
 
 #define SUPERFRIENDO_DIR_SLOTS 16
@@ -63,8 +64,15 @@ static int allocate_dir_slot(const char *path, HANDLE handle) {
   return -1;
 }
 
-int superfriendo_open(const char *path, int flags, mode_t mode) {
+int superfriendo_open(const char *path, int flags, ...) {
   DWORD attrs;
+  mode_t mode = 0;
+  if ((flags & _O_CREAT) != 0) {
+    va_list args;
+    va_start(args, flags);
+    mode = (mode_t)va_arg(args, int);
+    va_end(args);
+  }
   if (path == NULL) {
     errno = EINVAL;
     return -1;
@@ -162,9 +170,16 @@ static int resolve_dir(int fd, char resolved[PATH_MAX]) {
   return 1;
 }
 
-int superfriendo_openat(int dirfd, const char *name, int flags, mode_t mode) {
+int superfriendo_openat(int dirfd, const char *name, int flags, ...) {
   char dir[PATH_MAX];
   char joined[PATH_MAX];
+  mode_t mode = 0;
+  if ((flags & _O_CREAT) != 0) {
+    va_list args;
+    va_start(args, flags);
+    mode = (mode_t)va_arg(args, int);
+    va_end(args);
+  }
   if (!resolve_dir(dirfd, dir) || !join_path(joined, sizeof joined, dir, name)) {
     errno = ENAMETOOLONG;
     return -1;
