@@ -26,6 +26,12 @@
  *   count 2, so frame 3 is the first frame rendered at brightness 15: every pixel is CGRAM[1]=0x001F.
  *   Counts 1/2/3 and flags 0/1/1 at the three checkpoints; INIDISP 0x8F/0x0F/0x0F; pixel (0,0) 0x0000/0x0000/0x001F.
  *
+ * The family has six images (Phase 70, plan 70-02). firstframe.nmi and firstframe.wai are the positive counterparts
+ * (frames 1 and 2 black, frame 3 red 0x001F; counts 1/2/3; flags 0/1/1). The four controls each keep every completed
+ * frame black (all pixels 0x0000 at frames 1, 2 and 3, proving the run-level none classification): brightness-zero
+ * (handler clears to INIDISP 0x00) and never-clear (NMI disabled) stay spinning; stp (CPU halted before NMI #1) and
+ * wai-control (WAI with NMI disabled) are halted.
+ *
  * Convention: the core cases assert the 1-based completed-frame progression (frame 3 is the first visible). The
  * Phase 69 observe tool reports the same frame as the 0-based completed-frame ordinal 2. docs/checks.md states both.
  */
@@ -35,6 +41,19 @@
 #define FIRSTFRAME_FRAME2 456169u
 #define FIRSTFRAME_FRAME3 813537u
 #define FIRSTFRAME_SETTLE 1000u
+
+/* Frame classification mirrored from the Phase 69 observe tool (fault > advancing > halted > spinning). The
+ * firstframe_run_to helper already fails on a fault, so the fault arm is unreachable here; this helper is a
+ * deliberate mirror of the tool's precedence, not a second authority (the Phase 69 self-test pins the tool). */
+#define FIRSTFRAME_CATEGORY_ADVANCING 0
+#define FIRSTFRAME_CATEGORY_HALTED 1
+#define FIRSTFRAME_CATEGORY_SPINNING 2
+
+static int firstframe_category(int visible, uint32_t halt) {
+  if (visible) return FIRSTFRAME_CATEGORY_ADVANCING;
+  if (halt != SUPERFRIENDO_HALT_RUN) return FIRSTFRAME_CATEGORY_HALTED;
+  return FIRSTFRAME_CATEGORY_SPINNING;
+}
 
 static superfriendo_core_snes *firstframe_power_on_image(uint8_t *image, uint32_t image_bytes) {
   superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
@@ -68,11 +87,13 @@ static int firstframe_all_pixels(const superfriendo_core_sys *s, uint32_t value)
   return 1;
 }
 
-/* firstframe.nmi (FIXT-01): the NMI handler clears forced blank on its second entry, so the third completed frame is
- * the first rendered at brightness 15. See the header comment for the full hand derivation. */
-static void case_firstframe_nmi(void) {
+/* firstframe.nmi (FIXT-01) and firstframe.wai (FIXT-02): the positive images. The NMI handler clears forced blank on
+ * its second entry, so the third completed frame is the first rendered at brightness 15. The WAI variant reaches the
+ * same frame 3 because the NMI at 46969 wakes the CPU out of WAI (sched_wai_wake must accept the NMI edge). See the
+ * header comment for the full hand derivation. */
+static void firstframe_positive(const char *image_name, const char *label) {
   uint32_t image_bytes = 0u;
-  uint8_t *image = load_firstframe_image("firstframe-nmi.sfc", &image_bytes);
+  uint8_t *image = load_firstframe_image(image_name, &image_bytes);
   superfriendo_core_snes *snes = firstframe_power_on_image(image, image_bytes);
   superfriendo_core_sys *s = &snes->state;
 
@@ -111,6 +132,82 @@ static void case_firstframe_nmi(void) {
 
   free(snes);
   free(image);
-  printf("FIRSTFRAME nmi phase0=%u frames=1,2,3 counts=1,2,3 flags=0,1,1 inidisp=0x8F,0x0F,0x0F pixel00=0x0000,0x0000,0x001F\n",
-         (unsigned)FIRSTFRAME_PHASE0);
+  printf("FIRSTFRAME %s phase0=%u frames=1,2,3 counts=1,2,3 flags=0,1,1 inidisp=0x8F,0x0F,0x0F pixel00=0x0000,0x0000,0x001F\n",
+         label, (unsigned)FIRSTFRAME_PHASE0);
+}
+
+static void case_firstframe_nmi(void) { firstframe_positive("firstframe-nmi.sfc", "nmi"); }
+static void case_firstframe_wai(void) { firstframe_positive("firstframe-wai.sfc", "wai"); }
+
+/* The four controls share one body: no completed frame in the run is visible (every pixel 0x0000 at frames 1, 2 and 3,
+ * proving the run-level `none` classification, not only the final frame), phase0 is the canonical seed value, and the
+ * documented tuple holds. The category is computed from the observed visibility and halt, never hard-coded. */
+static void firstframe_control(const char *image_name, const char *label, uint32_t want_count, uint32_t want_flag,
+                               uint32_t want_inidisp, uint32_t want_halt, int want_category) {
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_firstframe_image(image_name, &image_bytes);
+  superfriendo_core_snes *snes = firstframe_power_on_image(image, image_bytes);
+  superfriendo_core_sys *s = &snes->state;
+  int visible;
+  int category;
+
+  if (s->phase0 != FIRSTFRAME_PHASE0)
+    case_failf("phase0 expected %u, got %llu", (unsigned)FIRSTFRAME_PHASE0, (unsigned long long)s->phase0);
+
+  firstframe_run_to(snes, (uint64_t)FIRSTFRAME_FRAME1 + FIRSTFRAME_SETTLE);
+  if (s->snes_frame_id != 1u) case_failf("frame 1: snes_frame_id expected 1, got %llu", (unsigned long long)s->snes_frame_id);
+  if (!firstframe_all_pixels(s, 0x0000u)) case_failf("frame 1: expected every pixel 0x0000");
+
+  firstframe_run_to(snes, (uint64_t)FIRSTFRAME_FRAME2 + FIRSTFRAME_SETTLE);
+  if (s->snes_frame_id != 2u) case_failf("frame 2: snes_frame_id expected 2, got %llu", (unsigned long long)s->snes_frame_id);
+  if (!firstframe_all_pixels(s, 0x0000u)) case_failf("frame 2: expected every pixel 0x0000");
+
+  firstframe_run_to(snes, (uint64_t)FIRSTFRAME_FRAME3 + FIRSTFRAME_SETTLE);
+  if (s->snes_frame_id != 3u) case_failf("frame 3: snes_frame_id expected 3, got %llu", (unsigned long long)s->snes_frame_id);
+  if (!firstframe_all_pixels(s, 0x0000u)) case_failf("frame 3: expected every pixel 0x0000");
+  if (s->wram[0x0300u] != want_count) case_failf("frame 3: NMI count expected %u, got %u", (unsigned)want_count, (unsigned)s->wram[0x0300u]);
+  if (s->wram[0x0301u] != want_flag) case_failf("frame 3: cleared flag expected %u, got %u", (unsigned)want_flag, (unsigned)s->wram[0x0301u]);
+  if (s->snes_ppu_inidisp != want_inidisp)
+    case_failf("frame 3: INIDISP expected 0x%02X, got 0x%02X", (unsigned)want_inidisp, (unsigned)s->snes_ppu_inidisp);
+  if (s->halt != want_halt) case_failf("frame 3: halt expected %u, got %u", (unsigned)want_halt, (unsigned)s->halt);
+
+  visible = !firstframe_all_pixels(s, 0x0000u);
+  category = firstframe_category(visible, s->halt);
+  if (category != want_category)
+    case_failf("frame 3: category expected %d, got %d (visible=%d halt=%u)", want_category, category, visible,
+               (unsigned)s->halt);
+
+  free(snes);
+  free(image);
+  printf("FIRSTFRAME %s frames=1,2,3 all=0x0000 counts=%u flags=%u inidisp=0x%02X halt=%u category=%d\n", label,
+         (unsigned)want_count, (unsigned)want_flag, (unsigned)want_inidisp, (unsigned)want_halt, category);
+}
+
+/* firstframe.brightness-zero (FIXT-03): the handler clears to $2100=0x00, so the third frame renders at brightness 0.
+ * The NMI path is intact (count 3, flag 1) but every pixel is 0x0000, proving the BG1 layer is visible only at
+ * non-zero brightness. */
+static void case_firstframe_brightness_zero(void) {
+  firstframe_control("firstframe-nmi-bright0.sfc", "bright0", 3u, 1u, 0x00u, SUPERFRIENDO_HALT_RUN,
+                     FIRSTFRAME_CATEGORY_SPINNING);
+}
+
+/* firstframe.never-clear (FIXT-03): the guest writes $4200=0x00, so no NMI is scheduled, the handler never runs and
+ * forced blank is never cleared (count 0, flag 0, INIDISP 0x8F). The CPU keeps spinning. */
+static void case_firstframe_never_clear(void) {
+  firstframe_control("firstframe-nmi-never.sfc", "never", 0u, 0u, 0x8Fu, SUPERFRIENDO_HALT_RUN,
+                     FIRSTFRAME_CATEGORY_SPINNING);
+}
+
+/* firstframe.stp (FIXT-03): STP at file 0x007A stops the CPU before NMI #1 at 46969, so the handler never runs
+ * (count 0, flag 0, INIDISP 0x8F) and the CPU is halted. */
+static void case_firstframe_stp(void) {
+  firstframe_control("firstframe-nmi-stp.sfc", "stp", 0u, 0u, 0x8Fu, SUPERFRIENDO_HALT_STP,
+                     FIRSTFRAME_CATEGORY_HALTED);
+}
+
+/* firstframe.wai-control (FIXT-03): the guest runs WAI with $4200=0x00, so no NMI can wake it (count 0, flag 0,
+ * INIDISP 0x8F) and the CPU stays halted in WAI. */
+static void case_firstframe_wai_control(void) {
+  firstframe_control("firstframe-wai-control.sfc", "wai-control", 0u, 0u, 0x8Fu, SUPERFRIENDO_HALT_WAI,
+                     FIRSTFRAME_CATEGORY_HALTED);
 }

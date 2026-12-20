@@ -118,7 +118,12 @@ dma.fixed-oam
 dma.fixed-vram
 fault.first-only
 fault.unimplemented-stage
+firstframe.brightness-zero
+firstframe.never-clear
 firstframe.nmi
+firstframe.stp
+firstframe.wai
+firstframe.wai-control
 power.clock-zero
 power.diff-seed-differ
 power.known-values
