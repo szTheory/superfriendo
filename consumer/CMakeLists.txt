@@ -163,7 +163,8 @@ if(SUPERFRIENDO_CONTENT)
               trace-read-before-load trace-read-window
               fault-before-load fault-null-rules fault-zero fault-l0-unsupported fault-no-allocation fault-restore-zero
               admission-declared admission-before-load admission-null-rules admission-l0-unsupported
-              admission-no-allocation admission-restore-zero)
+              admission-no-allocation admission-restore-zero
+              observation-before-load observation-null-rules observation-l0-unsupported observation-no-allocation)
       add_test(NAME contract_s0_${c}
         COMMAND superfriendo-contract s0-case ${c} --content ${SUPERFRIENDO_S0_CONTENT})
       list(APPEND SUPERFRIENDO_TEST_NAMES contract_s0_${c})
@@ -183,6 +184,11 @@ if(SUPERFRIENDO_CONTENT)
               $<TARGET_FILE:superfriendo-observe> ${SUPERFRIENDO_S0_CONTENT} ${SUPERFRIENDO_CONTENT})
     list(APPEND SUPERFRIENDO_TEST_NAMES observe_record_shape)
   endif()
+  # The classifier self-test runs unconditionally at tool start and as this required-lane case (Phase 69;
+  # OBS-02, OBS-03). It needs no content; the marker proves all nine hand-derived cases ran.
+  add_test(NAME observe_classifier_self_test COMMAND superfriendo-observe --self-test)
+  set_tests_properties(observe_classifier_self_test PROPERTIES PASS_REGULAR_EXPRESSION "OBSERVE-SELFTEST ok cases=9")
+  list(APPEND SUPERFRIENDO_TEST_NAMES observe_classifier_self_test)
   set_tests_properties(${SUPERFRIENDO_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
 

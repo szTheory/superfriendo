@@ -2272,6 +2272,78 @@ static void s0_case_admission_restore_zero(const uint8_t *good, uint32_t size) {
   s0_finish(&b, &hb);
 }
 
+/* Live observation (Phase 69; OBS-03). Before load the read is BAD_STATE with the output untouched. */
+static void s0_case_observation_before_load(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_observation ob;
+  (void)good;
+  (void)size;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_machine(&h);
+  memset(&ob, 0xAB, sizeof ob);
+  if (superfriendo_read_observation(m, &ob) != SUPERFRIENDO_BAD_STATE || !is_filled(&ob, sizeof ob, 0xABu))
+    fail_exit("s0.assertions", "observation read before load");
+  s0_finish(&m, &h);
+}
+
+/* NULL machine or output is INVALID_ARGUMENT with nothing written. */
+static void s0_case_observation_null_rules(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_observation ob;
+  hook_init(&h, HOOK_COUNTING);
+  m = new_s0_loaded(&h, good, size);
+  memset(&ob, 0xAB, sizeof ob);
+  if (superfriendo_read_observation(NULL, &ob) != SUPERFRIENDO_INVALID_ARGUMENT || !is_filled(&ob, sizeof ob, 0xABu))
+    fail_exit("s0.assertions", "observation read NULL machine");
+  if (superfriendo_read_observation(m, NULL) != SUPERFRIENDO_INVALID_ARGUMENT)
+    fail_exit("s0.assertions", "observation read NULL output");
+  s0_finish(&m, &h);
+}
+
+/* L0 is UNSUPPORTED with the output untouched. */
+static void s0_case_observation_l0_unsupported(const uint8_t *good, uint32_t size) {
+  hook h0;
+  superfriendo_machine *l0 = NULL;
+  superfriendo_allocator al;
+  superfriendo_observation ob;
+  (void)good;
+  (void)size;
+  hook_init(&h0, HOOK_COUNTING);
+  al = mk_alloc(&h0);
+  if (superfriendo_create("diag-l0", &al, &l0, NULL) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 create");
+  memset(&ob, 0xAB, sizeof ob);
+  if (superfriendo_read_observation(l0, &ob) != SUPERFRIENDO_UNSUPPORTED || !is_filled(&ob, sizeof ob, 0xABu))
+    fail_exit("s0.assertions", "observation read on L0");
+  if (superfriendo_destroy(&l0) != SUPERFRIENDO_OK) fail_exit("s0.assertions", "L0 destroy");
+}
+
+/* The read allocates nothing: the counting hook records no call across successful and refused reads. */
+static void s0_case_observation_no_allocation(const uint8_t *good, uint32_t size) {
+  hook h;
+  superfriendo_machine *m;
+  superfriendo_observation ob;
+  uint64_t calls;
+  uint64_t allocs;
+  uint64_t frees;
+  hook_init(&h, HOOK_COUNTING);
+  m = s0_snap_machine(&h, good, size, 1u, 3u);
+  calls = h.calls;
+  allocs = h.allocs;
+  frees = h.frees;
+  if (superfriendo_read_observation(m, &ob) != SUPERFRIENDO_OK)
+    fail_exit("s0.assertions", "observation read for the allocation check");
+  (void)superfriendo_read_observation(m, &ob);
+  (void)superfriendo_read_observation(NULL, &ob);
+  (void)superfriendo_read_observation(m, NULL);
+  if (h.calls != calls || h.allocs != allocs || h.frees != frees)
+    fail_exit("s0.assertions",
+              "superfriendo_read_observation called an allocator hook (calls %" PRIu64 " allocs %" PRIu64 " frees %" PRIu64 ")",
+              h.calls - calls, h.allocs - allocs, h.frees - frees);
+  s0_finish(&m, &h);
+}
+
 /* Before load: snapshot (size query and full) and restore are BAD_STATE and write no output. */
 static void s0_case_snapshot_before_load(const uint8_t *good, uint32_t size) {
   hook h;
@@ -3173,6 +3245,10 @@ static int s0_contract_case(const char *name, uint8_t *good, uint32_t good_size,
   else if (strcmp(name, "admission-l0-unsupported") == 0) s0_case_admission_l0_unsupported(good, good_size);
   else if (strcmp(name, "admission-no-allocation") == 0) s0_case_admission_no_allocation(good, good_size);
   else if (strcmp(name, "admission-restore-zero") == 0) s0_case_admission_restore_zero(good, good_size);
+  else if (strcmp(name, "observation-before-load") == 0) s0_case_observation_before_load(good, good_size);
+  else if (strcmp(name, "observation-null-rules") == 0) s0_case_observation_null_rules(good, good_size);
+  else if (strcmp(name, "observation-l0-unsupported") == 0) s0_case_observation_l0_unsupported(good, good_size);
+  else if (strcmp(name, "observation-no-allocation") == 0) s0_case_observation_no_allocation(good, good_size);
   else if (strcmp(name, "restore-before-load") == 0) s0_case_restore_before_load(good, good_size);
   else if (strcmp(name, "restore-wrong-content") == 0 && other != NULL)
     s0_case_restore_wrong_content(good, good_size, other, other_size);
