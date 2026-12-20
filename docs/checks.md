@@ -2867,8 +2867,8 @@ The fields are:
   visible frame, and 0 when no frame was visible.
 - `backdrop_at_first` is the boundary backdrop of that frame, or the final boundary's backdrop when no frame
   was visible, in the model's packed 15-bit form `red | green<<5 | blue<<10` printed as four hex digits. It is
-  the accessor's `backdrop_rgb565` field, the same form as a `superfriendo_read_video` pixel
-  (`SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE`), not 16-bit 565.
+  the accessor's `backdrop_rgb565` field (the `_rgb565` suffix is historical), the same form as a
+  `superfriendo_read_video` pixel (`SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE`), not 16-bit 565.
 - `halt_at_end` is the raw CPU halt value after the final advance: 0 run, 1 WAI, 2 STP.
 - `category` has the strict precedence `fault` (a core fault was recorded) > `advancing` (a visible frame was
   found) > `halted` (halt is not run) > `spinning` (halt is run and no visible frame).

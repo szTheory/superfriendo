@@ -366,7 +366,8 @@ superfriendo_status superfriendo_read_admission(const superfriendo_machine *m, s
  * program bank; `halt` is one SUPERFRIENDO_HALT_* value (raw, so WAI and STP are distinguishable); `backdrop_rgb565`
  * is the frame-boundary backdrop in the model's packed 15-bit form red | green<<5 | blue<<10, the same form as a
  * superfriendo_read_video pixel (the frame format is SUPERFRIENDO_VIDEO_FORMAT_15BIT_LE, not 16-bit 565, so the value
- * compares directly to a frame pixel). `out` must be non-NULL (INVALID_ARGUMENT, nothing written); L0 is UNSUPPORTED;
+ * compares directly to a frame pixel). The `_rgb565` suffix is historical: the field is the model's packed 15-bit form and
+ * must not be unpacked as 16-bit RGB565. `out` must be non-NULL (INVALID_ARGUMENT, nothing written); L0 is UNSUPPORTED;
  * before load is BAD_STATE. The call changes no state, allocates nothing and calls no allocator hook. The record is
  * never serialized: it is not part of a snapshot and it reads live core fields only. It is a property of the model,
  * not a hardware measurement. Fields are fixed width. */
@@ -377,7 +378,7 @@ typedef struct superfriendo_observation {
   uint32_t pc;              /* live program counter, 16 bits */
   uint32_t pbr;             /* live program bank */
   uint32_t halt;            /* SUPERFRIENDO_HALT_*: 0 run, 1 WAI, 2 STP */
-  uint32_t backdrop_rgb565; /* frame-boundary backdrop, packed 15-bit red | green<<5 | blue<<10 */
+  uint32_t backdrop_rgb565; /* frame-boundary backdrop, packed 15-bit red | green<<5 | blue<<10 (historical name; not 16-bit RGB565) */
 } superfriendo_observation;
 
 superfriendo_status superfriendo_read_observation(const superfriendo_machine *m, superfriendo_observation *out);
