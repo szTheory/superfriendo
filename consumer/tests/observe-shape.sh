@@ -61,6 +61,14 @@ case "$FVF" in
   *[!0-9]*) fail "first_visible_frame '$FVF' is neither none nor decimal digits" ;;
 esac
 
+# Pin the actual observation, not just its shape: a regression that stops the advance loop would
+# print frames_observed=0 ... category=spinning and still satisfy every shape check above.
+[ "$(field_value frames_observed)" = 3 ] || fail "frames_observed is not 3"
+[ "$FVF" = 0 ] || fail "first_visible_frame is '$FVF', expected 0"
+[ "$(field_value distinct_nonbackdrop_at_first)" = 1 ] || fail "distinct_nonbackdrop_at_first is not 1"
+[ "$(field_value backdrop_at_first)" = 0x0000 ] || fail "backdrop_at_first is not 0x0000"
+[ "$CATEGORY" = advancing ] || fail "category is '$CATEGORY', expected advancing"
+
 # A refused load prints no record and exits non-zero.
 "$TOOL" --content "$L0_CONTENT" --frames 3 > "$OUT" 2> "$ERR"
 RC=$?
