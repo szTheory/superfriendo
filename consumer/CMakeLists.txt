@@ -199,9 +199,9 @@ if(SUPERFRIENDO_CONTENT)
     list(APPEND SUPERFRIENDO_TEST_NAMES observe_record_shape)
   endif()
   # The classifier self-test runs unconditionally at tool start and as this required-lane case (Phase 69;
-  # OBS-02, OBS-03). It needs no content; the marker proves all nine hand-derived cases ran.
+  # OBS-02, OBS-03). It needs no content; the marker proves all ten hand-derived cases ran.
   add_test(NAME observe_classifier_self_test COMMAND superfriendo-observe --self-test)
-  set_tests_properties(observe_classifier_self_test PROPERTIES PASS_REGULAR_EXPRESSION "OBSERVE-SELFTEST ok cases=9")
+  set_tests_properties(observe_classifier_self_test PROPERTIES PASS_REGULAR_EXPRESSION "OBSERVE-SELFTEST ok cases=10")
   list(APPEND SUPERFRIENDO_TEST_NAMES observe_classifier_self_test)
   set_tests_properties(${SUPERFRIENDO_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()

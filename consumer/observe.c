@@ -231,7 +231,7 @@ static void selftest_pixel(uint32_t index, uint32_t value) {
 }
 
 /* Synthetic classifier self-test (OBS-02, OBS-03). Runs unconditionally at tool start and as the
- * required-lane CTest observe_classifier_self_test. Five hand-derived frame cases plus a four-tuple
+ * required-lane CTest observe_classifier_self_test. Six hand-derived frame cases plus a four-tuple
  * category-precedence table. It prints its marker only when announce is nonzero (the --self-test mode);
  * on a normal run it stays silent on success so the tool prints exactly one record line. On the first
  * failing case it prints FAIL-REASON: observe.self-test <case> to stdout and returns 1. It reads no
@@ -274,10 +274,12 @@ static int classifier_self_test(int announce) {
   }
   cases++;
 
-  /* 4: backdrop-majority frame with exactly eight distinct non-backdrop values -> visible, distinct 8.
-   * This is the discriminator: a modal or pixel-(0,0) heuristic sees the backdrop and misreads it. */
+  /* 4: backdrop-majority frame with exactly eight distinct non-backdrop values, placed at pixel
+   * indices 1..8 so pixel (0,0) stays the backdrop -> visible, distinct 8. This is the discriminator:
+   * a modal heuristic sees the backdrop as dominant and a pixel-(0,0) heuristic sees the backdrop at
+   * the corner; both misread the frame. */
   selftest_fill(backdrop);
-  for (i = 0u; i < 8u; i++) selftest_pixel(i, 0x0001u + i);
+  for (i = 0u; i < 8u; i++) selftest_pixel(i + 1u, 0x0001u + i);
   visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
   if (visible == 0 || distinct != 8u) {
     printf("FAIL-REASON: observe.self-test backdrop-majority-eight\n");
@@ -285,7 +287,19 @@ static int classifier_self_test(int announce) {
   }
   cases++;
 
-  /* 5: three-frame sequence all-backdrop, all-backdrop, one non-backdrop pixel -> first-visible
+  /* 5: pixel (0,0) equals the backdrop while one distant pixel differs -> visible, distinct 1. A
+   * corner-sampling heuristic reads the backdrop at (0,0) and reports not visible, so it fails here. */
+  selftest_fill(backdrop);
+  selftest_pixel(0u, backdrop);
+  selftest_pixel(1000u, 0x0123u);
+  visible = classify_frame(g_selftest_frame, &g_selftest_video, backdrop, &distinct);
+  if (visible == 0 || distinct != 1u) {
+    printf("FAIL-REASON: observe.self-test corner-backdrop-distant\n");
+    return 1;
+  }
+  cases++;
+
+  /* 6: three-frame sequence all-backdrop, all-backdrop, one non-backdrop pixel -> first-visible
    * ordinal 2, at-first count 1. Mirrors the run loop's first-visible tracking. */
   first_visible = -1;
   distinct_at_first = 0u;
@@ -350,11 +364,11 @@ static int classifier_self_test(int announce) {
   }
   cases++;
 
-  if (cases != 9) {
+  if (cases != 10) {
     printf("FAIL-REASON: observe.self-test case-count\n");
     return 1;
   }
-  if (announce) printf("OBSERVE-SELFTEST ok cases=9\n");
+  if (announce) printf("OBSERVE-SELFTEST ok cases=10\n");
   return 0;
 }
 

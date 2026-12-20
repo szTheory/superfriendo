@@ -2882,13 +2882,18 @@ visible rather than blank.
 
 **Self-test.** A synthetic `classifier_self_test` runs unconditionally at tool start, before any content read,
 and as the required-lane consumer CTest case `observe_classifier_self_test` (its `PASS_REGULAR_EXPRESSION` is
-`OBSERVE-SELFTEST ok cases=9`, so the marker proves all nine cases ran). The five frame cases are: all-backdrop
+`OBSERVE-SELFTEST ok cases=10`, so the marker proves all ten cases ran). The six frame cases are: all-backdrop
 (not visible, distinct 0); solid non-backdrop (visible, distinct 1); solid black `0x0000` over a non-black
-backdrop (visible, distinct 1); a backdrop-majority frame with exactly eight distinct non-backdrop values
-(visible, distinct 8, the discriminator against a modal or pixel-(0,0) heuristic); and a three-frame sequence
-all-backdrop, all-backdrop, one non-backdrop pixel (first-visible ordinal 2, at-first count 1). A four-tuple
-table proves the category precedence with all four outcomes reachable. The self-test reads no content, calls no
-allocator hook and prints only its marker or a `FAIL-REASON: observe.self-test` line.
+backdrop (visible, distinct 1); a backdrop-majority frame with exactly eight distinct non-backdrop values placed
+at pixel indices 1..8 so pixel (0,0) stays the backdrop (visible, distinct 8, the discriminator against a modal
+or pixel-(0,0) heuristic); a frame whose pixel (0,0) equals the backdrop while a distant pixel differs (visible,
+distinct 1, the discriminator against a corner-sampling heuristic); and a three-frame sequence all-backdrop,
+all-backdrop, one non-backdrop pixel (first-visible ordinal 2, at-first count 1). A four-tuple table proves the
+category precedence with all four outcomes reachable; its fault case also drives the production advance-failure
+decision and record printer with a forced first-fault record, so a failed advance that carries a fault is proved
+to print `category=fault` (the public facade cannot raise a real core fault, so the forced record stands in at
+the same seam the runner's `--fault-selftest` uses). The self-test reads no content, calls no allocator hook and
+prints only its marker or a `FAIL-REASON: observe.self-test` line.
 
 The record shape, refused-load silence and the no-path/no-hash privacy contract are pinned by the required-lane
 CTest `observe_record_shape`. The accessor's validation order and no-allocation property are pinned by the four
