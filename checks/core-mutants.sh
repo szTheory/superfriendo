@@ -25,7 +25,7 @@
 # `--control` runs only the `none` row (it changes a comment) as if a detection was required: it must print
 # `MUTANT none survived` and `FAIL-REASON: mutants.survived` and exit 1.
 # Phase 12 flags (DEV2-M8; defaults are byte-identical): `--table PATH` (default checks/mutants.tsv), `--expect N` (the exact mutant
-# count of that table, default 138), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
+# count of that table, default 139), `--id NAME` (the row the --control preflight corrupts, default bus-double-charge),
 # `--exclude-prefix P1,P2` (cases whose name starts with a listed prefix are not run, by any mutant or by the survival control, and a
 # row whose declared core= set names such a case is refused: mutants.excluded-declared; the excluded count is printed as excluded=K).
 # `--param-control` runs preflight-level scenarios on temp tables (no build) and ends `core-mutants: param control ok`.
@@ -188,7 +188,13 @@ EXCLUDED_COUNT=0
 #   not 0x5A, and its declared set becomes exactly
 #   dma.adjust-unused-bits,dma.decrement,dma.fixed-oam,dma.fixed-vram,s0.dma-boundary,s0.dma-transfer. No row is
 #   added: EXPECT_MUTANTS stays 138.
-EXPECT_MUTANTS=138
+# Phase 70 (FIXT-01, FIXT-04) adds sys-wai-nmi-wake (138 -> 139): the row removes the NMI term from
+#   sched_wai_wake, so a WAI guest is only woken by an IRQ edge. The WAI guest executes WAI at file 0x007A
+#   and the NMI at 46969 must wake it, so firstframe.wai never leaves WAI, never runs the handler, never
+#   clears forced blank and never reaches frame 3. The NMI variant is polling-driven (it spins, not waits)
+#   and the WAI-without-NMI control has no NMI edge to lose, so the declared set is exactly
+#   core=firstframe.wai.
+EXPECT_MUTANTS=139
 [ -z "$EXPECT_ARG" ] || EXPECT_MUTANTS=$EXPECT_ARG
 EXPECT_ROWS=$((EXPECT_MUTANTS + 1))
 preflight_mutants() {
