@@ -1,15 +1,20 @@
 /*
  * gen-firstframe.c - original, deliberately narrow 65816 byte emitter for the first-frame guest
- * images (Phase 70, plan 70-01; FIXT-01). Usage: gen-firstframe SPEC OUTPUT_DIR
+ * images (Phase 70, plans 70-01 and 70-02; FIXT-01..03). Usage: gen-firstframe SPEC OUTPUT_DIR
  *
- * Writes the build-only 32 KiB LoROM image firstframe-nmi.sfc into OUTPUT_DIR. Later plans extend the
- * family to the WAI variant and the controls; this plan lands the NMI image only.
+ * Writes the build-only 32 KiB LoROM images firstframe-nmi.sfc, firstframe-wai.sfc,
+ * firstframe-nmi-bright0.sfc, firstframe-nmi-never.sfc, firstframe-nmi-stp.sfc and
+ * firstframe-wai-control.sfc into OUTPUT_DIR. The six share one prologue and NMI handler and differ
+ * only in three authored parameters: the `$4200` NMI-enable immediate at file 0x0076, the main-loop
+ * opcode at file 0x007A (spin 0x80, WAI 0xCB, STP 0xDB) and the handler clear-value immediate at
+ * file 0x010E. The header, title and vectors are identical across the family, so a guest-region
+ * comparison sees only the authored deltas.
  *
  * No assembler, no third-party byte, no commercial content. The spec reader is strict: an unknown,
- * duplicate, invalid or missing key is an error. The NMI handler's clear-value immediate is emitted
- * as `LDA #$0F`, and the build fails unless the emitted byte equals the spec's declared value at the
- * spec's declared offset. This emitter is independent of tools/gen-s0.c, tools/gen-size.c and
- * tools/gen-dma.c, which this plan does not edit (their ledger hashes must not move).
+ * duplicate, invalid or missing key is an error. The build fails unless each image's emitted byte at
+ * its declared witness offset equals the spec's declared value. This emitter is independent of
+ * tools/gen-s0.c, tools/gen-size.c and tools/gen-dma.c, which this plan does not edit (their ledger
+ * hashes must not move).
  *
  * The guest is a minimal emulation-mode program placed at file 0x0000 (the LoROM reset target:
  * $00:8000 maps to file 0x0000) with its NMI handler at file 0x0100 ($00:8100). The prologue sets
@@ -51,6 +56,11 @@
 struct spec {
   uint32_t image_bytes, header_offset, reset_address, map_mode, cartridge_type, rom_size, sram_size, region;
   uint32_t nmi_witness_offset, nmi_witness_value;
+  uint32_t wai_witness_offset, wai_witness_value;
+  uint32_t bright0_witness_offset, bright0_witness_value;
+  uint32_t never_witness_offset, never_witness_value;
+  uint32_t stp_witness_offset, stp_witness_value;
+  uint32_t wai_control_witness_offset, wai_control_witness_value;
 };
 
 struct key {
@@ -109,6 +119,16 @@ static void register_keys(struct key *keys, struct spec *s) {
   add_key(keys, "region", &s->region);
   add_key(keys, "nmi_witness_offset", &s->nmi_witness_offset);
   add_key(keys, "nmi_witness_value", &s->nmi_witness_value);
+  add_key(keys, "wai_witness_offset", &s->wai_witness_offset);
+  add_key(keys, "wai_witness_value", &s->wai_witness_value);
+  add_key(keys, "bright0_witness_offset", &s->bright0_witness_offset);
+  add_key(keys, "bright0_witness_value", &s->bright0_witness_value);
+  add_key(keys, "never_witness_offset", &s->never_witness_offset);
+  add_key(keys, "never_witness_value", &s->never_witness_value);
+  add_key(keys, "stp_witness_offset", &s->stp_witness_offset);
+  add_key(keys, "stp_witness_value", &s->stp_witness_value);
+  add_key(keys, "wai_control_witness_offset", &s->wai_control_witness_offset);
+  add_key(keys, "wai_control_witness_value", &s->wai_control_witness_value);
 }
 
 static int read_spec(const char *path, struct spec *spec) {
@@ -180,20 +200,43 @@ static int read_spec(const char *path, struct spec *spec) {
     }                              \
   } while (0)
 
+/* One declared witness pair must sit inside the guest code region, fit a byte, and equal the authored
+ * offset and value for its image. Prints a per-image message on any mismatch. */
+static int witness_ok(uint32_t offset, uint32_t value, uint32_t want_offset, uint32_t want_value, const char *label) {
+  if (offset < 1u || offset >= HANDLER_LIMIT) {
+    fprintf(stderr, "gen-firstframe: %s witness offset 0x%04x is outside the guest code region\n", label,
+            (unsigned)offset);
+    return 0;
+  }
+  if (value > 0xFFu) {
+    fprintf(stderr, "gen-firstframe: %s witness value 0x%x must fit one byte\n", label, (unsigned)value);
+    return 0;
+  }
+  if (offset != want_offset || value != want_value) {
+    fprintf(stderr, "gen-firstframe: %s witness must be 0x%04x=0x%02x\n", label, (unsigned)want_offset,
+            (unsigned)want_value);
+    return 0;
+  }
+  return 1;
+}
+
 static int spec_is_supported(const struct spec *s) {
   REJECT(s->image_bytes != 32768u, "image size must be 32 KiB");
   REJECT(s->header_offset != 0x7FC0u, "header offset must be the LoROM header");
   REJECT(s->reset_address != 0x8000u, "reset address must target the guest entry at $00:8000");
   REJECT(s->map_mode != 0x20u || s->cartridge_type != 0u || s->rom_size != 5u || s->sram_size != 0u || s->region != 1u,
          "header fields must be the authored LoROM profile (mode 0x20, cart 0, size 5, sram 0, region 1)");
-  /* The witness is an immediate operand in this guest, but the five variants plan 70-02 adds declare
-   * an opcode offset, so only the region bound and the authored per-image value are general here. */
-  REJECT(s->nmi_witness_offset < 1u || s->nmi_witness_offset >= HANDLER_LIMIT,
-         "declared witness offset is outside the guest code region");
-  REJECT(s->nmi_witness_value > 0xFFu, "witness value must fit one byte");
-  REJECT(s->nmi_witness_offset != WITNESS_CLEAR_VALUE_IMM,
-         "witness offset must be the handler clear-value immediate at 0x010e");
-  REJECT(s->nmi_witness_value != 0x0Fu, "witness value must be the authored clear value 0x0f");
+  /* Each image declares the byte the emitter will verify. nmi/bright0 witness the handler clear-value
+   * immediate, wai/stp the main-loop opcode, and never/wai-control the NMI-enable immediate. */
+  if (!witness_ok(s->nmi_witness_offset, s->nmi_witness_value, WITNESS_CLEAR_VALUE_IMM, 0x0Fu, "nmi")) return 0;
+  if (!witness_ok(s->wai_witness_offset, s->wai_witness_value, WITNESS_MAIN_LOOP_OPCODE, 0xCBu, "wai")) return 0;
+  if (!witness_ok(s->bright0_witness_offset, s->bright0_witness_value, WITNESS_CLEAR_VALUE_IMM, 0x00u, "bright0"))
+    return 0;
+  if (!witness_ok(s->never_witness_offset, s->never_witness_value, WITNESS_NMI_ENABLE_IMM, 0x00u, "never")) return 0;
+  if (!witness_ok(s->stp_witness_offset, s->stp_witness_value, WITNESS_MAIN_LOOP_OPCODE, 0xDBu, "stp")) return 0;
+  if (!witness_ok(s->wai_control_witness_offset, s->wai_control_witness_value, WITNESS_NMI_ENABLE_IMM, 0x00u,
+                  "wai-control"))
+    return 0;
   return 1;
 }
 
@@ -232,9 +275,10 @@ static void emit_bra(struct emitter *e, uint32_t offset) {
   emit8(e, offset & 0xFFu);
 }
 
-/* The reset prologue at file 0x0000. Every offset in the comment is pinned by the authored byte
- * layout; make_image checks the three named witness offsets after emitting. */
-static void emit_prologue(struct emitter *e) {
+/* The reset prologue at file 0x0000, through the `$4200` NMI-enable write at 0x0075. The only
+ * per-image byte is the `LDA #imm` immediate at file 0x0076 (nmi_enable). The main loop is emitted
+ * separately by emit_main_loop so the variant can pick spin, WAI or STP. */
+static void emit_prologue_variant(struct emitter *e, uint32_t nmi_enable) {
   e->pc = 0u;
   e->limit = CODE_LIMIT;
   emit8(e, 0x78u);                                /* 0x0000 SEI */
@@ -280,13 +324,27 @@ static void emit_prologue(struct emitter *e) {
   emit_lda_sta(e, 0x2105u, 0x01u);                /* 0x0066 BGMODE 1 */
   emit_lda_sta(e, 0x2107u, 0x04u);                /* 0x006B BG1SC map base 1 (word 0x0400) */
   emit_lda_sta(e, 0x212Cu, 0x01u);                /* 0x0070 TM BG1 on */
-  emit_lda_sta(e, 0x4200u, 0x80u);                /* 0x0075 LDA #$80 / STA $4200 NMI enable; immediate at 0x0076 */
-  emit_bra(e, 0xFEu);                             /* 0x007A BRA self */
+  emit_lda_sta(e, 0x4200u, nmi_enable);           /* 0x0075 LDA #nmi_enable / STA $4200; immediate at 0x0076 */
+}
+
+/* The main loop at file 0x007A. loop 0 spins (BRA self), loop 1 runs WAI then spins, loop 2 runs STP. */
+static void emit_main_loop(struct emitter *e, uint32_t loop) {
+  e->pc = 0x007Au;
+  e->limit = CODE_LIMIT;
+  if (loop == 1u) {
+    emit8(e, 0xCBu);                              /* 0x007A WAI */
+    emit_bra(e, 0xFEu);                           /* 0x007B BRA self */
+  } else if (loop == 2u) {
+    emit8(e, 0xDBu);                              /* 0x007A STP (0x007B stays zero) */
+  } else {
+    emit_bra(e, 0xFEu);                           /* 0x007A BRA self */
+  }
 }
 
 /* The NMI handler at file 0x0100 ($00:8100). Reads $4210 to clear the edge, increments the count, and
- * on count 2 clears forced blank and sets the flag. */
-static void emit_handler(struct emitter *e) {
+ * on count 2 writes $2100=clear_value and sets the flag. The only per-image byte is the clear-value
+ * immediate at file 0x010E. */
+static void emit_handler(struct emitter *e, uint32_t clear_value) {
   e->pc = HANDLER_BASE;
   e->limit = HANDLER_LIMIT;
   emit8(e, 0xADu); emit8(e, 0x10u); emit8(e, 0x42u); /* 0x0100 LDA $4210 (acknowledge, clears the edge) */
@@ -294,8 +352,8 @@ static void emit_handler(struct emitter *e) {
   emit8(e, 0xADu); emit8(e, 0x00u); emit8(e, 0x03u); /* 0x0106 LDA $0300 */
   emit8(e, 0xC9u); emit8(e, 0x02u);               /* 0x0109 CMP #$02 */
   emit8(e, 0xD0u); emit8(e, 0x0Au);               /* 0x010B BNE $0117 */
-  emit8(e, 0xA9u); emit8(e, 0x0Fu);               /* 0x010D LDA #$0F (immediate at 0x010E) */
-  emit8(e, 0x8Du); emit8(e, 0x00u); emit8(e, 0x21u); /* 0x010F STA $2100 clear forced blank */
+  emit8(e, 0xA9u); emit8(e, clear_value & 0xFFu);  /* 0x010D LDA #clear_value (immediate at 0x010E) */
+  emit8(e, 0x8Du); emit8(e, 0x00u); emit8(e, 0x21u); /* 0x010F STA $2100 write INIDISP */
   emit8(e, 0xA9u); emit8(e, 0x01u);               /* 0x0112 LDA #$01 */
   emit8(e, 0x8Du); emit8(e, 0x01u); emit8(e, 0x03u); /* 0x0114 STA $0301 set the cleared flag */
   emit8(e, 0x40u);                                /* 0x0117 RTI */
@@ -318,31 +376,49 @@ static void put_checksum_pair(uint8_t *image, const struct spec *s) {
   write_u16le(image, s->header_offset + 0x1Eu, checksum);
 }
 
-/* Emit the guest, verify the declared witness byte at the declared offset, then write the LoROM header,
- * the three authored vectors and the checksum pair. */
-static int make_image(uint8_t *image, const struct spec *s) {
+/* One authored image variant: the three per-image parameters plus the spec-declared witness pair the
+ * emitter verifies at emit time. loop 0 spins, 1 runs WAI then spins, 2 runs STP. */
+struct variant {
+  const char *name;
+  uint32_t nmi_enable;
+  uint32_t loop;
+  uint32_t clear_value;
+  uint32_t witness_offset;
+  uint32_t witness_value;
+};
+
+/* Emit the guest variant, verify the declared witness byte at the declared offset, then write the LoROM
+ * header, the three authored vectors and the checksum pair. The title and header are identical across the
+ * family, so a guest-region comparison sees only the authored deltas. */
+static int make_image(uint8_t *image, const struct spec *s, const struct variant *v) {
   static const char title[] = "SF FIRSTFRAME";
   struct emitter e;
+  uint32_t loop_opcode = v->loop == 2u ? 0xDBu : (v->loop == 1u ? 0xCBu : 0x80u);
   memset(image, 0, s->image_bytes);
   memset(&e, 0, sizeof e);
   e.image = image;
-  emit_prologue(&e);
+  emit_prologue_variant(&e, v->nmi_enable);
   if (e.overflow) {
     fail("guest prologue exceeds its region");
     return 0;
   }
-  emit_handler(&e);
+  emit_main_loop(&e, v->loop);
+  if (e.overflow) {
+    fail("guest main loop exceeds its region");
+    return 0;
+  }
+  emit_handler(&e, v->clear_value);
   if (e.overflow) {
     fail("guest handler exceeds its region");
     return 0;
   }
-  if (image[s->nmi_witness_offset] != (uint8_t)s->nmi_witness_value) {
-    fprintf(stderr, "gen-firstframe: declared witness offset 0x%04x does not hold its value 0x%02x\n",
-            (unsigned)s->nmi_witness_offset, (unsigned)s->nmi_witness_value);
+  if (image[v->witness_offset] != (uint8_t)v->witness_value) {
+    fprintf(stderr, "gen-firstframe: %s declared witness offset 0x%04x does not hold its value 0x%02x\n", v->name,
+            (unsigned)v->witness_offset, (unsigned)v->witness_value);
     return 0;
   }
   /* The two layout offsets are internal invariants: the NMI-enable immediate and the main-loop opcode. */
-  if (image[WITNESS_NMI_ENABLE_IMM] != 0x80u || image[WITNESS_MAIN_LOOP_OPCODE] != 0x80u) {
+  if (image[WITNESS_NMI_ENABLE_IMM] != (uint8_t)v->nmi_enable || image[WITNESS_MAIN_LOOP_OPCODE] != (uint8_t)loop_opcode) {
     fail("authored byte layout does not match the pinned NMI-enable and main-loop offsets");
     return 0;
   }
@@ -380,18 +456,32 @@ static int write_named(const char *directory, const char *name, const uint8_t *d
 
 static int generate(const char *spec_path, const char *directory) {
   struct spec s;
+  struct variant variants[6];
   uint8_t *image = NULL;
   int ok = 0;
+  size_t i;
   if (!read_spec(spec_path, &s) || !spec_is_supported(&s)) return 0;
+  /* name, nmi_enable, loop, clear_value, witness_offset, witness_value */
+  variants[0] = (struct variant){"firstframe-nmi.sfc", 0x80u, 0u, 0x0Fu, s.nmi_witness_offset, s.nmi_witness_value};
+  variants[1] = (struct variant){"firstframe-wai.sfc", 0x80u, 1u, 0x0Fu, s.wai_witness_offset, s.wai_witness_value};
+  variants[2] = (struct variant){"firstframe-nmi-bright0.sfc", 0x80u, 0u, 0x00u, s.bright0_witness_offset,
+                                s.bright0_witness_value};
+  variants[3] = (struct variant){"firstframe-nmi-never.sfc", 0x00u, 0u, 0x0Fu, s.never_witness_offset,
+                                s.never_witness_value};
+  variants[4] = (struct variant){"firstframe-nmi-stp.sfc", 0x80u, 2u, 0x0Fu, s.stp_witness_offset, s.stp_witness_value};
+  variants[5] = (struct variant){"firstframe-wai-control.sfc", 0x00u, 1u, 0x0Fu, s.wai_control_witness_offset,
+                                s.wai_control_witness_value};
   image = (uint8_t *)malloc(s.image_bytes);
   if (image == NULL) {
     fail("allocation failed");
-    goto done;
+    return 0;
   }
-  if (!make_image(image, &s)) goto done;
-  if (!write_named(directory, "firstframe-nmi.sfc", image, s.image_bytes)) {
-    fail("cannot write the generated image");
-    goto done;
+  for (i = 0u; i < 6u; i++) {
+    if (!make_image(image, &s, &variants[i])) goto done;
+    if (!write_named(directory, variants[i].name, image, s.image_bytes)) {
+      fprintf(stderr, "gen-firstframe: cannot write %s\n", variants[i].name);
+      goto done;
+    }
   }
   ok = 1;
 done:

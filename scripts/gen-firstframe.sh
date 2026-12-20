@@ -31,6 +31,11 @@ if [ "${GSD_LEDGER_FIXTURE_ID+x}" = x ] || [ "${GSD_LEDGER_FIXTURE_PATH+x}" = x 
   PATH_IN=${GSD_LEDGER_FIXTURE_PATH:-}
   case "$ID|$PATH_IN" in
     firstframe-nmi\|generated:firstframe-nmi.sfc) IMAGE=firstframe-nmi.sfc ;;
+    firstframe-wai\|generated:firstframe-wai.sfc) IMAGE=firstframe-wai.sfc ;;
+    firstframe-nmi-bright0\|generated:firstframe-nmi-bright0.sfc) IMAGE=firstframe-nmi-bright0.sfc ;;
+    firstframe-nmi-never\|generated:firstframe-nmi-never.sfc) IMAGE=firstframe-nmi-never.sfc ;;
+    firstframe-nmi-stp\|generated:firstframe-nmi-stp.sfc) IMAGE=firstframe-nmi-stp.sfc ;;
+    firstframe-wai-control\|generated:firstframe-wai-control.sfc) IMAGE=firstframe-wai-control.sfc ;;
     *) echo "gen-firstframe: unknown fixture-ledger identity: $ID ($PATH_IN)" >&2; exit 2 ;;
   esac
   mkdir -p "$TMP/images" "$(dirname "$1")" || exit 2
