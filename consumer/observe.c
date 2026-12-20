@@ -28,7 +28,7 @@
  *   --content PATH  the content image to load and observe (required unless --self-test).
  *   --frames N      completed frames to advance through; default 1500, 0..1000000.
  *   --profile ID    optional; default s0-ntsc-lorom.
- *   --self-test     run the classifier self-test and exit (reserved; body lands in plan 69-02).
+ *   --self-test     run the classifier self-test and exit; the same self-test also runs at every start.
  * Exit: 0 a record line was printed; 1 a refused load or a facade failure; 2 usage or a read failure.
  */
 #include <errno.h>
@@ -174,6 +174,129 @@ static const char *category_for(uint32_t fault_code, int visible, uint32_t halt)
   return "spinning";
 }
 
+/* The self-test frame buffer is file-scope so the 114688-byte image never sits on the stack. */
+static uint8_t g_selftest_frame[256u * 224u * 2u];
+
+/* Fills the whole frame with one 15-bit value, little-endian, the high bit of the odd byte masked (the
+ * same 15-bit packed form classify_frame reads back). */
+static void selftest_fill(uint32_t value) {
+  uint32_t i;
+  for (i = 0u; i < 256u * 224u; i++) {
+    g_selftest_frame[i * 2u] = (uint8_t)(value & 0xFFu);
+    g_selftest_frame[i * 2u + 1u] = (uint8_t)((value >> 8) & 0x7Fu);
+  }
+}
+
+/* Writes one 15-bit value at a pixel index. */
+static void selftest_pixel(uint32_t index, uint32_t value) {
+  g_selftest_frame[index * 2u] = (uint8_t)(value & 0xFFu);
+  g_selftest_frame[index * 2u + 1u] = (uint8_t)((value >> 8) & 0x7Fu);
+}
+
+/* Synthetic classifier self-test (OBS-02, OBS-03). Runs unconditionally at tool start and as the
+ * required-lane CTest observe_classifier_self_test. Five hand-derived frame cases plus a four-tuple
+ * category-precedence table. It prints its marker only when announce is nonzero (the --self-test mode);
+ * on a normal run it stays silent on success so the tool prints exactly one record line. On the first
+ * failing case it prints FAIL-REASON: observe.self-test <case> to stdout and returns 1. It reads no
+ * content, calls no allocator hook and touches stdout only with its marker or a failure line. */
+static int classifier_self_test(int announce) {
+  const uint32_t backdrop = 0x1234u;
+  uint32_t distinct = 0u;
+  int visible;
+  uint32_t i;
+  int ordinal;
+  int first_visible;
+  uint32_t distinct_at_first;
+  int cases = 0;
+
+  /* 1: all-backdrop -> not visible, distinct 0. */
+  selftest_fill(backdrop);
+  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  if (visible != 0 || distinct != 0u) {
+    printf("FAIL-REASON: observe.self-test all-backdrop\n");
+    return 1;
+  }
+  cases++;
+
+  /* 2: solid non-backdrop -> visible, distinct 1. */
+  selftest_fill(0x0F0Fu);
+  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  if (visible == 0 || distinct != 1u) {
+    printf("FAIL-REASON: observe.self-test solid-nonbackdrop\n");
+    return 1;
+  }
+  cases++;
+
+  /* 3: solid black 0x0000 over a non-black backdrop -> visible, distinct 1 (a pixel differs from the
+   * backdrop even though it is black). */
+  selftest_fill(0x0000u);
+  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  if (visible == 0 || distinct != 1u) {
+    printf("FAIL-REASON: observe.self-test solid-black\n");
+    return 1;
+  }
+  cases++;
+
+  /* 4: backdrop-majority frame with exactly eight distinct non-backdrop values -> visible, distinct 8.
+   * This is the discriminator: a modal or pixel-(0,0) heuristic sees the backdrop and misreads it. */
+  selftest_fill(backdrop);
+  for (i = 0u; i < 8u; i++) selftest_pixel(i, 0x0001u + i);
+  visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+  if (visible == 0 || distinct != 8u) {
+    printf("FAIL-REASON: observe.self-test backdrop-majority-eight\n");
+    return 1;
+  }
+  cases++;
+
+  /* 5: three-frame sequence all-backdrop, all-backdrop, one non-backdrop pixel -> first-visible
+   * ordinal 2, at-first count 1. Mirrors the run loop's first-visible tracking. */
+  first_visible = -1;
+  distinct_at_first = 0u;
+  for (ordinal = 0; ordinal < 3; ordinal++) {
+    selftest_fill(backdrop);
+    if (ordinal == 2) selftest_pixel(0u, 0x0002u);
+    visible = classify_frame(g_selftest_frame, backdrop, &distinct);
+    if (visible != 0 && first_visible < 0) {
+      first_visible = ordinal;
+      distinct_at_first = distinct;
+    }
+  }
+  if (first_visible != 2 || distinct_at_first != 1u) {
+    printf("FAIL-REASON: observe.self-test three-frame-ordinal\n");
+    return 1;
+  }
+  cases++;
+
+  /* Category precedence table: fault > advancing > halted > spinning, all four reachable. */
+  if (strcmp(category_for(SUPERFRIENDO_FAULT_UNIMPLEMENTED, 1, SUPERFRIENDO_HALT_RUN), "fault") != 0) {
+    printf("FAIL-REASON: observe.self-test category-fault\n");
+    return 1;
+  }
+  cases++;
+  if (strcmp(category_for(SUPERFRIENDO_FAULT_NONE, 1, SUPERFRIENDO_HALT_WAI), "advancing") != 0) {
+    printf("FAIL-REASON: observe.self-test category-advancing\n");
+    return 1;
+  }
+  cases++;
+  if (strcmp(category_for(SUPERFRIENDO_FAULT_NONE, 0, SUPERFRIENDO_HALT_STP), "halted") != 0) {
+    printf("FAIL-REASON: observe.self-test category-halted\n");
+    return 1;
+  }
+  cases++;
+  if (strcmp(category_for(SUPERFRIENDO_FAULT_NONE, 0, SUPERFRIENDO_HALT_RUN), "spinning") != 0) {
+    printf("FAIL-REASON: observe.self-test category-spinning\n");
+    return 1;
+  }
+  cases++;
+
+  if (cases != 9) {
+    printf("FAIL-REASON: observe.self-test case-count\n");
+    return 1;
+  }
+  if (announce) printf("OBSERVE-SELFTEST ok cases=9\n");
+  return 0;
+}
+
 int main(int argc, char **argv) {
   const char *content = NULL;
   const char *profile = "s0-ntsc-lorom";
@@ -204,7 +327,14 @@ int main(int argc, char **argv) {
   uint32_t halt_at_end = SUPERFRIENDO_HALT_RUN;
   uint32_t fault_code = SUPERFRIENDO_FAULT_NONE;
   int visible_seen = 0;
+  int self_test_mode;
   int i;
+
+  /* The self-test runs unconditionally at tool start, before any content read. Its marker prints only in
+   * the --self-test mode so a normal run still prints exactly one record line. */
+  self_test_mode = (argc == 2 && strcmp(argv[1], "--self-test") == 0);
+  if (classifier_self_test(self_test_mode) != 0) return 1;
+  if (self_test_mode) return 0;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--content") == 0) {
@@ -222,8 +352,8 @@ int main(int argc, char **argv) {
       return usage("unknown argument");
     }
   }
-  /* The classifier self-test body lands in plan 69-02; the flag is reserved here so the CLI shape is
-   * stable and plan 69-02 registers the CTest case without a parse change. */
+  /* The exact `--self-test` invocation returned above after printing its marker. A `--self-test` that
+   * appears beside other arguments runs the self-test silently and exits 0; it is not a record mode. */
   if (self_test) return 0;
   if (content == NULL) return usage("--content is required");
 
