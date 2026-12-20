@@ -445,8 +445,9 @@ sys-math-bg3-enable	c/core/sys.c	(adsub >> layer) & 1u	(adsub >> (layer == 2u ? 
 #     0x1007, a zero counter, so line 3 never writes). sys-hdma-linecount-mask and sys-hdma-zero-ends survive: every
 #     count is below 0x40 and the terminator is reached at the end of line 3, after the asserted writes.
 #     EXPECT_MUTANTS 135 -> 136.
-#   sys-render-forceblank (the forced-blank test removed from the render condition): ppu.forceblank-bright only (INIDISP 0x8F and 0x87
-#     render red and 14 instead of black). Every other forced-blank write is INIDISP 0x80, brightness 0, black either way: a new case was
+#   sys-render-forceblank (the forced-blank test removed from the render condition): ppu.forceblank-bright and firstframe.nmi (INIDISP 0x8F
+#     and 0x87 render red and 14 instead of black; the Phase 70 firstframe.nmi case asserts frames 1 and 2 are all black under forced blank,
+#     so it catches this row too). Every other forced-blank write is INIDISP 0x80, brightness 0, black either way: a new case was
 #     required, otherwise this row would have been equivalent against the existing cases.
 #   Sweep result (commit 254dd36): all 77 mutants were detected by exactly the sets declared above on the first sweep; no declared set was
 #   corrected and no survivor or equivalent mutant remained, so no row was replaced.
@@ -463,7 +464,7 @@ sys-hdma-mode3-length	c/core/sys.c	{1u, 2u, 2u, 4u, 4u, 4u, 2u, 4u}	{1u, 2u, 2u,
 sys-hdma-midframe-latch	c/core/sys.c	control = (s->snes_hdma_state[c] >> 8) & 0xFFu;	control = s->snes_dma_regs[c][0];	core=ppu.hdma-midframe-dmap,ppu.hdma-indirect-latch
 sys-hdma-indirect-latch	c/core/sys.c	    if ((((s->snes_hdma_state[c] >> 8) & 0xFFu) & 0x40u) != 0u) {	    if ((s->snes_dma_regs[c][0] & 0x40u) != 0u) {	core=ppu.hdma-indirect-latch
 sys-hdma-zero-ends	c/core/sys.c	if (counter == 0u) {	if (counter == 0xFFu) {	core=ppu.hdma-counter,ppu.hdma-guest,ppu.math-hdma-bands,ppu.hdma-indirect
-sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u	brightness != 0u	core=ppu.forceblank-bright
+sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && brightness != 0u	brightness != 0u	core=firstframe.nmi,ppu.forceblank-bright
 # Plan 11-04 (Phase 11 snapshot mutants, STA-01; DEV2-M7: 89 mutants plus `none` after this plan, named ceiling 91). Rows mutate a value or a
 #   guard condition of one uniquely named line of c/core/snap.inc (or one snapshot writer line of c/core/sys.c) and never delete a loop (a
 #   deleted loop changes the byte count, write_state returns 0 and every case dies for the wrong reason, 11-ADVERSARIAL item 11). Each
