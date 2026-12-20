@@ -9,7 +9,9 @@
  *
  * "Visible" is the first completed frame with at least one pixel differing from the frame-boundary
  * backdrop, where the backdrop is CGRAM entry 0 scaled by INIDISP with the renderer's floor rule (0x0000
- * under forced blank or brightness 0). first_visible_frame is the 0-based ordinal progress.frames - 1 of
+ * under forced blank or brightness 0). This is the pre-colour-math value sampled at the frame boundary:
+ * backdrop colour math (layer 5) and per-line HDMA register changes are not modeled, so a uniform screen
+ * whose backdrop is colour-mathed (for example a fade) can read as visible. first_visible_frame is the 0-based ordinal progress.frames - 1 of
  * the first visible frame, or none when no frame was visible. distinct_nonbackdrop_at_first is the count
  * of distinct non-backdrop pixel values in that first visible frame (0 when none was visible).
  * backdrop_at_first is the boundary backdrop of that frame, or the final boundary's backdrop when no

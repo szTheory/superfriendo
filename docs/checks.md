@@ -2873,12 +2873,20 @@ The fields are:
 - `category` has the strict precedence `fault` (a core fault was recorded) > `advancing` (a visible frame was
   found) > `halted` (halt is not run) > `spinning` (halt is run and no visible frame).
 
-**Visibility definition.** A frame is visible when it is the first completed frame with at least one RGB565
+**Visibility definition.** A frame is visible when it is the first completed frame with at least one 15-bit
 pixel differing from the frame-boundary backdrop, where the backdrop is CGRAM entry 0 scaled by `INIDISP` with
 the renderer's floor rule (`((channel * brightness) / 15)` per 5-bit channel) and `0x0000` under forced blank or
 brightness 0. The definition shares only the backdrop comparison with `classify_first_screen`; that function's
 eight-distinct floor and guest WRAM shadow are not the threshold, so a solid non-backdrop first screen reads as
 visible rather than blank.
+
+**Visibility caveat (`not_tested`).** The reported backdrop is the pre-colour-math value sampled at the frame
+boundary. The renderer applies colour math to the backdrop (layer 5) and can change `INIDISP` or `CGRAM` per
+line through HDMA; neither is modeled by the accessor. A screen whose uniform backdrop is darkened, whitened or
+otherwise colour-mathed (a common fade technique) therefore renders pixels that differ from the reported
+backdrop, and `classify_frame` can report `advancing` on a screen that draws only the backdrop, including a
+fully black screen produced by colour-math subtraction. The triage reader must not over-trust `advancing` for a
+uniform screen.
 
 **Self-test.** A synthetic `classifier_self_test` runs unconditionally at tool start, before any content read,
 and as the required-lane consumer CTest case `observe_classifier_self_test` (its `PASS_REGULAR_EXPRESSION` is
