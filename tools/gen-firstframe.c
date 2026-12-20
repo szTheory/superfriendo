@@ -47,8 +47,8 @@
 #define HANDLER_BASE 0x100u /* the NMI handler at file 0x0100 ($00:8100) */
 #define HANDLER_LIMIT 0x200u
 
-/* The named offsets pin the authored byte layout. Only nmi_witness_* is spec-declared and verified
- * against the spec; the two layout offsets are internal invariants the emitter checks too. */
+/* The named offsets pin the authored byte layout. All six witness pairs are spec-declared and
+ * verified against the spec; the layout offsets are internal invariants the emitter checks too. */
 #define WITNESS_NMI_ENABLE_IMM 0x0076u  /* immediate operand of `LDA #$80` / `STA $4200` */
 #define WITNESS_MAIN_LOOP_OPCODE 0x007Au /* the BRA self opcode 0x80 that ends the prologue */
 #define WITNESS_CLEAR_VALUE_IMM 0x010Eu  /* immediate operand of `LDA #$0F` in the handler */
