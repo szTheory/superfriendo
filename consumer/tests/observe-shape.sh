@@ -69,11 +69,13 @@ esac
 [ "$(field_value backdrop_at_first)" = 0x0000 ] || fail "backdrop_at_first is not 0x0000"
 [ "$CATEGORY" = advancing ] || fail "category is '$CATEGORY', expected advancing"
 
-# A refused load prints no record and exits non-zero.
+# A refused load prints no record, exits 1 (the documented refused-load exit) and names the refusal
+# on stderr; requiring the exact exit rejects a crash or a usage exit that would also be non-zero.
 "$TOOL" --content "$L0_CONTENT" --frames 3 > "$OUT" 2> "$ERR"
 RC=$?
-[ "$RC" != 0 ] || fail "refused L0 load exited 0"
+[ "$RC" = 1 ] || fail "refused L0 load exited $RC, expected 1"
 [ ! -s "$OUT" ] || fail "refused L0 load printed a record"
+grep -q 'load refused' "$ERR" || fail "refused L0 load did not report the refusal on stderr"
 check_privacy "$L0_CONTENT" "refused"
 
 echo "OBSERVE-SHAPE ok"
