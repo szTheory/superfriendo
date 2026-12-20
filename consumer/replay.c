@@ -3,7 +3,12 @@
  *
  *   superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
  *              [--expect PATH] [--alloc-fill HEX] [--allow-nonsilent-audio]
+ *   superfriendo-replay --recording PATH --parse-only
  *   superfriendo-replay [--vectors PATH] --sha256-selftest-only
+ *
+ * --parse-only parses the recording, prints PARSE-OK and exits 0 without creating a machine. It
+ * needs only --recording and is the accepted-cap proof for REC_MAX_END (a full-cap run would take
+ * 1,678 NTSC frames); a refused recording still exits 2 with REFUSED: recording.ID.
  *
  * At startup the SHA-256 helper is proven against the vectors file (default: sha256.vectors next
  * to this executable, copied there by CMake); a mismatch is `FAIL-REASON: sha256.vector`, exit 1.
@@ -1669,6 +1674,7 @@ static int usage(void) {
   fprintf(stderr,
           "usage: superfriendo-run|superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
           "                       [--expect-refusal ID] [--vectors PATH] [--allow-nonsilent-audio]\n"
+          "                       [--parse-only --recording PATH]\n"
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
@@ -2718,6 +2724,7 @@ int main(int argc, char **argv) {
   const char *package_manifest_path = NULL;
   const char *workload_content_sha256 = NULL;
   int selftest_only = 0;
+  int parse_only = 0;
   int measure_throughput = 0;
   int profile_given = 0;
   char vectors_default[4096];
@@ -2798,6 +2805,10 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[i], "--allow-nonsilent-audio") == 0) {
       allow_nonsilent_audio = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--parse-only") == 0) {
+      parse_only = 1;
       continue;
     }
     if (i + 1 >= argc) return usage();
@@ -2965,7 +2976,7 @@ int main(int argc, char **argv) {
     strcpy(output.package_manifest_path, package_manifest_path);
   }
 
-  if (content_path == NULL || rec_path == NULL) return usage();
+  if (rec_path == NULL || (parse_only == 0 && content_path == NULL)) return usage();
 
   rec_bytes = read_file(rec_path, REC_MAX_FILE, &rec_len);
   if (rec_bytes == NULL) {
@@ -2982,6 +2993,11 @@ int main(int argc, char **argv) {
   err = rec_parse(rec_bytes, rec_len, &g_rec);
   free(rec_bytes);
   if (err != NULL) return refuse(err, want_refusal);
+  if (parse_only != 0) {
+    /* The accepted-cap proof (OBS-04): the recording parses and no machine is created. */
+    printf("PARSE-OK\n");
+    return 0;
+  }
   if (output_directory != NULL) {
     if (output.package_bound != 0) {
       char profile_real[PATH_MAX];

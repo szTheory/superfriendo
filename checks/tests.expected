@@ -60,6 +60,7 @@ contract_status_names
 contract_video_before_frame_bad_state
 observe_classifier_self_test
 observe_record_shape
+recording_accept_cap
 recording_accept_good
 recording_long_run_totals
 recording_long_run_wrong_total_detected

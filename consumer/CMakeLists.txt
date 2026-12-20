@@ -115,6 +115,20 @@ if(SUPERFRIENDO_CONTENT)
   set_tests_properties(recording_long_run_wrong_total_detected PROPERTIES
     PASS_REGULAR_EXPRESSION "assert-detail vf video\\.frames got 75 expected == 74")
   list(APPEND SUPERFRIENDO_TEST_NAMES recording_long_run_totals recording_long_run_wrong_total_detected)
+
+  # The accepted cap (OBS-04): end=600000000 (REC_MAX_END) parses and exits 0 with --parse-only, so the
+  # required lane proves the cap without a 1,678-frame run and without creating a machine. The refused
+  # twin is recording_refuse_limit (end=600000001). cap-max.xkqr lives under cap/, never under bad/.
+  execute_process(
+    COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/cap-recordings.sh ${CMAKE_BINARY_DIR}/cap ${SUPERFRIENDO_GOOD_RECORDING}
+    RESULT_VARIABLE SUPERFRIENDO_CAP_RC OUTPUT_VARIABLE SUPERFRIENDO_CAP_OUT ERROR_VARIABLE SUPERFRIENDO_CAP_ERR)
+  if(NOT SUPERFRIENDO_CAP_RC EQUAL 0)
+    message(FATAL_ERROR "cap-recordings.sh failed (${SUPERFRIENDO_CAP_RC}): ${SUPERFRIENDO_CAP_ERR}")
+  endif()
+  add_test(NAME recording_accept_cap
+    COMMAND superfriendo-replay --recording ${CMAKE_BINARY_DIR}/cap/cap-max.xkqr --parse-only)
+  list(APPEND SUPERFRIENDO_TEST_NAMES recording_accept_cap)
+
   # One test per refusal id: the mutated copy must be refused with exactly recording.ID.
   foreach(id magic version crlf key-unknown key-duplicate key-order key-missing hex-case seed
              time-order after-end profile content-hash content-size limit trailing syntax port)
