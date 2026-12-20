@@ -1382,7 +1382,8 @@ enum {
   AUDIO_MUTATION_FORMAT = 5,
   AUDIO_MUTATION_EXTRA = 6,
   AUDIO_MUTATION_MAX_COUNT = 7,
-  AUDIO_MUTATION_ZERO_NULL = 8
+  AUDIO_MUTATION_ZERO_NULL = 8,
+  AUDIO_MUTATION_NONSILENT = 9
 };
 
 /* Independent host oracle from phase3-timing.md: epoch 0, 4000/2684659 sample frames per master clock. */
@@ -2229,6 +2230,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           ad.samples += 1u;
           audio_mutation_applied = 1;
         }
+        if (inject != 0 && audio_mutation == AUDIO_MUTATION_NONSILENT && observed_bytes > 0u &&
+            buf != NULL) {
+          buf[0] = 1u; /* force one non-zero sample byte so the S0 silence gate refuses */
+          audio_mutation_applied = 1;
+        }
       }
       if (s0 != 0) {
         audio_error = s0_audio_chunk_error(&ad, expected_audio_chunk, p.time_consumed,
@@ -2869,6 +2875,7 @@ int main(int argc, char **argv) {
       else if (strcmp(argv[i + 1], "extra") == 0) audio_mutation = AUDIO_MUTATION_EXTRA;
       else if (strcmp(argv[i + 1], "max-count") == 0) audio_mutation = AUDIO_MUTATION_MAX_COUNT;
       else if (strcmp(argv[i + 1], "zero-null") == 0) audio_mutation = AUDIO_MUTATION_ZERO_NULL;
+      else if (strcmp(argv[i + 1], "nonsilent") == 0) audio_mutation = AUDIO_MUTATION_NONSILENT;
       else return usage();
     } else if (strcmp(argv[i], "--test-output-failure") == 0) {
       if (strcmp(argv[i + 1], "open") == 0) test_output_failure = OUTPUT_TEST_OPEN;
@@ -3003,6 +3010,7 @@ int main(int argc, char **argv) {
   if (audio_mutation >= AUDIO_MUTATION_CHANNELS && audio_mutation <= AUDIO_MUTATION_MAX_COUNT && s0 != 0)
     return usage();
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
+  if (audio_mutation == AUDIO_MUTATION_NONSILENT && s0 == 0) return usage();
   if (output_directory != NULL && s0 == 0) return refuse("output.profile", want_refusal);
   if (trace_active != 0 && s0 == 0) return refuse("trace.profile", NULL);
   if ((snap_active != 0 || resume_active != 0) && s0 == 0) return refuse("snapshot.profile", want_refusal);
