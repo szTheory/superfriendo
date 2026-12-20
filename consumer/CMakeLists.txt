@@ -127,6 +127,7 @@ if(SUPERFRIENDO_CONTENT)
   endif()
   add_test(NAME recording_accept_cap
     COMMAND superfriendo-replay --recording ${CMAKE_BINARY_DIR}/cap/cap-max.xkqr --parse-only)
+  set_tests_properties(recording_accept_cap PROPERTIES PASS_REGULAR_EXPRESSION "PARSE-OK")
   list(APPEND SUPERFRIENDO_TEST_NAMES recording_accept_cap)
 
   # One test per refusal id: the mutated copy must be refused with exactly recording.ID.
