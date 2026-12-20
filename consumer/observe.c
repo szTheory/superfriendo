@@ -17,7 +17,9 @@
  * superfriendo_read_video pixel). halt_at_end is the raw CPU halt value after the final advance
  * (0 run, 1 WAI, 2 STP). category has strict precedence: fault (a core fault was recorded) >
  * advancing (a visible frame was found) > halted (halt is not run) > spinning (halt is run and no
- * visible frame).
+ * visible frame). A core fault surfaces as a failed advance, so the tool reads superfriendo_read_fault
+ * on any advance failure: a recorded fault prints the record with category=fault and exits 0, while a
+ * failure with no recorded fault keeps the no-record, exit-1 contract.
  *
  * Privacy: the tool reads only the file named by --content, prints no path and no content hash, reads no
  * audio, and writes nothing. A refused load prints no record on stdout and exits non-zero; its refusal
@@ -174,6 +176,29 @@ static const char *category_for(uint32_t fault_code, int visible, uint32_t halt)
   return "spinning";
 }
 
+/* A failed advance is a core fault only when superfriendo_read_fault reports a non-none code. The
+ * public facade cannot raise a real core fault (all 256 opcodes are implemented and no clock setter
+ * exists), so the self-test forces a first-fault record at this same decision seam, exactly as the
+ * runner's --fault-selftest does. */
+static int advance_failure_is_core_fault(const superfriendo_fault_info *fi) {
+  return fi->code != SUPERFRIENDO_FAULT_NONE;
+}
+
+/* Formats the locked six-key record, including the trailing newline, into buf. Returns the snprintf
+ * result so the caller can detect truncation. */
+static int format_record(char *buf, size_t cap, uint64_t frames_observed, int visible_seen,
+                         uint64_t first_visible, uint32_t distinct_at_first, uint32_t backdrop_at_first,
+                         uint32_t halt_at_end, uint32_t fault_code) {
+  char ordinal_buf[32];
+  snprintf(ordinal_buf, sizeof ordinal_buf, "%" PRIu64, first_visible);
+  return snprintf(buf, cap,
+                  "frames_observed=%" PRIu64 "\tfirst_visible_frame=%s\tdistinct_nonbackdrop_at_first=%u"
+                  "\tbackdrop_at_first=0x%04x\thalt_at_end=%u\tcategory=%s\n",
+                  frames_observed, visible_seen != 0 ? ordinal_buf : "none", (unsigned)distinct_at_first,
+                  (unsigned)backdrop_at_first, (unsigned)halt_at_end,
+                  category_for(fault_code, visible_seen, halt_at_end));
+}
+
 /* The self-test frame buffer is file-scope so the 114688-byte image never sits on the stack. */
 static uint8_t g_selftest_frame[256u * 224u * 2u];
 
@@ -267,7 +292,31 @@ static int classifier_self_test(int announce) {
   }
   cases++;
 
-  /* Category precedence table: fault > advancing > halted > spinning, all four reachable. */
+  /* Category precedence table: fault > advancing > halted > spinning, all four reachable. The fault
+   * case also drives the production advance-failure decision and record printer with a forced
+   * first-fault record (see advance_failure_is_core_fault), so a failed advance that carries a fault
+   * is proved to print category=fault rather than exit without a record. */
+  {
+    superfriendo_fault_info fi;
+    char line[256];
+    memset(&fi, 0, sizeof fi);
+    if (advance_failure_is_core_fault(&fi) != 0) {
+      printf("FAIL-REASON: observe.self-test fault-decision-none\n");
+      return 1;
+    }
+    fi.code = SUPERFRIENDO_FAULT_INVARIANT;
+    if (advance_failure_is_core_fault(&fi) != 1) {
+      printf("FAIL-REASON: observe.self-test fault-decision-fault\n");
+      return 1;
+    }
+    if (format_record(line, sizeof line, 3u, 0, 0u, 0u, 0x0000u, SUPERFRIENDO_HALT_RUN,
+                      SUPERFRIENDO_FAULT_INVARIANT) <= 0 ||
+        strstr(line, "frames_observed=3\t") != line ||
+        strstr(line, "\tcategory=fault\n") == NULL) {
+      printf("FAIL-REASON: observe.self-test fault-record\n");
+      return 1;
+    }
+  }
   if (strcmp(category_for(SUPERFRIENDO_FAULT_UNIMPLEMENTED, 1, SUPERFRIENDO_HALT_RUN), "fault") != 0) {
     printf("FAIL-REASON: observe.self-test category-fault\n");
     return 1;
@@ -397,6 +446,14 @@ int main(int argc, char **argv) {
   for (call = 0u; call < max_calls && frames_observed < frames_target; call++) {
     status = superfriendo_advance(machine, OBSERVE_ADVANCE_UNITS, &progress);
     if (status != SUPERFRIENDO_OK) {
+      /* A core fault surfaces here as BAD_STATE: read the first-fault record before treating the
+       * failure as generic. A recorded fault falls through to the final observation and prints the
+       * record with category=fault; any other failure keeps the no-record, exit-1 contract. */
+      if (superfriendo_read_fault(machine, &fault) == SUPERFRIENDO_OK &&
+          advance_failure_is_core_fault(&fault)) {
+        fault_code = fault.code;
+        break;
+      }
       fprintf(stderr, "superfriendo-observe: advance failed status=%s\n", superfriendo_status_name(status));
       free(video);
       (void)superfriendo_destroy(&machine);
@@ -451,16 +508,6 @@ int main(int argc, char **argv) {
         backdrop_at_first = obs.backdrop_rgb565;
       }
     }
-
-    status = superfriendo_read_fault(machine, &fault);
-    if (status != SUPERFRIENDO_OK) {
-      fprintf(stderr, "superfriendo-observe: read_fault failed status=%s\n", superfriendo_status_name(status));
-      free(video);
-      (void)superfriendo_destroy(&machine);
-      return 1;
-    }
-    fault_code = fault.code;
-    if (fault_code != SUPERFRIENDO_FAULT_NONE) break;
   }
 
   /* The halt and, when nothing was visible, the backdrop are read at the final boundary. */
@@ -478,13 +525,15 @@ int main(int argc, char **argv) {
   }
 
   {
-    char ordinal_buf[32];
-    snprintf(ordinal_buf, sizeof ordinal_buf, "%" PRIu64, first_visible);
-    printf("frames_observed=%" PRIu64 "\tfirst_visible_frame=%s\tdistinct_nonbackdrop_at_first=%u"
-           "\tbackdrop_at_first=0x%04x\thalt_at_end=%u\tcategory=%s\n",
-           frames_observed, visible_seen != 0 ? ordinal_buf : "none", (unsigned)distinct_at_first,
-           (unsigned)backdrop_at_first, (unsigned)halt_at_end,
-           category_for(fault_code, visible_seen, halt_at_end));
+    char record[256];
+    if (format_record(record, sizeof record, frames_observed, visible_seen, first_visible, distinct_at_first,
+                      backdrop_at_first, halt_at_end, fault_code) <= 0) {
+      fprintf(stderr, "superfriendo-observe: cannot format the record\n");
+      free(video);
+      (void)superfriendo_destroy(&machine);
+      return 1;
+    }
+    fputs(record, stdout);
   }
 
   free(video);
