@@ -157,6 +157,9 @@ if(WIN32)
   # surface. It is built only into the runner and never changes the macOS/Linux object bytes.
   target_sources(superfriendo-run PRIVATE consumer/win32_compat.c)
 endif()
+# The shared, dependency-free audio measurement helper (Phase 73, AUD-01). Added with
+# target_sources so the add_executable line above stays byte-identical for the wasm checks.
+target_sources(superfriendo-run PRIVATE consumer/audio_stats.c)
 target_include_directories(superfriendo-run PRIVATE ${CMAKE_SOURCE_DIR}/consumer)
 target_link_libraries(superfriendo-run PRIVATE superfriendo)
 target_compile_definitions(superfriendo-run PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}")

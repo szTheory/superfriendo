@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio_stats.h"
+
 #define STREAM_FIELDS 21u
 #define LINE_CAP 2048u
 #define MAX_DIMENSION 4096u
@@ -305,9 +307,37 @@ static int export_wav(const input_paths *paths, const stream_info *info, const c
   return close_output(output, output_path, ok);
 }
 
+/* stats: feed the validated audio stream through the shared helper and print the one AUDIO-STATS
+ * line (Phase 73, AUD-01). read_streams already proved the descriptor, format, rate and lengths. */
+static int export_stats(const input_paths *paths, const stream_info *info) {
+  FILE *input = fopen(paths->audio, "rb");
+  audio_stats_accumulator acc;
+  uint8_t buffer[8192];
+  uint64_t remaining = info->audio_bytes;
+  char line[256];
+  int n;
+  if (input == NULL) return refuse("audio-open");
+  audio_stats_init(&acc);
+  while (remaining > 0u) {
+    size_t want = remaining < sizeof buffer ? (size_t)remaining : sizeof buffer;
+    size_t got = fread(buffer, 1u, want, input);
+    const char *reason;
+    if (got != want) { (void)fclose(input); return refuse("read"); }
+    reason = audio_stats_update(&acc, buffer, got);
+    if (reason != NULL) { (void)fclose(input); return refuse("audio-stats.range"); }
+    remaining -= (uint64_t)got;
+  }
+  if (fclose(input) != 0) return refuse("read");
+  n = audio_stats_format(&acc, line, sizeof line);
+  if (n < 0 || n >= (int)sizeof line) return refuse("audio-stats.range");
+  (void)printf("%s\n", line);
+  return 0;
+}
+
 static int usage(void) {
   (void)fprintf(stderr, "usage: superfriendo-stream-export ppm RUN_DIR FRAME_INDEX OUTPUT.ppm\n"
-                        "       superfriendo-stream-export wav RUN_DIR OUTPUT.wav\n");
+                        "       superfriendo-stream-export wav RUN_DIR OUTPUT.wav\n"
+                        "       superfriendo-stream-export stats RUN_DIR\n");
   return 2;
 }
 
@@ -332,13 +362,22 @@ int main(int argc, char **argv) {
     directory = argv[2];
     output_path = argv[3];
     need_video = 0;
+  } else if (strcmp(mode, "stats") == 0) {
+    if (argc != 3) return usage();
+    directory = argv[2];
+    output_path = NULL;
+    need_video = 0;
   } else return usage();
   if (!make_paths(directory, &paths)) { free_paths(&paths); return refuse("allocation"); }
   result = read_streams(&paths, frame_index, need_video, &info);
   if (result == 0) {
-    result = need_video ? export_ppm(&paths, &info, output_path) : export_wav(&paths, &info, output_path);
-    if (result == 0) {
-      (void)printf("stream-export: %s written\n", need_video ? "PPM" : "WAV");
+    if (strcmp(mode, "stats") == 0) {
+      result = export_stats(&paths, &info);
+    } else {
+      result = need_video ? export_ppm(&paths, &info, output_path) : export_wav(&paths, &info, output_path);
+      if (result == 0) {
+        (void)printf("stream-export: %s written\n", need_video ? "PPM" : "WAV");
+      }
     }
   }
   free_paths(&paths);

@@ -42,7 +42,7 @@ target_compile_options(superfriendo-observe PRIVATE -Wall -Wextra -fwrapv
 
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
 # sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
-add_executable(superfriendo-replay replay.c recording.c sha256.c expect.c)
+add_executable(superfriendo-replay replay.c recording.c sha256.c expect.c audio_stats.c)
 target_include_directories(superfriendo-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(superfriendo-replay PRIVATE superfriendo::superfriendo)
 target_compile_definitions(superfriendo-replay PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}" SUPERFRIENDO_REPLAY_TESTS=1)
@@ -58,7 +58,7 @@ target_compile_options(superfriendo-trace-diff PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
 # Standalone, dependency-free writer for runner raw streams. This build-tree helper is not installed.
-add_executable(superfriendo-stream-export stream_export.c)
+add_executable(superfriendo-stream-export stream_export.c audio_stats.c)
 target_compile_options(superfriendo-stream-export PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
