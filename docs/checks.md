@@ -2873,6 +2873,16 @@ The fields are:
 - `category` has the strict precedence `fault` (a core fault was recorded) > `advancing` (a visible frame was
   found) > `halted` (halt is not run) > `spinning` (halt is run and no visible frame).
 
+**Sampled pc/pbr mode (Phase 73; STALL-01).** `--sample-pc N` (decimal `1..1000000`; absent = off) prints the
+lazy header `frame<TAB>pc<TAB>pbr<TAB>halt` and then one tab-separated row per completed frame whose 0-based
+ordinal (`progress.frames - 1`, the same ordinal `first_visible_frame` reports) is a multiple of `N`, formatted
+`ordinal<TAB>0xhhhh<TAB>0xhh<TAB>0/1/2` (`pc`, `pbr` and the raw `halt`). The six-key record still prints last, so
+one run gives the category and the frame-ordinal locus together. The header prints only when the first row does,
+so a refused load still prints nothing on stdout. The mode reads only `superfriendo_read_observation`; it changes
+no core field, no serialized state and no facade header, and the tool remains non-installed. The default mode and
+`--self-test` are byte-identical (`OBSERVE-SELFTEST ok cases=10`), and the sampled output carries only the ordinal,
+`pc`, `pbr` and `halt` — never a path or a content hash.
+
 **Visibility definition.** A frame is visible when it is the first completed frame with at least one 15-bit
 pixel differing from the frame-boundary backdrop, where the backdrop is CGRAM entry 0 scaled by `INIDISP` with
 the renderer's floor rule (`((channel * brightness) / 15)` per 5-bit channel) and `0x0000` under forced blank or
