@@ -211,6 +211,26 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - this is a model statement (L0) about the diagnostic-only model machine: no hardware, console revision, timing, audio fidelity, commercial compatibility or other profile is claimed or tested
   - the record is not serialized: a faulted machine is refused by snapshot and no provenance field is part of superfriendo-save-v1, so a snapshot or replay cannot carry the first-fault record
 
+### first-frame-observation-001
+- status: current
+- profile: diagnostic-only
+- rung: L0 (diagnostic)
+- statement: the model reports a visible first frame as one completed frame with at least one RGB565 pixel differing from the frame-boundary backdrop; six original fixtures pin the path and its controls
+- evidence: core-tests (inventory rung L0), consumer-ctest (inventory rung L0), firstframe-source (inventory rung L0)
+- not tested (12):
+  - hardware first-frame timing — the first completed frame and its ordinal are model rules with no console or hardware comparison.
+  - host/display latency — the observation reads the core's completed frames only; no frontend, display or wall-clock latency is measured or claimed.
+  - commercial-title behaviour — the owner-local triage is an L5 observation, is never cited by this claim, and supports no title, compatibility or correctness statement; "loaded" is never "correct".
+  - sub-frame timing — the observation samples at completed-frame boundaries; mid-frame, per-dot and scanline timing are not measured.
+  - the "visible" proxy — a solid screen that draws only CGRAM entry 0 reads as spinning even when a viewer would call it visible; the proxy is a model definition, not a perceptual or hardware test.
+  - per-line and mid-frame backdrop changes — the backdrop is sampled at the frame boundary; per-line HDMA backdrop changes are not modelled.
+  - colour math on the backdrop — the reported backdrop is the pre-colour-math value, so a colour-mathed uniform backdrop can read advancing when it draws only the backdrop.
+  - audio — the observation never reads audio and no audio or audio-fidelity claim is made.
+  - the frame bound — the window is `REC_MAX_END` 600,000,000 master clocks (1,678 completed frames); the requirement's 1,500-frame wording predates the Phase 69 raise and is superseded; longer runs are not claimed.
+  - the category model — fault > advancing > halted > spinning is a model ordering with per-category controls; hardware and commercial-title category behaviour are not tested.
+  - mutant scope — the registered mutants prove the named single-line substitutions are detected; they are not coverage of every expression and not a hardware claim.
+  - loaded is never correct — a load or a completed run is not a correctness, compatibility, hardware-accuracy or timing statement.
+
 ### l0-harness-001
 - status: current
 - profile: diagnostic-only
@@ -390,7 +410,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 
 ## Totals
 
-Claims: 21 (L0 x15, L1 x2, L4 x4)
+Claims: 22 (L0 x16, L1 x2, L4 x4)
 
 ## Not covered by this report
 
