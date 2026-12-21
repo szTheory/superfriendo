@@ -32,6 +32,14 @@ target_compile_definitions(superfriendo-admit PRIVATE SUPERFRIENDO_BUILD_ID="${S
 target_compile_options(superfriendo-admit PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# The build-tree first-visible-frame observation (Phase 69; OBS-01): one tab-separated six-key record for
+# N frames. Not installed (checks/check-names.sh pins the installed file list, the superfriendo-admit pattern).
+add_executable(superfriendo-observe observe.c)
+target_link_libraries(superfriendo-observe PRIVATE superfriendo::superfriendo)
+target_compile_definitions(superfriendo-observe PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}")
+target_compile_options(superfriendo-observe PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
 # sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
 add_executable(superfriendo-replay replay.c recording.c sha256.c expect.c)
@@ -107,6 +115,21 @@ if(SUPERFRIENDO_CONTENT)
   set_tests_properties(recording_long_run_wrong_total_detected PROPERTIES
     PASS_REGULAR_EXPRESSION "assert-detail vf video\\.frames got 75 expected == 74")
   list(APPEND SUPERFRIENDO_TEST_NAMES recording_long_run_totals recording_long_run_wrong_total_detected)
+
+  # The accepted cap (OBS-04): end=600000000 (REC_MAX_END) parses and exits 0 with --parse-only, so the
+  # required lane proves the cap without a 1,678-frame run and without creating a machine. The refused
+  # twin is recording_refuse_limit (end=600000001). cap-max.xkqr lives under cap/, never under bad/.
+  execute_process(
+    COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/cap-recordings.sh ${CMAKE_BINARY_DIR}/cap ${SUPERFRIENDO_GOOD_RECORDING}
+    RESULT_VARIABLE SUPERFRIENDO_CAP_RC OUTPUT_VARIABLE SUPERFRIENDO_CAP_OUT ERROR_VARIABLE SUPERFRIENDO_CAP_ERR)
+  if(NOT SUPERFRIENDO_CAP_RC EQUAL 0)
+    message(FATAL_ERROR "cap-recordings.sh failed (${SUPERFRIENDO_CAP_RC}): ${SUPERFRIENDO_CAP_ERR}")
+  endif()
+  add_test(NAME recording_accept_cap
+    COMMAND superfriendo-replay --recording ${CMAKE_BINARY_DIR}/cap/cap-max.xkqr --parse-only)
+  set_tests_properties(recording_accept_cap PROPERTIES PASS_REGULAR_EXPRESSION "PARSE-OK")
+  list(APPEND SUPERFRIENDO_TEST_NAMES recording_accept_cap)
+
   # One test per refusal id: the mutated copy must be refused with exactly recording.ID.
   foreach(id magic version crlf key-unknown key-duplicate key-order key-missing hex-case seed
              time-order after-end profile content-hash content-size limit trailing syntax port)
@@ -155,7 +178,8 @@ if(SUPERFRIENDO_CONTENT)
               trace-read-before-load trace-read-window
               fault-before-load fault-null-rules fault-zero fault-l0-unsupported fault-no-allocation fault-restore-zero
               admission-declared admission-before-load admission-null-rules admission-l0-unsupported
-              admission-no-allocation admission-restore-zero)
+              admission-no-allocation admission-restore-zero
+              observation-before-load observation-null-rules observation-l0-unsupported observation-no-allocation)
       add_test(NAME contract_s0_${c}
         COMMAND superfriendo-contract s0-case ${c} --content ${SUPERFRIENDO_S0_CONTENT})
       list(APPEND SUPERFRIENDO_TEST_NAMES contract_s0_${c})
@@ -168,7 +192,18 @@ if(SUPERFRIENDO_CONTENT)
       COMMAND superfriendo-contract s0-case restore-wrong-content --content ${SUPERFRIENDO_S0_CONTENT}
               --other-content ${SUPERFRIENDO_S0_OTHER_CONTENT})
     list(APPEND SUPERFRIENDO_TEST_NAMES contract_s0_restore-wrong-content)
+    # The observation tool's one-record shape, refused-load silence and no-path/no-hash privacy contract
+    # (Phase 69; OBS-01). The S0 path is guaranteed by this block.
+    add_test(NAME observe_record_shape
+      COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/observe-shape.sh
+              $<TARGET_FILE:superfriendo-observe> ${SUPERFRIENDO_S0_CONTENT} ${SUPERFRIENDO_CONTENT})
+    list(APPEND SUPERFRIENDO_TEST_NAMES observe_record_shape)
   endif()
+  # The classifier self-test runs unconditionally at tool start and as this required-lane case (Phase 69;
+  # OBS-02, OBS-03). It needs no content; the marker proves all ten hand-derived cases ran.
+  add_test(NAME observe_classifier_self_test COMMAND superfriendo-observe --self-test)
+  set_tests_properties(observe_classifier_self_test PROPERTIES PASS_REGULAR_EXPRESSION "OBSERVE-SELFTEST ok cases=10")
+  list(APPEND SUPERFRIENDO_TEST_NAMES observe_classifier_self_test)
   set_tests_properties(${SUPERFRIENDO_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
 

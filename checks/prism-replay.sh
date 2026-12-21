@@ -11,7 +11,7 @@
 #             (model-derived WRAM state plus hand-derived pixel colours); held assertions must equal the number
 #             of assert lines of the concatenated file; a second m7 run has three digests equal to the first
 #             (repeatability only, never accuracy);
-#   a boundary pair: end=REC_MAX_END (100000000) is accepted and runs, end=REC_MAX_END+1 is refused
+#   a boundary pair: end=REC_MAX_END (600000000) is accepted and runs, end=REC_MAX_END+1 is refused
 #             recording.limit; and a 65-assert expectation is refused expect.syntax (limit 64).
 # Every expected value comes from tools/prism-model.c or by-hand arithmetic, never from an emulator run.
 # --control mutates one thing at a time; each must be caught with its own reason: prism.wram-wrong,
@@ -101,19 +101,19 @@ core_checks() {
   fi
   echo "PRISM-REPLAY digests equal on a second m7 run (repeatability observation only)"
   # boundary: REC_MAX_END accepted and run, REC_MAX_END+1 refused
-  sed 's/^end=.*/end=100000000/' "$W/a/short.xkqr" > "$W/end-max.xkqr" || return 2
-  printf 'assert magic guest.wram.1f40.2 == 20560\nassert ticks progress.ticks >= 100000000\nassert events progress.events_applied == 0\n' > "$W/end-max.expect"
+  sed 's/^end=.*/end=600000000/' "$W/a/short.xkqr" > "$W/end-max.xkqr" || return 2
+  printf 'assert magic guest.wram.1f40.2 == 20560\nassert ticks progress.ticks >= 600000000\nassert events progress.events_applied == 0\n' > "$W/end-max.expect"
   replay "$ROM" "$W/end-max.xkqr" "$W/end-max.expect"
   if [ "$RC" != 0 ] || [ "$(printf '%s\n' "$OUT" | grep -c '^ASSERT-OK ')" != 3 ]; then
     printf '%s\n' "$OUT" | grep -E '^(ASSERT-FAIL|assert-detail|FAIL-REASON|REFUSED)'
-    echo "FAIL-REASON: prism.boundary end=100000000 was not accepted and run"; return 1
+    echo "FAIL-REASON: prism.boundary end=600000000 was not accepted and run"; return 1
   fi
-  sed 's/^end=.*/end=100000001/' "$W/a/short.xkqr" > "$W/end-over.xkqr" || return 2
+  sed 's/^end=.*/end=600000001/' "$W/a/short.xkqr" > "$W/end-over.xkqr" || return 2
   replay "$ROM" "$W/end-over.xkqr" "$W/end-max.expect" --expect-refusal recording.limit
   if [ "$RC" != 0 ] || ! printf '%s\n' "$OUT" | grep -Fqx 'REFUSED: recording.limit'; then
-    echo "FAIL-REASON: prism.boundary end=100000001 was not refused recording.limit"; return 1
+    echo "FAIL-REASON: prism.boundary end=600000001 was not refused recording.limit"; return 1
   fi
-  echo "PRISM-REPLAY boundary end=100000000 accepted, end=100000001 refused recording.limit"
+  echo "PRISM-REPLAY boundary end=600000000 accepted, end=600000001 refused recording.limit"
   # a 65-assert expectation is refused (EXPECT_MAX_ASSERTS is 64)
   awk 'BEGIN { for (i = 1; i <= 65; i++) printf "assert a%d guest.wram.1f40.2 == 20560\n", i }' > "$W/over64.expect"
   replay "$ROM" "$W/a/short.xkqr" "$W/over64.expect" --expect-refusal expect.syntax

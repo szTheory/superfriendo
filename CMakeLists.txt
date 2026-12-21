@@ -15,7 +15,20 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 set(SUPERFRIENDO_BUILD_ID "" CACHE STRING "Build id compiled into installed consumers")
 if(NOT SUPERFRIENDO_BUILD_ID)
-  execute_process(COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/scripts/tree-hash.sh
+  # Resolve bash portably. CMake's process view on Windows cannot execute the MSYS
+  # path /bin/bash, so discover the Git-for-Windows bash through the Git install's
+  # usr/bin (the pattern used by the sibling projects). macOS and Linux resolve
+  # bash from PATH and the tree-hash helper's output is unchanged.
+  set(_superfriendo_bash_paths "")
+  if(CMAKE_HOST_WIN32)
+    find_package(Git QUIET)
+    if(Git_FOUND)
+      get_filename_component(_superfriendo_git_bin "${GIT_EXECUTABLE}" DIRECTORY)
+      set(_superfriendo_bash_paths "${_superfriendo_git_bin}/../usr/bin" "${_superfriendo_git_bin}/../../usr/bin")
+    endif()
+  endif()
+  find_program(SUPERFRIENDO_BASH NAMES bash PATHS ${_superfriendo_bash_paths} REQUIRED)
+  execute_process(COMMAND "${SUPERFRIENDO_BASH}" ${CMAKE_SOURCE_DIR}/scripts/tree-hash.sh
     RESULT_VARIABLE SUPERFRIENDO_TREE_HASH_RESULT OUTPUT_VARIABLE SUPERFRIENDO_TREE_HASH_OUTPUT
     ERROR_VARIABLE SUPERFRIENDO_TREE_HASH_ERROR OUTPUT_STRIP_TRAILING_WHITESPACE)
   if(NOT SUPERFRIENDO_TREE_HASH_RESULT EQUAL 0)
@@ -139,6 +152,11 @@ install(CODE [[
 
 install(TARGETS superfriendo EXPORT superfriendoTargets ARCHIVE DESTINATION lib)
 add_executable(superfriendo-run consumer/replay.c consumer/recording.c consumer/sha256.c consumer/expect.c)
+if(WIN32)
+  # The Windows compile probe has no POSIX headers; this supplies the runner's small POSIX
+  # surface. It is built only into the runner and never changes the macOS/Linux object bytes.
+  target_sources(superfriendo-run PRIVATE consumer/win32_compat.c)
+endif()
 target_include_directories(superfriendo-run PRIVATE ${CMAKE_SOURCE_DIR}/consumer)
 target_link_libraries(superfriendo-run PRIVATE superfriendo)
 target_compile_definitions(superfriendo-run PRIVATE SUPERFRIENDO_BUILD_ID="${SUPERFRIENDO_BUILD_ID}")

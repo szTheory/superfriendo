@@ -37,12 +37,28 @@ esac
 
 HOST=$(uname -s 2>/dev/null || true)
 ARCH=$(uname -m 2>/dev/null || true)
-[ "$HOST" = Darwin ] || { echo "ENV: libretro.link requires macOS (found '$HOST')" >&2; exit 2; }
-[ "$ARCH" = arm64 ] || { echo "ENV: libretro.link requires an arm64 host (found '$ARCH')" >&2; exit 2; }
+case "$HOST/$ARCH" in
+  Darwin/arm64)
+    HOST_KIND=darwin
+    MODULE_SUFFIX=.dylib
+    ARCH_FLAG=-DCMAKE_OSX_ARCHITECTURES=arm64
+    REQUIRED_TOOLS='cmake clang lipo nm otool'
+    ;;
+  Linux/x86_64)
+    HOST_KIND=linux
+    MODULE_SUFFIX=.so
+    ARCH_FLAG=
+    REQUIRED_TOOLS='cmake clang nm readelf'
+    ;;
+  *)
+    echo "ENV: libretro.link supports Darwin/arm64 and Linux/x86_64 (found '$HOST/$ARCH')" >&2
+    exit 2
+    ;;
+esac
 
-for command_name in cmake clang lipo nm otool; do
+for command_name in $REQUIRED_TOOLS; do
   command -v "$command_name" >/dev/null 2>&1 || {
-    echo "ENV: libretro.link requires '$command_name' from the macOS toolchain" >&2
+    echo "ENV: libretro.link requires '$command_name' for $HOST/$ARCH" >&2
     exit 2
   }
 done
@@ -149,9 +165,9 @@ run_logged() {
   return 1
 }
 
-echo 'libretro-link: building the normal root package for arm64'
+echo "libretro-link: building the normal root package for $ARCH"
 if ! run_logged root-configure cmake -S "$ROOT" -B "$ROOT_BUILD" \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON; then
+    $ARCH_FLAG -DCMAKE_EXPORT_COMPILE_COMMANDS=ON; then
   echo 'FAIL-REASON: libretro.link-root-configure-failed' >&2
   exit 1
 fi
@@ -185,7 +201,7 @@ if [ "$MODE" = probe ]; then
   CONSUMER_BUILD=$PROBE_BUILD
   if ! run_logged probe-configure cmake -S "$ROOT/libretro" -B "$CONSUMER_BUILD" \
       -DSUPERFRIENDO_PREFIX="$MOVED" -DSUPERFRIENDO_LIBRETRO_PROBE_ONLY=ON \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR; then
+      $ARCH_FLAG -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR; then
     echo 'FAIL-REASON: libretro.link-probe-configure-failed' >&2
     exit 1
   fi
@@ -195,7 +211,7 @@ else
   [ "$MODE" = prepare ] && MOCK_OPTION=ON
   if ! run_logged module-configure cmake -S "$ROOT/libretro" -B "$CONSUMER_BUILD" \
       -DSUPERFRIENDO_PREFIX="$MOVED" -DSUPERFRIENDO_LIBRETRO_BUILD_TESTS="$MOCK_OPTION" \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR; then
+      $ARCH_FLAG -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR; then
     echo 'FAIL-REASON: libretro.link-product-configure-failed' >&2
     exit 1
   fi
@@ -225,10 +241,10 @@ echo "PACKAGE-IMPORT: include=$INCLUDE_PATH"
 
 if [ "$MODE" = probe ]; then
   MODULE_TARGET=superfriendo_libretro_link_probe
-  MODULE_NAME=superfriendo_libretro_link_probe.dylib
+  MODULE_NAME="superfriendo_libretro_link_probe$MODULE_SUFFIX"
 else
   MODULE_TARGET=superfriendo_libretro
-  MODULE_NAME=superfriendo_libretro.dylib
+  MODULE_NAME="superfriendo_libretro$MODULE_SUFFIX"
 fi
 LINK_LOG="$WORK/module-link.log"
 if ! cmake --build "$CONSUMER_BUILD" --target "$MODULE_TARGET" --verbose >"$LINK_LOG" 2>&1; then
@@ -253,33 +269,63 @@ case "$LINK_LINE" in
 esac
 echo "LINK-COMMAND: $LINK_LINE"
 
-if ! lipo "$MODULE" -verify_arch arm64 >/dev/null 2>&1; then
-  echo 'FAIL-REASON: libretro.link-module-not-arm64' >&2
-  exit 1
-fi
-MODULE_ARCH=$(lipo "$MODULE" -info 2>&1) || { echo 'FAIL-REASON: libretro.link-lipo-failed' >&2; exit 1; }
-echo "MODULE-ARCH: $MODULE_ARCH"
-if [ "$MODE" = probe ]; then
-  if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1 ||
-     ! grep -Eq '(^|[[:space:]])_superfriendo_libretro_link_probe$' "$WORK/module-symbols.txt"; then
-    echo 'FAIL-REASON: libretro.link-probe-export-missing' >&2
-    cat "$WORK/module-symbols.txt" >&2
+if [ "$HOST_KIND" = darwin ]; then
+  if ! lipo "$MODULE" -verify_arch arm64 >/dev/null 2>&1; then
+    echo 'FAIL-REASON: libretro.link-module-not-arm64' >&2
     exit 1
   fi
-  echo 'PROBE-EXPORT: _superfriendo_libretro_link_probe'
+  MODULE_ARCH=$(lipo "$MODULE" -info 2>&1) || { echo 'FAIL-REASON: libretro.link-lipo-failed' >&2; exit 1; }
 else
-  printf '%s\n' \
-    _retro_api_version _retro_set_environment _retro_set_video_refresh \
-    _retro_set_audio_sample _retro_set_audio_sample_batch _retro_set_input_poll \
-    _retro_set_input_state _retro_init _retro_deinit _retro_get_system_info \
-    _retro_get_system_av_info _retro_set_controller_port_device _retro_reset \
-    _retro_run _retro_serialize_size _retro_serialize _retro_unserialize \
-    _retro_cheat_reset _retro_cheat_set _retro_load_game _retro_load_game_special \
-    _retro_unload_game _retro_get_region _retro_get_memory_data _retro_get_memory_size \
-    | sort >"$WORK/expected-exports.txt"
-  if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1; then
-    echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
+  ELF_HEADER=$(readelf -h "$MODULE" 2>&1) || { echo 'FAIL-REASON: libretro.link-readelf-failed' >&2; exit 1; }
+  if ! printf '%s\n' "$ELF_HEADER" | grep -Eq 'Class:[[:space:]]+ELF64$'; then
+    echo 'FAIL-REASON: libretro.link-module-not-elf64' >&2
     exit 1
+  fi
+  if ! printf '%s\n' "$ELF_HEADER" | grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64$'; then
+    echo 'FAIL-REASON: libretro.link-module-not-x86-64' >&2
+    exit 1
+  fi
+  MODULE_ARCH='ELF64, Advanced Micro Devices X86-64'
+fi
+echo "MODULE-ARCH: $MODULE_ARCH"
+if [ "$MODE" = probe ]; then
+  if [ "$HOST_KIND" = darwin ]; then
+    if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1 ||
+       ! grep -Eq '(^|[[:space:]])_superfriendo_libretro_link_probe$' "$WORK/module-symbols.txt"; then
+      echo 'FAIL-REASON: libretro.link-probe-export-missing' >&2
+      cat "$WORK/module-symbols.txt" >&2
+      exit 1
+    fi
+    echo 'PROBE-EXPORT: _superfriendo_libretro_link_probe'
+  else
+    if ! nm -D --defined-only "$MODULE" >"$WORK/module-symbols.txt" 2>&1 ||
+       ! grep -Eq '(^|[[:space:]])superfriendo_libretro_link_probe$' "$WORK/module-symbols.txt"; then
+      echo 'FAIL-REASON: libretro.link-probe-export-missing' >&2
+      cat "$WORK/module-symbols.txt" >&2
+      exit 1
+    fi
+    echo 'PROBE-EXPORT: superfriendo_libretro_link_probe'
+  fi
+else
+  if [ ! -f "$ROOT/checks/libretro-exports.expected" ]; then
+    echo 'FAIL-REASON: libretro.link-export-list-missing' >&2
+    exit 1
+  fi
+  grep '^_retro_' "$ROOT/checks/libretro-exports.expected" | sort >"$WORK/expected-exports.txt"
+  if [ "$HOST_KIND" = linux ]; then
+    sed 's/^_//' "$WORK/expected-exports.txt" | sort >"$WORK/expected-exports.elf.txt"
+    mv "$WORK/expected-exports.elf.txt" "$WORK/expected-exports.txt"
+  fi
+  if [ "$HOST_KIND" = darwin ]; then
+    if ! nm -gU "$MODULE" >"$WORK/module-symbols.txt" 2>&1; then
+      echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
+      exit 1
+    fi
+  else
+    if ! nm -D --defined-only "$MODULE" >"$WORK/module-symbols.txt" 2>&1; then
+      echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
+      exit 1
+    fi
   fi
   awk '{print $NF}' "$WORK/module-symbols.txt" | sort >"$WORK/actual-exports.txt"
   if ! diff -u "$WORK/expected-exports.txt" "$WORK/actual-exports.txt" >"$WORK/export-diff.txt"; then
@@ -287,24 +333,55 @@ else
     cat "$WORK/export-diff.txt" >&2
     exit 1
   fi
-  if ! otool -L "$MODULE" >"$WORK/module-libraries.txt" 2>&1; then
-    echo 'FAIL-REASON: libretro.link-dependency-inspection-failed' >&2
-    exit 1
-  fi
-  BAD_DEPENDENCIES=$(sed '1d' "$WORK/module-libraries.txt" | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' || true)
-  if [ -n "$BAD_DEPENDENCIES" ]; then
-    echo 'FAIL-REASON: libretro.link-product-nonsystem-dependency' >&2
-    echo "$BAD_DEPENDENCIES" >&2
-    exit 1
+  if [ "$HOST_KIND" = darwin ]; then
+    if ! otool -L "$MODULE" >"$WORK/module-libraries.txt" 2>&1; then
+      echo 'FAIL-REASON: libretro.link-dependency-inspection-failed' >&2
+      exit 1
+    fi
+    MODULE_DEPENDENCIES=$(sed '1d' "$WORK/module-libraries.txt" | awk 'NF {print $1}')
+    if [ "$MODULE_DEPENDENCIES" != /usr/lib/libSystem.B.dylib ]; then
+      echo 'FAIL-REASON: libretro.link-product-nonsystem-dependency' >&2
+      printf '%s\n' "$MODULE_DEPENDENCIES" >&2
+      exit 1
+    fi
+    if otool -l "$MODULE" 2>/dev/null | grep -Eq 'LC_RPATH'; then
+      echo 'FAIL-REASON: libretro.link-product-rpath' >&2
+      exit 1
+    fi
+    echo 'PRODUCT-DEPENDENCIES: /usr/lib/libSystem.B.dylib only'
+  else
+    if ! readelf -d "$MODULE" >"$WORK/module-dynamic.txt" 2>&1; then
+      echo 'FAIL-REASON: libretro.link-dependency-inspection-failed' >&2
+      exit 1
+    fi
+    MODULE_DEPENDENCIES=$(sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' "$WORK/module-dynamic.txt" | sort)
+    if [ "$MODULE_DEPENDENCIES" != libc.so.6 ]; then
+      echo 'FAIL-REASON: libretro.link-product-nonsystem-dependency' >&2
+      printf '%s\n' "$MODULE_DEPENDENCIES" >&2
+      exit 1
+    fi
+    if grep -Eq '\((RPATH|RUNPATH)\)' "$WORK/module-dynamic.txt"; then
+      echo 'FAIL-REASON: libretro.link-product-rpath' >&2
+      exit 1
+    fi
+    echo 'PRODUCT-DEPENDENCIES: libc.so.6 only'
   fi
   echo 'PRODUCT-EXPORTS: exact 25 pinned retro_* symbols'
-  echo 'PRODUCT-DEPENDENCIES: system libraries only'
 fi
-if ! nm -u "$MODULE" >"$WORK/module-undefined.txt" 2>&1; then
-  echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
-  exit 1
+if [ "$HOST_KIND" = darwin ]; then
+  if ! nm -u "$MODULE" >"$WORK/module-undefined.txt" 2>&1; then
+    echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
+    exit 1
+  fi
+  UNDEFINED_PATTERN='(^|[[:space:]])_superfriendo_'
+else
+  if ! nm -D --undefined-only "$MODULE" >"$WORK/module-undefined.txt" 2>&1; then
+    echo 'FAIL-REASON: libretro.link-symbol-inspection-failed' >&2
+    exit 1
+  fi
+  UNDEFINED_PATTERN='(^|[[:space:]])superfriendo_'
 fi
-if grep -Eq '(^|[[:space:]])_superfriendo_' "$WORK/module-undefined.txt"; then
+if grep -Eq "$UNDEFINED_PATTERN" "$WORK/module-undefined.txt"; then
   echo 'FAIL-REASON: libretro.link-unresolved-superfriendo-symbol' >&2
   cat "$WORK/module-undefined.txt" >&2
   exit 1
@@ -340,7 +417,7 @@ else
   if [ "$MODE" = prepare ]; then
     echo "PREPARED: prefix=$MOVED module=$MODULE mock=$CONSUMER_BUILD/superfriendo_libretro_mock"
   else
-    echo 'PRODUCT: arm64 superfriendo_libretro.dylib linked from the relocated normal package'
+    echo "PRODUCT: $ARCH superfriendo_libretro$MODULE_SUFFIX linked from the relocated normal package"
   fi
 fi
 
@@ -348,7 +425,7 @@ if [ "$CONTROL" = 1 ]; then
   [ ! -e "$STAGED" ] || { echo 'ENV: libretro.link-control original prefix was not absent' >&2; exit 2; }
   if cmake -S "$ROOT/libretro" -B "$CONTROL_BUILD" \
       -DSUPERFRIENDO_PREFIX="$STAGED" -DSUPERFRIENDO_LIBRETRO_PROBE_ONLY=ON \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR \
+      $ARCH_FLAG -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -Usuperfriendo_DIR \
       >"$WORK/control-configure.log" 2>&1; then
     echo 'FAIL-REASON: libretro.link-control-not-detected' >&2
     exit 1
@@ -365,7 +442,7 @@ if [ "$CONTROL" = 1 ]; then
 fi
 
 if [ "$MODE" = probe ]; then
-  echo 'PASS: normal arm64 installed archive linked and loaded from the relocated prefix'
+  echo "PASS: normal $ARCH installed archive linked and loaded from the relocated prefix"
 else
-  echo 'PASS: optional arm64 Libretro module linked from the relocated normal package'
+  echo "PASS: optional $ARCH Libretro module linked from the relocated normal package"
 fi

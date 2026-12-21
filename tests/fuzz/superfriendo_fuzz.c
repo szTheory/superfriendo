@@ -310,8 +310,9 @@ static void corpus_load(const char *dir) {
 static const uint8_t SPECIAL[7] = {0x00, 0xFF, 0x7F, 0x80, '\n', '\r', '='};
 static const char *const BOUNDARY_DIGITS[] = {"18446744073709551616", "18446744073709551615", "4294967296",
                                               "4294967295",           "100000001",            "100000000",
-                                              "0",                    "00",                   "01",
-                                              "99999999999999999999999", "-1",                ""};
+                                              "600000001",            "600000000",            "0",
+                                              "00",                   "01",                   "99999999999999999999999",
+                                              "-1",                   ""};
 
 static size_t line_starts(const wb *w, size_t *starts, size_t max) {
   size_t i, n = 0u;

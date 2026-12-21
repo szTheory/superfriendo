@@ -5,12 +5,12 @@ name: Superfriendo release
 # gate succeeded (never skipped or cancelled), every SHA256SUMS verifies and the downloaded asset
 # set matches checks/release-assets.expected exactly. No release is created by this change.
 
+# A v-prefixed tag push, or a manual dispatch naming that tag, runs the preflight, then the three
+# platform gates, then the owner-gated publish. `scripts/release.sh` stages each host pair; the
+# preflight refuses an unsafe or stale candidate before any build starts.
 on:
-  # Tag-triggered runs are OFF until the shared-library packaging pipeline lands. A `v*` tag push
-  # would otherwise start a run that can only fail at "Stage the owner-approved release assets"
-  # (build/release is absent), so the milestone-close previews are manual owner-authorised releases.
-  # Re-enable the `push: tags` trigger in the same change that implements `build/release`; the
-  # publish job stays owner-gated on vars.RELEASE_OWNER_APPROVED.
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
@@ -26,11 +26,105 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Release preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the release tag without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+
+      - name: Require a v-prefixed tag with a shell-safe name
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          case "$TAG" in
+            v*) ;;
+            *) echo "RELEASE: '$TAG' is not a v-prefixed tag" >&2; exit 1 ;;
+          esac
+          case "$TAG" in
+            *[!0-9A-Za-z._-]*) echo "RELEASE: '$TAG' has characters outside [0-9A-Za-z._-]" >&2; exit 1 ;;
+          esac
+
+      - name: Require the tag on origin at HEAD
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          remote=$(git ls-remote --tags origin "refs/tags/$TAG")
+          [ -n "$remote" ] || { echo "RELEASE: tag '$TAG' is not on origin" >&2; exit 1; }
+          head=$(git rev-parse HEAD)
+          tagged=$(printf '%s\n' "$remote" | awk -v ref="refs/tags/$TAG^{}" '$2 == ref { print $1 }')
+          if [ -z "$tagged" ]; then
+            tagged=$(printf '%s\n' "$remote" | awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }')
+          fi
+          [ -n "$tagged" ] || { echo "RELEASE: cannot resolve the commit for tag '$TAG'" >&2; exit 1; }
+          [ "$tagged" = "$head" ] || {
+            echo "RELEASE: tag '$TAG' names $tagged, but HEAD is $head; a moved tag is refused" >&2
+            exit 1
+          }
+
+      - name: Refuse an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          if out=$(gh release view "$TAG" 2>&1); then
+            echo "RELEASE: a release for '$TAG' already exists" >&2
+            exit 1
+          fi
+          case "$out" in
+            *"release not found"*|*"Not Found"*) ;;
+            *) echo "RELEASE: the release lookup failed unexpectedly for '$TAG'" >&2; echo "$out" >&2; exit 1 ;;
+          esac
+
+      - name: Require a clean worktree
+        run: |
+          set -eu
+          dirty=$(git status --porcelain)
+          [ -z "$dirty" ] || {
+            echo "RELEASE: the worktree is not clean" >&2
+            printf '%s\n' "$dirty" >&2
+            exit 1
+          }
+
+      - name: Require the release notes and the seven-name asset set
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          notes="docs/release-notes/$TAG.md"
+          [ -f "$notes" ] || {
+            echo "RELEASE: $notes is missing; the release body needs a notes file" >&2
+            exit 1
+          }
+          expected=checks/release-assets.expected
+          [ -f "$expected" ] || { echo "RELEASE: $expected is missing" >&2; exit 1; }
+          count=$(grep -cvE '^[[:space:]]*(#|$)' "$expected")
+          [ "$count" = 7 ] || {
+            echo "RELEASE: $expected must list exactly seven assets (found $count)" >&2
+            exit 1
+          }
+          if grep -qi 'notes' "$expected"; then
+            echo "RELEASE: $expected must not contain a notes asset" >&2
+            exit 1
+          fi
+
   linux:
     name: Release gate (linux-x86_64)
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      TAG: ${{ inputs.tag || github.ref_name }}
       PURITY_LLVM: /usr/lib/llvm-21/bin
       # CMake's default compiler search finds /usr/bin/cc (GCC) first; the project requires Clang.
       CC: /usr/lib/llvm-21/bin/clang
@@ -115,12 +209,8 @@ jobs:
       - name: Stage the owner-approved release assets
         run: |
           set -eu
-          # The shared-library packaging pipeline is owner-gated and not implemented yet.
-          # Refuse to continue with an empty or partial set so publish never runs without it.
-          if [ ! -d build/release ]; then
-            echo "RELEASE: build/release is absent; shared-library packaging is owner-gated and not implemented" >&2
-            exit 2
-          fi
+          # The release command builds the pair from one relocated package into build/release.
+          /bin/bash scripts/release.sh --platform linux-x86_64 --version "$TAG"
           mkdir -p "$RUNNER_TEMP/release-linux"
           cp build/release/libsuperfriendo-linux-x86_64.so "$RUNNER_TEMP/release-linux/"
           cp build/release/libsuperfriendo-linux-x86_64.info "$RUNNER_TEMP/release-linux/"
@@ -139,9 +229,11 @@ jobs:
 
   macos:
     name: Release gate (macos-arm64)
+    needs: preflight
     runs-on: macos-15
     timeout-minutes: 45
     env:
+      TAG: ${{ inputs.tag || github.ref_name }}
       PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
     steps:
       - name: Export runner temp paths for later steps
@@ -241,12 +333,8 @@ jobs:
       - name: Stage the owner-approved release assets
         run: |
           set -eu
-          # The shared-library packaging pipeline is owner-gated and not implemented yet.
-          # Refuse to continue with an empty or partial set so publish never runs without it.
-          if [ ! -d build/release ]; then
-            echo "RELEASE: build/release is absent; shared-library packaging is owner-gated and not implemented" >&2
-            exit 2
-          fi
+          # The release command builds the pair from one relocated package into build/release.
+          /bin/bash scripts/release.sh --platform macos-arm64 --version "$TAG"
           mkdir -p "$RUNNER_TEMP/release-macos"
           cp build/release/libsuperfriendo-macos-arm64.dylib "$RUNNER_TEMP/release-macos/"
           cp build/release/libsuperfriendo-macos-arm64.info "$RUNNER_TEMP/release-macos/"
@@ -265,6 +353,7 @@ jobs:
 
   windows:
     name: Release gate (windows compile probe)
+    needs: preflight
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -297,7 +386,7 @@ jobs:
 
   publish:
     name: Publish the prerelease (owner-gated)
-    needs: [linux, macos, windows]
+    needs: [preflight, linux, macos, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -306,13 +395,14 @@ jobs:
     steps:
       - name: Require every platform gate to succeed
         env:
+          PREFLIGHT: ${{ needs.preflight.result }}
           LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.macos.result }}
           WINDOWS: ${{ needs.windows.result }}
         run: |
           set -eu
           fail=0
-          for pair in "linux=$LINUX" "macos=$MACOS" "windows=$WINDOWS"; do
+          for pair in "preflight=$PREFLIGHT" "linux=$LINUX" "macos=$MACOS" "windows=$WINDOWS"; do
             case "${pair#*=}" in
               success) ;;
               *) echo "RELEASE: ${pair%%=*} result is '${pair#*=}', want success (skipped and cancelled refuse)" >&2; fail=1 ;;
@@ -375,4 +465,4 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -eu
-          gh release create "$TAG" --prerelease --verify-tag --title "$TAG" "$RUNNER_TEMP"/release/*
+          gh release create "$TAG" --prerelease --verify-tag --title "$TAG" --notes-file "docs/release-notes/$TAG.md" "$RUNNER_TEMP"/release/*

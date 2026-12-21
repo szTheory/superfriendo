@@ -1234,6 +1234,24 @@ static uint32_t snes_cgram_color(const superfriendo_core_sys *s, uint32_t index)
   return (uint32_t)s->snes_cgram[o] | ((uint32_t)(s->snes_cgram[o + 1u] & 0x7Fu) << 8);
 }
 
+/* The frame-boundary backdrop the renderer draws where no layer wins: CGRAM entry 0 scaled by the 5-bit
+ * INIDISP brightness with the renderer's floor rule, and 0x0000 under forced blank or brightness 0. The
+ * guards are negated on purpose so the pinned sys-render-forceblank mutant text stays a single occurrence
+ * in this file (checks/mutants.tsv). */
+uint32_t superfriendo_core_snes_backdrop(const superfriendo_core_sys *s) {
+  uint32_t cgram0 = snes_cgram_color(s, 0u);
+  uint32_t brightness = s->snes_ppu_inidisp & 0x0Fu;
+  uint32_t red;
+  uint32_t green;
+  uint32_t blue;
+  if ((s->snes_ppu_inidisp & 0x80u) != 0u) return 0u; /* forced blank */
+  if (brightness == 0u) return 0u;
+  red = ((cgram0 & 31u) * brightness) / 15u;
+  green = (((cgram0 >> 5) & 31u) * brightness) / 15u;
+  blue = (((cgram0 >> 10) & 31u) * brightness) / 15u;
+  return red | (green << 5) | (blue << 10);
+}
+
 /* Direct colour (CGWSEL bit 0) for a 256-colour BG pixel. fullsnes "Direct Color Mode": the 8-bit pixel is
  * BBGGGRRR and the BG Map palette number supplies bgr LSBs; the 15-bit color is
  *   Color Bit7-6 -> Blue Bit4-3, Palette Bit2 -> Blue Bit2, Blue Bit1-0 = 0

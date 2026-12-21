@@ -103,33 +103,18 @@ if(SUPERFRIENDO_LIBRETRO_PROBE_ONLY)
 else()
   option(SUPERFRIENDO_LIBRETRO_BUILD_TESTS "Build the dynamically loaded mock frontend" OFF)
 
-  set(_superfriendo_libretro_exports
-    _retro_api_version
-    _retro_set_environment
-    _retro_set_video_refresh
-    _retro_set_audio_sample
-    _retro_set_audio_sample_batch
-    _retro_set_input_poll
-    _retro_set_input_state
-    _retro_init
-    _retro_deinit
-    _retro_get_system_info
-    _retro_get_system_av_info
-    _retro_set_controller_port_device
-    _retro_reset
-    _retro_run
-    _retro_serialize_size
-    _retro_serialize
-    _retro_unserialize
-    _retro_cheat_reset
-    _retro_cheat_set
-    _retro_load_game
-    _retro_load_game_special
-    _retro_unload_game
-    _retro_get_region
-    _retro_get_memory_data
-    _retro_get_memory_size
-  )
+  # The pinned export set lives in exactly one tracked file. Its comment header is ignored
+  # by the REGEX; the Mach-O spelling (leading underscore) is stripped for the ELF version
+  # script below. Fail closed if the list is absent or drifts from the approved 25.
+  set(_superfriendo_libretro_exports_file "${CMAKE_CURRENT_SOURCE_DIR}/../checks/libretro-exports.expected")
+  if(NOT EXISTS "${_superfriendo_libretro_exports_file}")
+    message(FATAL_ERROR "superfriendo_libretro export list is missing: ${_superfriendo_libretro_exports_file}")
+  endif()
+  file(STRINGS "${_superfriendo_libretro_exports_file}" _superfriendo_libretro_exports REGEX "^_retro_")
+  list(LENGTH _superfriendo_libretro_exports _superfriendo_libretro_export_count)
+  if(NOT _superfriendo_libretro_export_count EQUAL 25)
+    message(FATAL_ERROR "superfriendo_libretro export list must contain exactly 25 _retro_ symbols, found ${_superfriendo_libretro_export_count}")
+  endif()
   set(_superfriendo_libretro_export_list "${CMAKE_CURRENT_BINARY_DIR}/superfriendo_libretro.exports")
   file(WRITE "${_superfriendo_libretro_export_list}" "")
   foreach(_superfriendo_export IN LISTS _superfriendo_libretro_exports)
@@ -152,7 +137,13 @@ else()
       file(APPEND "${_superfriendo_libretro_version_script}" "  ${_superfriendo_elf_export};\n")
     endforeach()
     file(APPEND "${_superfriendo_libretro_version_script}" "local: *; };\n")
-    target_link_options(superfriendo_libretro PRIVATE "-Wl,--version-script,${_superfriendo_libretro_version_script}")
+    # --no-undefined-version fails the link if the version script names a symbol that does
+    # not exist (a rename or typo), instead of silently localizing it; -z defs rejects any
+    # unresolved reference at link time.
+    target_link_options(superfriendo_libretro PRIVATE
+      "-Wl,--version-script,${_superfriendo_libretro_version_script}"
+      "-Wl,--no-undefined-version"
+      "-Wl,-z,defs")
   endif()
   set_target_properties(superfriendo_libretro PROPERTIES
     OUTPUT_NAME superfriendo_libretro

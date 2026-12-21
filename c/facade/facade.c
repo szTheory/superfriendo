@@ -28,6 +28,9 @@ enum {
   SUPERFRIENDO_CORE_STAGE_BUS = SUPERFRIENDO_FAULT_STAGE_BUS,
   SUPERFRIENDO_CORE_STAGE_EVENT = SUPERFRIENDO_FAULT_STAGE_EVENT,
   SUPERFRIENDO_CORE_STAGE_DMA = SUPERFRIENDO_FAULT_STAGE_DMA,
+  SUPERFRIENDO_CORE_HALT_RUN = SUPERFRIENDO_HALT_RUN,
+  SUPERFRIENDO_CORE_HALT_WAI = SUPERFRIENDO_HALT_WAI,
+  SUPERFRIENDO_CORE_HALT_STP = SUPERFRIENDO_HALT_STP,
 };
 
 #include "superfriendo/superfriendo.h"
@@ -412,6 +415,10 @@ _Static_assert(SUPERFRIENDO_FAULT_STAGE_NONE == SUPERFRIENDO_CORE_STAGE_NONE && 
                    SUPERFRIENDO_FAULT_STAGE_SCHED == SUPERFRIENDO_CORE_STAGE_SCHED && SUPERFRIENDO_FAULT_STAGE_BUS == SUPERFRIENDO_CORE_STAGE_BUS &&
                    SUPERFRIENDO_FAULT_STAGE_EVENT == SUPERFRIENDO_CORE_STAGE_EVENT && SUPERFRIENDO_FAULT_STAGE_DMA == SUPERFRIENDO_CORE_STAGE_DMA,
                "public fault stages must equal the core fault stages");
+/* The public halt values must equal the core values captured above. */
+_Static_assert(SUPERFRIENDO_HALT_RUN == SUPERFRIENDO_CORE_HALT_RUN && SUPERFRIENDO_HALT_WAI == SUPERFRIENDO_CORE_HALT_WAI &&
+                   SUPERFRIENDO_HALT_STP == SUPERFRIENDO_CORE_HALT_STP,
+               "public halt values must equal the core halt values");
 /* The public record mirrors the core block field for field. The core block sits at the tail of superfriendo_core_sys
  * (absolute offsets near 529744), while the public record starts at 0, so compare block-relative deltas. */
 _Static_assert(offsetof(superfriendo_fault_info, code) == 0u, "public fault record must start at code");
@@ -478,6 +485,18 @@ superfriendo_status superfriendo_read_admission(const superfriendo_machine *m, s
   out->mapping_source = m->core.s0.cart.admit.mapping_source;
   out->region_source = m->core.s0.cart.admit.region_source;
   out->size_source = m->core.s0.cart.admit.size_source;
+  return SUPERFRIENDO_OK;
+}
+
+superfriendo_status superfriendo_read_observation(const superfriendo_machine *m, superfriendo_observation *out) {
+  if (m == NULL || out == NULL) return SUPERFRIENDO_INVALID_ARGUMENT;
+  if (m->kind != MACHINE_KIND_S0) return SUPERFRIENDO_UNSUPPORTED;
+  if (m->content == NULL) return SUPERFRIENDO_BAD_STATE;
+  memset(out, 0, sizeof *out);
+  out->pc = m->core.s0.state.pc;
+  out->pbr = m->core.s0.state.pbr;
+  out->halt = m->core.s0.state.halt;
+  out->backdrop_rgb565 = superfriendo_core_snes_backdrop(&m->core.s0.state);
   return SUPERFRIENDO_OK;
 }
 

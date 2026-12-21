@@ -27,6 +27,10 @@ contract_s0_fault-no-allocation
 contract_s0_fault-null-rules
 contract_s0_fault-restore-zero
 contract_s0_fault-zero
+contract_s0_observation-before-load
+contract_s0_observation-l0-unsupported
+contract_s0_observation-no-allocation
+contract_s0_observation-null-rules
 contract_s0_refusal-truncated
 contract_s0_report-before-load
 contract_s0_report-idempotent
@@ -54,6 +58,9 @@ contract_set_input_port_unsupported
 contract_set_input_queue_full_bad_state
 contract_status_names
 contract_video_before_frame_bad_state
+observe_classifier_self_test
+observe_record_shape
+recording_accept_cap
 recording_accept_good
 recording_long_run_totals
 recording_long_run_wrong_total_detected

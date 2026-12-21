@@ -4,9 +4,9 @@
 # workflow's publish job asserts that the downloaded artifact set is exactly this list before
 # it creates a prerelease, so a missing or extra asset refuses the publish.
 #
-# This set is owner-approved policy, not a description of what the tree builds today: the
-# shared-library packaging pipeline is owner-gated and is not implemented yet, so no release
-# can be created until it lands and every platform gate passes.
+# This set is owner-approved policy. The pipeline is implemented by scripts/release.sh and the
+# release workflow preflight; a release is created only when every platform gate passes and the
+# owner approval variable is set.
 libsuperfriendo-linux-x86_64.so
 libsuperfriendo-linux-x86_64.info
 libsuperfriendo-macos-arm64.dylib

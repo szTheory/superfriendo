@@ -25,4 +25,5 @@ rs/target/
 .tools/.cc65-stage.*/
 build/scenario/
 .claude/worktrees/
+.claude/settings.local.json
 .gsd/

@@ -47,11 +47,13 @@ if [ "$CONTROL" = 0 ]; then
   . "$ROOT/scripts/lib/ensure-size-fixtures.sh" || exit 2
   . "$ROOT/scripts/lib/ensure-ppu-fixtures.sh" || exit 2
   . "$ROOT/scripts/lib/ensure-dma-fixtures.sh" || exit 2
+  . "$ROOT/scripts/lib/ensure-firstframe-fixtures.sh" || exit 2
   ensure_s0_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.s0-fixtures'; exit 2; }
   ensure_cart_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.cart-fixtures'; exit 2; }
   ensure_size_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.size-fixtures'; exit 2; }
   ensure_ppu_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.ppu-fixtures'; exit 2; }
   ensure_dma_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.dma-fixtures'; exit 2; }
+  ensure_firstframe_fixtures "$CHECK_OUT" "$ROOT" || { echo 'FAIL-REASON: coretest.firstframe-fixtures'; exit 2; }
 fi
 
 # shellcheck source=../scripts/lib/coretests.sh

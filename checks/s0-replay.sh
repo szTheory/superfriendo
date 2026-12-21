@@ -281,7 +281,7 @@ run_zero_audio_chunk() {
 
 run_audio_controls() {
   local mutation reason out rc
-  for mutation in missing truncated count; do
+  for mutation in missing truncated count nonsilent; do
     reason="s0.audio-$mutation"
     out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/frame-intervals.xkqr" \
       --profile s0-ntsc-lorom --expect "$S0_DIR/frame-intervals.expect" \

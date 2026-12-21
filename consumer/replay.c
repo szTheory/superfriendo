@@ -3,7 +3,12 @@
  *
  *   superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect-refusal ID] [--vectors PATH]
  *              [--expect PATH] [--alloc-fill HEX] [--allow-nonsilent-audio]
+ *   superfriendo-replay --recording PATH --parse-only
  *   superfriendo-replay [--vectors PATH] --sha256-selftest-only
+ *
+ * --parse-only parses the recording, prints PARSE-OK and exits 0 without creating a machine. It
+ * needs only --recording and is the accepted-cap proof for REC_MAX_END (a full-cap run would take
+ * 1,678 NTSC frames); a refused recording still exits 2 with REFUSED: recording.ID.
  *
  * At startup the SHA-256 helper is proven against the vectors file (default: sha256.vectors next
  * to this executable, copied there by CMake); a mismatch is `FAIL-REASON: sha256.vector`, exit 1.
@@ -47,8 +52,17 @@
 #endif
 
 #include <errno.h>
+#if defined(_WIN32)
+/* The Windows compile probe has no POSIX headers; win32_compat.h supplies the surface used
+ * below. macOS and Linux keep their native includes unchanged. */
+#include "win32_compat.h"
+#else
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 #include <inttypes.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -56,10 +70,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "expect.h"
 #include "recording.h"
@@ -1376,7 +1387,8 @@ enum {
   AUDIO_MUTATION_FORMAT = 5,
   AUDIO_MUTATION_EXTRA = 6,
   AUDIO_MUTATION_MAX_COUNT = 7,
-  AUDIO_MUTATION_ZERO_NULL = 8
+  AUDIO_MUTATION_ZERO_NULL = 8,
+  AUDIO_MUTATION_NONSILENT = 9
 };
 
 /* Independent host oracle from phase3-timing.md: epoch 0, 4000/2684659 sample frames per master clock. */
@@ -1662,6 +1674,7 @@ static int usage(void) {
   fprintf(stderr,
           "usage: superfriendo-run|superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
           "                       [--expect-refusal ID] [--vectors PATH] [--allow-nonsilent-audio]\n"
+          "                       [--parse-only --recording PATH]\n"
           "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
@@ -2223,6 +2236,11 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
           ad.samples += 1u;
           audio_mutation_applied = 1;
         }
+        if (inject != 0 && audio_mutation == AUDIO_MUTATION_NONSILENT && observed_bytes > 0u &&
+            buf != NULL) {
+          buf[0] = 1u; /* force one non-zero sample byte so the S0 silence gate refuses */
+          audio_mutation_applied = 1;
+        }
       }
       if (s0 != 0) {
         audio_error = s0_audio_chunk_error(&ad, expected_audio_chunk, p.time_consumed,
@@ -2440,6 +2458,12 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && audio_mutation_applied == 0) {
     (void)superfriendo_destroy(&m);
     printf("FAIL-REASON: s0.audio-control zero-null mutation was never applied\n");
+    return 1;
+  }
+
+  if (audio_mutation == AUDIO_MUTATION_NONSILENT && audio_mutation_applied == 0) {
+    (void)superfriendo_destroy(&m);
+    printf("FAIL-REASON: s0.audio-control nonsilent mutation was never applied\n");
     return 1;
   }
 
@@ -2706,6 +2730,7 @@ int main(int argc, char **argv) {
   const char *package_manifest_path = NULL;
   const char *workload_content_sha256 = NULL;
   int selftest_only = 0;
+  int parse_only = 0;
   int measure_throughput = 0;
   int profile_given = 0;
   char vectors_default[4096];
@@ -2788,6 +2813,10 @@ int main(int argc, char **argv) {
       allow_nonsilent_audio = 1;
       continue;
     }
+    if (strcmp(argv[i], "--parse-only") == 0) {
+      parse_only = 1;
+      continue;
+    }
     if (i + 1 >= argc) return usage();
     if (strcmp(argv[i], "--content") == 0) {
       content_path = argv[i + 1];
@@ -2863,6 +2892,7 @@ int main(int argc, char **argv) {
       else if (strcmp(argv[i + 1], "extra") == 0) audio_mutation = AUDIO_MUTATION_EXTRA;
       else if (strcmp(argv[i + 1], "max-count") == 0) audio_mutation = AUDIO_MUTATION_MAX_COUNT;
       else if (strcmp(argv[i + 1], "zero-null") == 0) audio_mutation = AUDIO_MUTATION_ZERO_NULL;
+      else if (strcmp(argv[i + 1], "nonsilent") == 0) audio_mutation = AUDIO_MUTATION_NONSILENT;
       else return usage();
     } else if (strcmp(argv[i], "--test-output-failure") == 0) {
       if (strcmp(argv[i + 1], "open") == 0) test_output_failure = OUTPUT_TEST_OPEN;
@@ -2952,7 +2982,7 @@ int main(int argc, char **argv) {
     strcpy(output.package_manifest_path, package_manifest_path);
   }
 
-  if (content_path == NULL || rec_path == NULL) return usage();
+  if (rec_path == NULL || (parse_only == 0 && content_path == NULL)) return usage();
 
   rec_bytes = read_file(rec_path, REC_MAX_FILE, &rec_len);
   if (rec_bytes == NULL) {
@@ -2969,6 +2999,11 @@ int main(int argc, char **argv) {
   err = rec_parse(rec_bytes, rec_len, &g_rec);
   free(rec_bytes);
   if (err != NULL) return refuse(err, want_refusal);
+  if (parse_only != 0) {
+    /* The accepted-cap proof (OBS-04): the recording parses and no machine is created. */
+    printf("PARSE-OK\n");
+    return 0;
+  }
   if (output_directory != NULL) {
     if (output.package_bound != 0) {
       char profile_real[PATH_MAX];
@@ -2997,6 +3032,7 @@ int main(int argc, char **argv) {
   if (audio_mutation >= AUDIO_MUTATION_CHANNELS && audio_mutation <= AUDIO_MUTATION_MAX_COUNT && s0 != 0)
     return usage();
   if (audio_mutation == AUDIO_MUTATION_ZERO_NULL && s0 == 0) return usage();
+  if (audio_mutation == AUDIO_MUTATION_NONSILENT && s0 == 0) return usage();
   if (output_directory != NULL && s0 == 0) return refuse("output.profile", want_refusal);
   if (trace_active != 0 && s0 == 0) return refuse("trace.profile", NULL);
   if ((snap_active != 0 || resume_active != 0) && s0 == 0) return refuse("snapshot.profile", want_refusal);

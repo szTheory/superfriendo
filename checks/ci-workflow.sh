@@ -534,31 +534,58 @@ release_check() {
   expect_exact "name: $RELEASE_WORKFLOW_TITLE" "$file" 1 || return 1
   expect_exact 'jobs:' "$file" 1 || return 1
   job_count=$(job_count_of "$file")
-  [ "$job_count" -eq 4 ] || { reason="release.job-count:$job_count"; return 1; }
-  for id in linux macos windows publish; do expect_exact "  $id:" "$file" 1 || return 1; done
-  expect_exact '    runs-on: ubuntu-24.04' "$file" 2 || return 1
+  [ "$job_count" -eq 5 ] || { reason="release.job-count:$job_count"; return 1; }
+  for id in preflight linux macos windows publish; do expect_exact "  $id:" "$file" 1 || return 1; done
+  expect_exact '    runs-on: ubuntu-24.04' "$file" 3 || return 1
   expect_exact '    runs-on: macos-15' "$file" 1 || return 1
   expect_exact '    runs-on: windows-latest' "$file" 1 || return 1
   expect_contains 'tags:' "$file" 1 || return 1
+  # The trigger line must be a real YAML key, not a comment; the quoted literal must appear once.
+  expect_exact "    tags: ['v*']" "$file" 1 || return 1
   expect_contains "'v*'" "$file" 1 || return 1
   expect_contains 'workflow_dispatch:' "$file" 1 || return 1
-  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 4 || return 1
+  expect_exact "        uses: actions/checkout@$CHECKOUT_SHA" "$file" 5 || return 1
   expect_exact "        uses: actions/upload-artifact@$UPLOAD_SHA" "$file" 2 || return 1
   expect_exact "        uses: actions/download-artifact@$DOWNLOAD_SHA" "$file" 1 || return 1
-  # Each platform reruns its own gate from scratch before any asset is staged.
+  # The preflight refuses an unsafe, absent or moved tag, an existing release, a dirty tree,
+  # a missing notes file and a wrong asset set before any build starts.
+  block_expect_contains "$file" preflight 'docs/release-notes/$TAG.md' 1 || return 1
+  block_expect_contains "$file" preflight 'git ls-remote --tags' 1 || return 1
+  block_expect_contains "$file" preflight 'git rev-parse HEAD' 1 || return 1
+  block_expect_contains "$file" preflight 'gh release view' 1 || return 1
+  block_expect_contains "$file" preflight 'git status --porcelain' 1 || return 1
+  block_expect_contains "$file" preflight 'checks/release-assets.expected' 1 || return 1
+  # T-66-12: the tag must be v-prefixed and shell-safe, and the existing-release lookup must
+  # fail closed on any outcome other than a not-found response.
+  block_expect_exact "$file" preflight '            v*) ;;' 1 || return 1
+  block_expect_contains "$file" preflight '*[!0-9A-Za-z._-]*)' 1 || return 1
+  block_expect_contains "$file" preflight '*"release not found"*|*"Not Found"*)' 1 || return 1
+  block_expect_contains "$file" preflight 'the release lookup failed unexpectedly' 1 || return 1
+  # Each platform gate must wait for the preflight, so a build cannot start before the gate.
+  for id in linux macos windows; do
+    block_expect_exact "$file" "$id" '    needs: preflight' 1 || return 1
+  done
+  # Every release checkout refuses persisted credentials.
+  expect_exact '          persist-credentials: false' "$file" 5 || return 1
+  # Each platform reruns its own gate from scratch and stages through the release command,
+  # handing it the resolved tag so the staged .info matches the published version.
+  block_expect_contains "$file" linux 'scripts/release.sh --platform linux-x86_64' 1 || return 1
+  block_expect_contains "$file" macos 'scripts/release.sh --platform macos-arm64' 1 || return 1
   for id in linux macos; do
     block_expect_contains "$file" "$id" 'scripts/check.sh --lane required --require-clean --out build/check/release-' 1 || return 1
-    block_expect_contains "$file" "$id" 'build/release is absent' 1 || return 1
+    block_expect_contains "$file" "$id" '--version "$TAG"' 1 || return 1
   done
   block_expect_contains "$file" windows 'cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang' 1 || return 1
   # The Linux gate runs the same lane, so it needs the same explicit compiler choice.
   block_expect_contains "$file" linux "CC: $LINUX_PURITY_LLVM/clang" 1 || return 1
-  # The publish job depends on every platform, refuses skipped/cancelled, verifies every checksum,
-  # asserts the owner-approved asset list and only then creates a prerelease.
-  block_expect_exact "$file" publish '    needs: [linux, macos, windows]' 1 || return 1
+  # The publish job depends on the preflight and every platform, refuses skipped/cancelled,
+  # verifies every checksum, asserts the owner-approved asset list and only then creates a
+  # prerelease with the reviewed notes file.
+  block_expect_exact "$file" publish '    needs: [preflight, linux, macos, windows]' 1 || return 1
   block_expect_exact "$file" publish '    if: always()' 1 || return 1
   block_expect_exact "$file" publish '    permissions:' 1 || return 1
   block_expect_exact "$file" publish '      contents: write' 1 || return 1
+  block_expect_contains "$file" publish 'PREFLIGHT: ${{ needs.preflight.result }}' 1 || return 1
   block_expect_contains "$file" publish 'LINUX: ${{ needs.linux.result }}' 1 || return 1
   block_expect_contains "$file" publish 'MACOS: ${{ needs.macos.result }}' 1 || return 1
   block_expect_contains "$file" publish 'WINDOWS: ${{ needs.windows.result }}' 1 || return 1
@@ -568,6 +595,7 @@ release_check() {
   block_expect_contains "$file" publish 'checks/release-assets.expected' 2 || return 1
   block_expect_contains "$file" publish 'vars.RELEASE_OWNER_APPROVED' 2 || return 1
   block_expect_contains "$file" publish 'gh release create "$TAG" --prerelease --verify-tag' 1 || return 1
+  block_expect_contains "$file" publish '--notes-file "docs/release-notes/$TAG.md"' 1 || return 1
   # contents: write is the only write permission and only the publish job has it.
   permission_count=$(grep -Fc 'contents: write' "$file")
   [ "$permission_count" -eq 1 ] || { reason="release.write-permission-count:$permission_count"; return 1; }
@@ -575,7 +603,7 @@ release_check() {
   for forbidden in \
     'pull_request_target' 'workflow_run' 'secrets.' 'write-all' 'packages: write' \
     'id-token: write' 'actions/cache' 'cache:' 'strategy:' 'container:' 'services:' \
-    'self-hosted' 'continue-on-error:' '|| true'; do
+    'self-hosted' 'continue-on-error:' '|| true' 'paths:' 'paths-ignore:'; do
     if grep -Fq -- "$forbidden" "$file"; then
       reason="release.forbidden:$forbidden"
       return 1
@@ -802,7 +830,7 @@ delta_paths_allowed() {
   local path
   for path in "$@"; do
     case "$path" in
-      .github/workflows/required.yml|.github/workflows/platform-gate.yml|.github/workflows/release.yml|checks/ci-workflow.sh|checks/ci-toolchain-linux.sha256|checks/release-assets.expected|checks/dag.tsv|scripts/classify-changes.sh|docs/checks.md|docs/decisions/G5-hosting.md|docs/decisions/G5-linux-pr-ci-2026-12-17.md|docs/decisions/phase4-runtime-windows.md|docs/decisions/phase4-hosted-probe-2026-12-01.md|docs/performance.md) ;;
+      .github/workflows/required.yml|.github/workflows/platform-gate.yml|.github/workflows/release.yml|checks/ci-workflow.sh|checks/ci-toolchain-linux.sha256|checks/release-assets.expected|checks/dag.tsv|scripts/classify-changes.sh|docs/checks.md|docs/decisions/G5-hosting.md|docs/decisions/G5-linux-pr-ci-2026-12-17.md|docs/decisions/G5-release-tag-trigger-2026-12-19.md|docs/decisions/phase4-runtime-windows.md|docs/decisions/phase4-hosted-probe-2026-12-01.md|docs/performance.md|docs/release.md|docs/release-notes/README.md) ;;
       .planning/*) ;;
       *) reason="authority.delta-out-of-scope:$path"; return 1 ;;
     esac
@@ -1516,7 +1544,7 @@ selftest() {
 
   # release.yml: publish depends on every platform, verifies checksums, asserts the asset list,
   # is owner-gated and is the only job with a write permission.
-  awk '/^  publish:$/ { injob = 1; print; next } injob && /^    needs: \[linux, macos, windows\]$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-needs.yml"
+  awk '/^  publish:$/ { injob = 1; print; next } injob && /^    needs: \[preflight, linux, macos, windows\]$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-needs.yml"
   release_check "$temp/release-no-needs.yml" >/dev/null 2>&1 && { fail selftest-release-needs-passed; return 1; }
   case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-needs-reason; return 1 ;; esac
   sed 's#^    if: always()$#    if: success()#' "$WORKFLOW_RELEASE" > "$temp/release-no-always.yml"
@@ -1534,6 +1562,42 @@ selftest() {
   sed 's#--prerelease --verify-tag#--verify-tag#' "$WORKFLOW_RELEASE" > "$temp/release-no-prerelease.yml"
   release_check "$temp/release-no-prerelease.yml" >/dev/null 2>&1 && { fail selftest-release-prerelease-passed; return 1; }
   case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-prerelease-reason; return 1 ;; esac
+  # A commented-out or duplicated trigger line, a removed preflight, a removed notes file and a
+  # wrong needs list each refuse with their own token family.
+  awk -v line="    tags: ['v*']" '$0 == line { print "    # tags: ['v*']"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-tag-commented.yml"
+  release_check "$temp/release-tag-commented.yml" >/dev/null 2>&1 && { fail selftest-release-tag-commented-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-release-tag-commented-reason; return 1 ;; esac
+  awk -v line="    tags: ['v*']" '$0 == line { print; print "    # tags: ['v*']"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-tag-duplicate.yml"
+  release_check "$temp/release-tag-duplicate.yml" >/dev/null 2>&1 && { fail selftest-release-tag-duplicate-passed; return 1; }
+  case "$reason" in workflow.fragment-count:*) ;; *) fail selftest-release-tag-duplicate-reason; return 1 ;; esac
+  awk '/^  preflight:$/ { skip = 1; next } skip && /^  [^ ]/ { skip = 0 } skip { next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-preflight.yml"
+  release_check "$temp/release-no-preflight.yml" >/dev/null 2>&1 && { fail selftest-release-no-preflight-passed; return 1; }
+  case "$reason" in release.job-count:*|workflow.line-count:*) ;; *) fail selftest-release-no-preflight-reason; return 1 ;; esac
+  awk '{ gsub(/--notes-file "docs\/release-notes\/\$TAG\.md" /, ""); print }' "$WORKFLOW_RELEASE" > "$temp/release-no-notes.yml"
+  release_check "$temp/release-no-notes.yml" >/dev/null 2>&1 && { fail selftest-release-no-notes-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-no-notes-reason; return 1 ;; esac
+  awk -v line="    needs: [preflight, linux, macos, windows]" '$0 == line { print "    needs: [linux, macos, windows]"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-wrong-needs.yml"
+  release_check "$temp/release-wrong-needs.yml" >/dev/null 2>&1 && { fail selftest-release-wrong-needs-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-wrong-needs-reason; return 1 ;; esac
+  # Each new safety pin has a negative control: removing the property must turn release_check red.
+  awk '/^  linux:$/ { injob = 1; print; next } injob && /^    needs: preflight$/ { injob = 0; next } injob && /^  [^ ]/ { injob = 0 } { print }' "$WORKFLOW_RELEASE" > "$temp/release-linux-no-needs.yml"
+  release_check "$temp/release-linux-no-needs.yml" >/dev/null 2>&1 && { fail selftest-release-linux-needs-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-linux-needs-reason; return 1 ;; esac
+  awk '$0 == "            v*) ;;" { next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-vprefix.yml"
+  release_check "$temp/release-no-vprefix.yml" >/dev/null 2>&1 && { fail selftest-release-no-vprefix-passed; return 1; }
+  case "$reason" in workflow.block-line:*) ;; *) fail selftest-release-no-vprefix-reason; return 1 ;; esac
+  sed '/characters outside \[0-9A-Za-z._-\]/d' "$WORKFLOW_RELEASE" > "$temp/release-no-charset.yml"
+  release_check "$temp/release-no-charset.yml" >/dev/null 2>&1 && { fail selftest-release-no-charset-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-no-charset-reason; return 1 ;; esac
+  sed '/the release lookup failed unexpectedly/d' "$WORKFLOW_RELEASE" > "$temp/release-no-failclosed.yml"
+  release_check "$temp/release-no-failclosed.yml" >/dev/null 2>&1 && { fail selftest-release-no-failclosed-passed; return 1; }
+  case "$reason" in workflow.block-fragment:*) ;; *) fail selftest-release-no-failclosed-reason; return 1 ;; esac
+  awk '/^          persist-credentials: false$/ { n++; if (n == 1) next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-no-persist.yml"
+  release_check "$temp/release-no-persist.yml" >/dev/null 2>&1 && { fail selftest-release-no-persist-passed; return 1; }
+  case "$reason" in workflow.line-count:*) ;; *) fail selftest-release-no-persist-reason; return 1 ;; esac
+  awk '/^jobs:$/ { print; print "  # paths: [\"src/**\"]"; next } { print }' "$WORKFLOW_RELEASE" > "$temp/release-paths.yml"
+  release_check "$temp/release-paths.yml" >/dev/null 2>&1 && { fail selftest-release-paths-passed; return 1; }
+  case "$reason" in release.forbidden:paths:*) ;; *) fail selftest-release-paths-reason; return 1 ;; esac
   mkdir -p "$temp/authority"
   {
     echo 'decision=approved'
@@ -1738,7 +1802,7 @@ selftest() {
   sed 's/^runtime_window_sequence=.*/runtime_window_sequence=3/' "$temp/authority/g5.tsv" > "$temp/authority/g5-seq3.tsv"
   if authority_check "$temp/authority/g5-seq3.tsv" "$temp/authority/windows-prepared.tsv"; then fail selftest-prepared-window-passed; return 1; fi
   [ "$reason" = authority.runtime-window-not-approved ] || { fail selftest-prepared-window-reason; return 1; }
-  delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/phase4-runtime-windows.md docs/decisions/phase4-hosted-probe-2026-12-01.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
+  delta_paths_allowed .github/workflows/required.yml checks/ci-workflow.sh docs/decisions/G5-hosting.md docs/decisions/G5-release-tag-trigger-2026-12-19.md docs/release.md docs/release-notes/README.md docs/decisions/phase4-runtime-windows.md docs/decisions/phase4-hosted-probe-2026-12-01.md docs/performance.md .planning/STATE.md || { echo "FAIL-REASON: ci.selftest-delta-allowed:$reason" >&2; return 1; }
   for above in src/core.c checks/inventory.tsv scripts/check.sh .github/workflows/other.yml .planning-x/file docs/decisions/other.md; do
     if delta_paths_allowed "$above"; then fail selftest-delta-out-of-scope-passed; return 1; fi
     case "$reason" in authority.delta-out-of-scope:*) ;; *) fail selftest-delta-out-of-scope-reason; return 1 ;; esac

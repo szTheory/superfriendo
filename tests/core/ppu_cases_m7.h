@@ -687,19 +687,22 @@ static void case_ppu_m7_tsw_gate(void) {
 }
 
 /*
- * ppu.forceblank-bright (plan 10-01; HRD-04). Every other forced-blank write in the cases is INIDISP 0x80, whose brightness
- * is 0, so dropping the forced-blank test from the render condition would change no asserted pixel. A forced blank with a
- * non-zero brightness must still render black: backdrop-only mode 1 machine (TM 0), CGRAM[0] = COL_RED, probe (5,5).
+ * ppu.forceblank-bright (plan 10-01; HRD-04; Phase 69 WR-04). Every other forced-blank write in the cases is INIDISP 0x80, whose
+ * brightness is 0, so dropping the forced-blank test from the render condition would change no asserted pixel. A forced blank with a
+ * non-zero brightness must still render black: backdrop-only mode 1 machine (TM 0), CGRAM[0] = COL_RED, probe (5,5). Each row also
+ * asserts superfriendo_core_snes_backdrop equals the rendered backdrop, so the helper's /15 floor cannot diverge from the renderer.
  *   0x8F: forced blank, brightness 15: black 0x0000 (a render that ignored the blank bit would give red 31 * 15 / 15 = 31).
  *   0x87: forced blank, brightness 7: black (such a render would give floor(31 * 7 / 15) = 14 = 0x000E).
  *   0x0F: display on, brightness 15: COL_RED (31 * 15 / 15 = 31, control).
+ *   0x0E: display on, brightness 14: floor(31 * 14 / 15) = 28 = 0x001C (the non-zero /15 floor).
+ *   0x01: display on, brightness 1: floor(31 * 1 / 15) = 2 = 0x0002 (a /16 or rounding implementation differs).
  *   0x00: display on, brightness 0: black (control: brightness 0 alone is black).
  */
 static void case_ppu_forceblank_bright(void) {
-  static const uint32_t inidisp[4] = {0x8Fu, 0x87u, 0x0Fu, 0x00u};
-  static const uint32_t want[4] = {0x0000u, 0x0000u, COL_RED, 0x0000u};
+  static const uint32_t inidisp[6] = {0x8Fu, 0x87u, 0x0Fu, 0x0Eu, 0x01u, 0x00u};
+  static const uint32_t want[6] = {0x0000u, 0x0000u, COL_RED, 0x001Cu, 0x0002u, 0x0000u};
   uint32_t i;
-  for (i = 0u; i < 4u; i++) {
+  for (i = 0u; i < 6u; i++) {
     uint8_t *image;
     superfriendo_core_snes *snes = ppu_boot_stopped(&image);
     superfriendo_core_sys *s = &snes->state;
@@ -709,6 +712,12 @@ static void case_ppu_forceblank_bright(void) {
     ppu_run_frames(s, 3u);
     if (ppu_pixel(s, 5u, 5u) != want[i])
       case_failf("INIDISP %02x expected %04x got %04x", (unsigned)inidisp[i], (unsigned)want[i], (unsigned)ppu_pixel(s, 5u, 5u));
+    if (superfriendo_core_snes_backdrop(s) != want[i])
+      case_failf("INIDISP %02x backdrop helper %04x expected %04x", (unsigned)inidisp[i],
+                 (unsigned)superfriendo_core_snes_backdrop(s), (unsigned)want[i]);
+    if (superfriendo_core_snes_backdrop(s) != ppu_pixel(s, 5u, 5u))
+      case_failf("INIDISP %02x backdrop helper %04x differs from rendered %04x", (unsigned)inidisp[i],
+                 (unsigned)superfriendo_core_snes_backdrop(s), (unsigned)ppu_pixel(s, 5u, 5u));
     free(snes);
     free(image);
   }
