@@ -5,7 +5,8 @@
 # milestone when main CI is green and everything is clean; I shouldn't have to trigger it").
 #
 # The release REQUEST is a committed docs/release-notes/v*.md file whose tag does not exist
-# yet. The script refuses unless:
+# yet and which sorts strictly after the latest tag (a stale old notes file never triggers a
+# release). The script refuses unless:
 #   1. it is on main with a clean working tree;
 #   2. HEAD equals origin/main;
 #   3. the "Superfriendo required checks" run for that exact commit succeeded;
@@ -52,17 +53,25 @@ conclusion=$(gh run list --workflow required.yml --commit "$head" --limit 1 --js
   --jq '.[0].conclusion // "none"' 2>/dev/null) || fail "cannot read the required-checks runs for $head"
 [ "$conclusion" = "success" ] || fail "required checks are '$conclusion' for $head, want success"
 
-# 4. The next tag is the highest release-notes file whose tag does not exist yet.
+# 4. The next tag is the LOWEST committed release-notes file that is untagged AND sorts strictly
+# after the latest existing tag. The "strictly after" half is load-bearing: a stale untagged
+# notes file for an OLD version must never be cut as if it were the next release.
+latest_tagged=$(git tag -l 'v*' | sort -V | tail -n 1)
 candidates=""
 for f in docs/release-notes/v*.md; do
   [ -f "$f" ] || continue
   t=$(basename "$f" .md)
-  if ! git rev-parse -q --verify "refs/tags/$t" >/dev/null 2>&1; then
-    candidates="$candidates$t
-"
+  if git rev-parse -q --verify "refs/tags/$t" >/dev/null 2>&1; then
+    continue
   fi
+  if [ -n "$latest_tagged" ]; then
+    newer=$(printf '%s\n%s\n' "$latest_tagged" "$t" | sort -V | tail -n 1)
+    [ "$newer" = "$t" ] || continue
+  fi
+  candidates="$candidates$t
+"
 done
-next=$(printf '%s' "$candidates" | sed '/^$/d' | sort -V | tail -n 1)
+next=$(printf '%s' "$candidates" | sed '/^$/d' | sort -V | head -n 1)
 [ -n "$next" ] || { echo 'CUT-RELEASE: nothing to release (every release-notes file is tagged)'; exit 0; }
 case "$next" in
   v*) ;;
