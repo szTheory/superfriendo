@@ -5246,6 +5246,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             ):
                 owner_module._resolve_retroarch_app(route_expected, Path(directory))
             self.assertEqual(stale_candidate_phase62.exception.reason, "runtime.candidate-invalid")
+            stale_phase65 = "f50e3e6705527de84586ab29d54933923e4fb8365ba0be4ef0cb2b62d8e84bed"
+            self.assertNotEqual(sha256(candidate_bytes), stale_phase65)
+            with (
+                patch.object(owner_module, "compile_window_helper", return_value=Path(directory) / "helper"),
+                patch.object(owner_module, "inventory_host", return_value=inventory),
+                patch.object(owner_module, "_retroarch_bundle_identity", return_value=application),
+                patch.object(owner_module, "TESTED_MODULE_SHA256", stale_phase65),
+                self.assertRaises(owner_module.PrivateInputError) as stale_candidate_phase65,
+            ):
+                owner_module._resolve_retroarch_app(route_expected, Path(directory))
+            self.assertEqual(stale_candidate_phase65.exception.reason, "runtime.candidate-invalid")
             for process_cdhash in ("b" * 40, None):
                 bad_inventory = dict(
                     inventory,
@@ -5532,17 +5543,17 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         ):
             self.assertNotEqual(phase62, stale)
 
-    def test_phase65_module_repin_provenance_matches_the_pin(self) -> None:
+    def test_phase72_module_repin_provenance_matches_the_pin(self) -> None:
         document = (
-            owner_module.REPO_ROOT / "docs/evidence/v1.14-module-repin.md"
+            owner_module.REPO_ROOT / "docs/evidence/v1.16-module-repin.md"
         ).read_text(encoding="utf-8")
         commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
         self.assertIsNotNone(commit, "provenance must record the exact source commit")
         self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
-        # The Phase 65 record carries the live TESTED_MODULE_SHA256 and the
-        # superseded Phase 62 literal. The pin must be a full 64-hex value and
-        # appear as the exact module_sha256 field of the ARTIFACT-IDENTITY line,
-        # not merely as a substring of the document.
+        # The Phase 72 record carries the live pin and the superseded v1.14
+        # literal. The pin must be a full 64-hex value and appear as the exact
+        # module_sha256 field of the ARTIFACT-IDENTITY line, not merely as a
+        # substring of the document.
         self.assertRegex(owner_module.TESTED_MODULE_SHA256, r"^[0-9a-f]{64}$")
         artifact_identity = re.search(r"^ARTIFACT-IDENTITY: .*$", document, re.MULTILINE)
         self.assertIsNotNone(
@@ -5555,9 +5566,55 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
         self.assertIn("package_manifest_sha256", document)
         self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
         self.assertIn(
+            "f50e3e6705527de84586ab29d54933923e4fb8365ba0be4ef0cb2b62d8e84bed", document
+        )
+        # The live pin supersedes the Phase 65, Phase 62, Phase 57, Phase 52,
+        # Phase 48, Phase 38, Phase 33, Phase 29, Phase 25 and Phase 19 hashes.
+        for stale in (
+            "f50e3e6705527de84586ab29d54933923e4fb8365ba0be4ef0cb2b62d8e84bed",
+            "c434f9faf8a5279b46214224a0f75641689aeee1f5dffd3785857917184ae9e7",
+            "7a35b390c7965183e933f9a77787c7cb75420d7594d90d01826723f415edd623",
+            "ff7a74949416a72f7248a3f9d2b9dc5adb3e1c54704cd474f4a6858188be0bac",
+            "17ade559b7917868afa1da9bfef051a9d6fdcc9c589c28dff752627568aa0b0c",
+            "3ab718b850f8d46238db29ce4500b59410441466057ddaaeda40fb3494592867",
+            "5f4db6c1cc763a4ddf89bb4d92228d770619f54ef3b5a35611597473f79809a1",
+            "4ad83cf6e4bccf18e533d0e23761a50cb271a0b00a7fb3283c73d1dd7754785f",
+            "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
+            "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
+        ):
+            self.assertNotEqual(owner_module.TESTED_MODULE_SHA256, stale)
+
+    def test_phase65_module_repin_provenance_matches_the_pin(self) -> None:
+        document = (
+            owner_module.REPO_ROOT / "docs/evidence/v1.14-module-repin.md"
+        ).read_text(encoding="utf-8")
+        commit = re.search(r"^- source commit: `([0-9a-f]{40})`$", document, re.MULTILINE)
+        self.assertIsNotNone(commit, "provenance must record the exact source commit")
+        self.assertIn("- command: `/bin/bash checks/libretro-contract.sh --case sram`", document)
+        # This test is frozen to the superseded v1.14 literal: the frozen value
+        # records the superseded v1.14 pin, and
+        # test_phase72_module_repin_provenance_matches_the_pin ties the live pin
+        # to the Phase 72 re-pin record. It is not the sole live-pin reader; the
+        # smoke script's candidate-identity gate still reads the live pin. The
+        # frozen literal must be a full 64-hex value and appear as the exact
+        # module_sha256 field of the ARTIFACT-IDENTITY line, not merely as a
+        # substring of the document.
+        phase65 = "f50e3e6705527de84586ab29d54933923e4fb8365ba0be4ef0cb2b62d8e84bed"
+        self.assertRegex(phase65, r"^[0-9a-f]{64}$")
+        artifact_identity = re.search(r"^ARTIFACT-IDENTITY: .*$", document, re.MULTILINE)
+        self.assertIsNotNone(
+            artifact_identity, "provenance must record the ARTIFACT-IDENTITY line"
+        )
+        self.assertIn(
+            f"module_sha256={phase65}",
+            artifact_identity.group(0),
+        )
+        self.assertIn("package_manifest_sha256", document)
+        self.assertRegex(document, r"package_manifest_sha256`? \| `[0-9a-f]{64}`")
+        self.assertIn(
             "c434f9faf8a5279b46214224a0f75641689aeee1f5dffd3785857917184ae9e7", document
         )
-        # The live pin supersedes the Phase 62, Phase 57, Phase 52, Phase 48,
+        # The Phase 65 pin supersedes the Phase 62, Phase 57, Phase 52, Phase 48,
         # Phase 38, Phase 33, Phase 29, Phase 25 and Phase 19 hashes.
         for stale in (
             "c434f9faf8a5279b46214224a0f75641689aeee1f5dffd3785857917184ae9e7",
@@ -5570,7 +5627,7 @@ class OwnerSmokeBridgeTests(unittest.TestCase):
             "168e189c4e5800ebe95c3cb07e46041456c0df81255a9786398b20cf56f76221",
             "ee49f723c1f5d5a76cc4cf7205b17e8e3783fe80d6ef456d72962c0e92031d61",
         ):
-            self.assertNotEqual(owner_module.TESTED_MODULE_SHA256, stale)
+            self.assertNotEqual(phase65, stale)
 
     def test_private_handoff_is_record_bound_and_consumed_once(self) -> None:
         with tempfile.TemporaryDirectory(prefix="phase21-handoff-store-") as directory:

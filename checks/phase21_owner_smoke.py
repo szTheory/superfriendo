@@ -78,19 +78,20 @@ LOG_DRAIN_CONFIRMATION_RESERVE_SECONDS = 15.0
 CHILD_STOP_SECONDS = 3.0
 RETROARCH_BUNDLE_IDENTIFIERS = {"com.libretro.RetroArch", "com.libretro.dist.RetroArch"}
 RETROARCH_TEAM_IDENTIFIERS = {"UK699V5ZS8"}
-# The exact module identity recorded by the Phase 65 re-pin on the final v1.14
+# The exact module identity recorded by the Phase 72 re-pin on the final v1.16
 # tree. Provenance (source commit, build command, module and fixture hashes) is in
-# docs/evidence/v1.14-module-repin.md. The pinned tree folds in the Phase 63
-# general-DMA `$43n0` address-adjust decode correction and the Phase 64
-# field-by-field audit, test-pin sweep and record correction. A candidate that
-# does not carry this hash refuses with runtime.candidate-invalid before install,
-# spawn or any owner effect. The superseded Phase 62
+# docs/evidence/v1.16-module-repin.md. The pinned tree folds in the Phase 69
+# `superfriendo_read_observation` accessor change to c/facade/ and the consumed
+# public header. A candidate that does not carry this hash refuses with
+# runtime.candidate-invalid before install, spawn or any owner effect. The
+# superseded Phase 65 (f50e3e6705527de84586ab29d54933923e4fb8365ba0be4ef0cb2b62d8e84bed)
+# pin, the Phase 62
 # (c434f9faf8a5279b46214224a0f75641689aeee1f5dffd3785857917184ae9e7) pin and the
 # prior Phase 57 (7a35b390...), Phase 52 (ff7a7494...), Phase 48 (17ade559...),
 # Phase 38 (3ab718b8...), Phase 33 (5f4db6c1...), Phase 29 (4ad83cf6...),
 # Phase 25 (168e189c...) and Phase 19 (ee49f723...) pins are stale-hash refusal
 # controls in checks/phase21_transaction_test.py.
-TESTED_MODULE_SHA256 = "f50e3e6705527de84586ab29d54933923e4fb8365ba0be4ef0cb2b62d8e84bed"
+TESTED_MODULE_SHA256 = "9e3d3f4129fa3fa0a8c085d84dc064de927bf10c504f33a9057c6263c238a065"
 TESTED_MODULE_NAME = "superfriendo_libretro.dylib"
 # First-screen predicate. The model renders raw little-endian RGB565 (2 bytes
 # per pixel, 256x224, stride width*2). The backdrop is the guest WRAM shadow
