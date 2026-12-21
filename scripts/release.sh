@@ -80,7 +80,14 @@ fi
 case "$PLATFORM" in linux-x86_64|macos-arm64) ;; *) usage ;; esac
 
 if [ "$VERSION_SET" = 0 ]; then
-  if [ -n "${GITHUB_REF_NAME:-}" ]; then VERSION=$GITHUB_REF_NAME; else VERSION=0.0.0-local; fi
+  # GITHUB_REF_NAME is the tag name on a tag push (already a valid version) but `<PR#>/merge`
+  # on a pull_request event, which fails the version shape below and took the whole required
+  # lane down on every PR. Adopt it only when it already matches the shape; otherwise fall back
+  # to the local placeholder so the side-effect-free preflight runs on every event.
+  case "${GITHUB_REF_NAME:-}" in
+    ''|*[!0-9A-Za-z._-]*) VERSION=0.0.0-local ;;
+    *) VERSION=$GITHUB_REF_NAME ;;
+  esac
 fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z._-]*)
