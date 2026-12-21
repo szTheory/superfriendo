@@ -110,6 +110,31 @@ under `hardware_accuracy=model-not-qualified`. A run that passes with the flag h
 that the model produced non-zero samples of the expected size and timing, not that any
 sound is correct or audible on hardware.
 
+## Audio statistics (S0 opt-in)
+
+`--audio-stats` prints one observation line after `output_finish` succeeds and immediately
+before the three digest lines:
+
+```
+AUDIO-STATS frames=<F> dc_offset_milli=<D> clip_fraction_ppm=<C> nonuniform=<U> rms=<R> peak=<P>
+```
+
+`F` is the audio sample-frame count (`audio_bytes/4`). Every metric is integer-only, so the
+line is identical on every host:
+
+- `dc_offset_milli`: the mean of both channels times 1000, rounded half away from zero, carrying the sign of the sum.
+- `clip_fraction_ppm`: the count of rail samples (`INT16_MIN` or `INT16_MAX`) times 1000000 divided by the sample count, rounded half up.
+- `nonuniform`: the count of adjacent unequal sample pairs in stream order, carrying the previous sample across chunk boundaries.
+- `rms`: the nearest-integer root-mean-square of the sample values.
+- `peak`: the maximum absolute sample value, computed in 32-bit arithmetic so `INT16_MIN` is safe.
+
+A zero-length stream prints `frames=0` and all-zero metrics. The flag is rejected with
+`--parse-only`, `--sha256-selftest-only`, `--trace`, `--measure-throughput`,
+`--test-audio-mutation`, `--resume` and `--snapshot-at`. It is an observation of the
+model's audio stream, not a fidelity claim: the same bytes feed the audio digest and the
+`stream-export stats` exporter, and the line carries no hardware-accuracy, waveform or
+compatibility statement.
+
 ## Snapshot capture and resume (S0 only, experimental)
 
 `--snapshot-at N --snapshot-out FILE` (repeatable pairs, at most four) writes the

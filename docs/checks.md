@@ -105,7 +105,9 @@ cannot satisfy that authority boundary.
 The required `runner-output` row runs `/bin/bash checks/runner-output.sh` with a
 180-second timeout. It invokes the genuinely moved installed `superfriendo-run`, asserts
 the original S0 guest result, and checks the separate progress, raw video, raw
-audio and descriptor files. In the canonical run it reuses the relocation package
+audio and descriptor files. The happy path now runs with `--audio-stats` and compares
+the resulting `AUDIO-STATS` line byte-for-byte with `superfriendo-stream-export stats`
+on the same output directory. In the canonical run it reuses the relocation package
 and S0 fixture only when the receipt, source tree and producer rows identify that
 same run; standalone feedback prepares its own prerequisites. Its
 `/bin/bash checks/runner-output.sh --control` first passes the clean positive case,
@@ -135,7 +137,16 @@ against the moved package and feeds original alternating stereo samples through
 the production `expect_audio_chunk` and `expect_evaluate` functions. Equal-count
 silence, constant stuck samples, a missing chunk, malformed descriptors and
 payloads, count mismatches, repeated indexes and bounded counter-overflow cases
-must be detected by named assertions or refusal reasons. These synthetic signals
+must be detected by named assertions or refusal reasons. The row now covers 29 cases:
+the original 16 plus eight `audio-stats` cases (`changing`, `constant`, `silent`,
+`dc`, `clip-negative-rail`, `clip-positive-only`, `right-only-change`,
+`chunk-boundary`) and five per-kind wrong-literal controls (`wrong-dc-offset`,
+`wrong-clip-fraction`, `wrong-nonuniform`, `wrong-rms`, `wrong-peak`). Each case is
+fed as one chunk and as its declared chunks and must produce byte-identical
+`AUDIO-STATS` lines, so the observer prints a `1..29` plan. The `--selftest` branch
+also runs one mutant from `checks/audio-stats-mutants.tsv`
+(`clip-negative-rail-dropped`), built with `cc -std=c17 -O0 -Wall -Wextra -fwrapv`,
+and requires it to fail exactly `audio-stats.clip-negative-rail`. These synthetic signals
 test the observer only; they do not model machine audio, execute SPC700/DSP/IPL,
 or qualify waveform production. The S0 replay keeps its separate zero-stream
 (the silent diagnostic guests send no APU traffic; the non-silent tone guest is
