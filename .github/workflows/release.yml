@@ -58,7 +58,12 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -eu
-          remote=$(git ls-remote --tags origin "refs/tags/$TAG")
+          # A trailing glob is load-bearing: with an EXACT ref pattern, ls-remote omits the
+          # peeled `^{}` line, so an ANNOTATED tag resolves to its tag-object SHA and the
+          # moved-tag guard refuses a correct release (cost one full release run on
+          # v0.1.0-preview.11). The awk below still matches only the exact ref names, so
+          # extra glob matches are ignored.
+          remote=$(git ls-remote --tags origin "refs/tags/$TAG*")
           [ -n "$remote" ] || { echo "RELEASE: tag '$TAG' is not on origin" >&2; exit 1; }
           head=$(git rev-parse HEAD)
           tagged=$(printf '%s\n' "$remote" | awk -v ref="refs/tags/$TAG^{}" '$2 == ref { print $1 }')
@@ -231,7 +236,9 @@ jobs:
     name: Release gate (macos-arm64)
     needs: preflight
     runs-on: macos-15
-    timeout-minutes: 45
+    # 60, not 45: the gate re-runs the full required lane, and the two mutant rows
+    # each carry an 1800 s watchdog on the slower hosted macOS runner.
+    timeout-minutes: 60
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       PURITY_LLVM: /opt/homebrew/opt/llvm@21/bin
