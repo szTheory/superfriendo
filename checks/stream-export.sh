@@ -55,4 +55,13 @@ ASAN_OPTIONS=abort_on_error=1 "$BIN" ppm "$D/input" 1 "$D/frame.ppm" || exit 1
 ASAN_OPTIONS=abort_on_error=1 "$BIN" wav "$D/input" "$D/audio.wav" || exit 1
 cmp "$D/expected.ppm" "$D/frame.ppm" || { echo 'FAIL-REASON: stream-export.ppm-vector'; exit 1; }
 cmp "$D/expected.wav" "$D/audio.wav" || { echo 'FAIL-REASON: stream-export.wav-vector'; exit 1; }
+
+# Two stereo frames: L=-32768,R=+32767 then L=+4660,R=-4660 (both rails, a sign change, three unequal pairs).
+STATS_LINE=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" stats "$D/input" 2>&1) || {
+  echo 'FAIL-REASON: stream-export.stats-vector'; exit 1; }
+if [ "$STATS_LINE" != 'AUDIO-STATS frames=2 dc_offset_milli=-250 clip_fraction_ppm=500000 nonuniform=3 rms=23403 peak=32768' ]; then
+  printf 'stream-export stats: %s\n' "$STATS_LINE" >&2
+  echo 'FAIL-REASON: stream-export.stats-vector'
+  exit 1
+fi
 echo 'stream-export: PPM selection/conversion and WAV PCM vectors pass'

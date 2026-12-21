@@ -295,6 +295,19 @@ run_audio_controls() {
     fi
     printf 'S0-AUDIO-CONTROL %s ok reason=%s\n' "$mutation" "$reason"
   done
+
+  # The audio instrument must not be combinable with the silence-gate mutation: usage refusal, exit 2, no AUDIO-STATS line.
+  out=$(ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$PASS" --recording "$S0_DIR/frame-intervals.xkqr" \
+    --profile s0-ntsc-lorom --expect "$S0_DIR/frame-intervals.expect" \
+    --test-audio-mutation nonsilent --audio-stats 2>&1)
+  rc=$?
+  if [ "$rc" != 2 ] || ! printf '%s\n' "$out" | grep -q '^usage:' || \
+     printf '%s\n' "$out" | grep -q '^AUDIO-STATS '; then
+    printf '%s\n' "$out" >&2
+    echo 'FAIL-REASON: s0.assertions audio-stats plus mutation was not refused with usage exit 2'
+    return 1
+  fi
+  echo 'S0-AUDIO-CONTROL nonsilent-audio-stats-refused ok'
 }
 
 run_headless_video_guest() {  # NAME CONTENT VERDICT

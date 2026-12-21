@@ -32,6 +32,7 @@ LOG="$WORK/setup.log"
 S0_DIR="$CHECK_OUT/fixtures/s0"
 REPLAY="$CHECK_OUT/consumer-build/superfriendo-replay"
 RUNNER="$CHECK_OUT/prefix-moved/bin/superfriendo-run"
+EXPORT_BIN="$CHECK_OUT/consumer-build/superfriendo-stream-export"
 PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profile"
 PACKAGE_MANIFEST="$CHECK_OUT/prefix-moved/share/superfriendo/package.sha256"
 REUSE_CURRENT_PREREQUISITES=0
@@ -182,7 +183,7 @@ INSTALLED_PROFILE="$PROFILE"
 if [ -x "$RUNNER" ]; then
   run_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
     --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
-    --output-dir "$OUT" 2>&1)
+    --output-dir "$OUT" --audio-stats 2>&1)
   run_rc=$?
 else
   [ "$MODE" = --tdd ] || fail 'installed bin/superfriendo-run is missing from the moved prefix'
@@ -200,6 +201,23 @@ missing=''
 for name in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
   [ -s "$OUT/$name" ] || missing="$missing $name"
 done
+
+if [ -x "$RUNNER" ]; then
+  [ -x "$EXPORT_BIN" ] || fail 'build-tree superfriendo-stream-export is missing from the consumer build'
+fi
+if [ -x "$RUNNER" ] && [ "$guest_pass" = 1 ] && [ -z "$missing" ]; then
+  audio_lines=$(printf '%s\n' "$run_out" | grep -c '^AUDIO-STATS ' || true)
+  [ "$audio_lines" = 1 ] || fail "the installed runner printed $audio_lines AUDIO-STATS lines instead of exactly one"
+  AUDIO_STATS_LINE=$(printf '%s\n' "$run_out" | grep '^AUDIO-STATS ')
+  [ "$AUDIO_STATS_LINE" = 'AUDIO-STATS frames=149 dc_offset_milli=0 clip_fraction_ppm=0 nonuniform=0 rms=0 peak=0' ] || \
+    fail "the installed runner AUDIO-STATS line differs from the S0 frame-tap line: $AUDIO_STATS_LINE"
+  EXPORT_STATS_LINE=$(ASAN_OPTIONS=abort_on_error=1 "$EXPORT_BIN" stats "$OUT" 2>&1)
+  if [ "$EXPORT_STATS_LINE" != "$AUDIO_STATS_LINE" ]; then
+    printf 'runner AUDIO-STATS: %s\n' "$AUDIO_STATS_LINE" >&2
+    printf 'stream-export stats: %s\n' "$EXPORT_STATS_LINE" >&2
+    fail 'runner.output audio-stats line differs from stream-export stats'
+  fi
+fi
 
 if [ "$MODE" = --tdd ]; then
   printf 'TAP version 13\n1..1\n'
@@ -368,13 +386,17 @@ if [ "$MODE" = --selftest ]; then
   REPEAT_OUT="$RUN_BASE/repeat-output"
   repeat_out=$(ASAN_OPTIONS=abort_on_error=1 "$RUNNER" --content "$CONTENT" --recording "$RECORDING" \
     --expect "$EXPECTATION" --profile-record "$INSTALLED_PROFILE" --package-manifest "$PACKAGE_MANIFEST" \
-    --output-dir "$REPEAT_OUT" 2>&1)
+    --output-dir "$REPEAT_OUT" --audio-stats 2>&1)
   repeat_rc=$?
   [ "$repeat_rc" = 0 ] || fail 'fresh-directory repeat did not complete successfully'
   is_complete_output "$REPEAT_OUT" || fail 'fresh-directory repeat is missing a completion marker or stream'
   for file in progress.tsv video.raw audio.s16le streams.tsv run.manifest; do
     cmp -s "$OUT/$file" "$REPEAT_OUT/$file" || fail "$file differs in a fresh-directory repeat"
   done
+  repeat_audio_lines=$(printf '%s\n' "$repeat_out" | grep -c '^AUDIO-STATS ' || true)
+  [ "$repeat_audio_lines" = 1 ] || fail "the fresh-directory repeat printed $repeat_audio_lines AUDIO-STATS lines instead of exactly one"
+  [ "$(printf '%s\n' "$repeat_out" | grep '^AUDIO-STATS ')" = "$AUDIO_STATS_LINE" ] || \
+    fail 'the fresh-directory repeat AUDIO-STATS line differs from the first run'
 
   EXISTING_OUT="$RUN_BASE/existing-output"
   mkdir "$EXISTING_OUT" || fail 'could not create the existing-destination control'
