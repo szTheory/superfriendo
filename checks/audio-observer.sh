@@ -148,7 +148,20 @@ expected_cases() {
     'audio-observer.sample-total-overflow-refused' \
     'audio-observer.nonzero-total-overflow-refused' \
     'audio-observer.chunk-total-overflow-refused' \
-    'audio-observer.repeated-index-refused'
+    'audio-observer.repeated-index-refused' \
+    'audio-observer.audio-stats.changing' \
+    'audio-observer.audio-stats.constant' \
+    'audio-observer.audio-stats.silent' \
+    'audio-observer.audio-stats.dc' \
+    'audio-observer.audio-stats.clip-negative-rail' \
+    'audio-observer.audio-stats.clip-positive-only' \
+    'audio-observer.audio-stats.right-only-change' \
+    'audio-observer.audio-stats.chunk-boundary' \
+    'audio-observer.audio-stats.wrong-dc-offset' \
+    'audio-observer.audio-stats.wrong-clip-fraction' \
+    'audio-observer.audio-stats.wrong-nonuniform' \
+    'audio-observer.audio-stats.wrong-rms' \
+    'audio-observer.audio-stats.wrong-peak'
 }
 
 validate_observer_output() {
@@ -158,8 +171,8 @@ validate_observer_output() {
     print
   }')
   case_count=$(printf '%s\n' "$output" | awk '/^(ok|not ok) [0-9]+ - / { count += 1 } END { print count + 0 }')
-  if [ "$actual_cases" != "$(expected_cases)" ] || [ "$case_count" != 16 ] || \
-     ! printf '%s\n' "$output" | grep -Fqx '1..16' || printf '%s\n' "$output" | grep -q '^not ok '; then
+  if [ "$actual_cases" != "$(expected_cases)" ] || [ "$case_count" != 29 ] || \
+     ! printf '%s\n' "$output" | grep -Fqx '1..29' || printf '%s\n' "$output" | grep -q '^not ok '; then
     echo 'FAIL-REASON: audio.observer missing, extra, reordered or failing named signal case' >&2
     return 1
   fi

@@ -64,9 +64,10 @@ target_compile_options(superfriendo-stream-export PRIVATE -Wall -Wextra -fwrapv
 
 # Synthetic signal controls exercise the exact installed-consumer observer without
 # installing a second executable or introducing machine-side audio behavior.
-add_executable(superfriendo-audio-observer tests/audio-observer.c expect.c)
+add_executable(superfriendo-audio-observer tests/audio-observer.c expect.c audio_stats.c)
 target_include_directories(superfriendo-audio-observer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(superfriendo-audio-observer PRIVATE superfriendo::superfriendo)
+target_compile_definitions(superfriendo-audio-observer PRIVATE AUDIO_STATS_SELFTEST=1)
 target_compile_options(superfriendo-audio-observer PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
