@@ -4,8 +4,9 @@
 # tree is clean, cut the release automatically. No human trigger.
 #
 # Trigger: the "Superfriendo required checks" workflow completes successfully on main. The
-# release REQUEST is a committed docs/release-notes/v*.md whose tag does not exist yet, so this
-# is inert until a milestone close adds one. scripts/cut-release.sh refuses unless HEAD is
+# release REQUEST is a committed docs/release-notes/v*.md whose tag does not exist yet and
+# which sorts after the latest tag, so this is inert until a milestone close adds one.
+# scripts/cut-release.sh refuses unless HEAD is
 # origin/main, the tree is clean, and the required checks for that exact commit succeeded.
 #
 # A tag pushed with GITHUB_TOKEN does not start `push: tags`, so the script dispatches
