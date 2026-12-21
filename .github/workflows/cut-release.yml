@@ -1,0 +1,50 @@
+# .github/workflows/cut-release.yml - milestone-close release automation.
+#
+# Owner instruction 2026-12-21: at the end of every milestone, once main CI is green and the
+# tree is clean, cut the release automatically. No human trigger.
+#
+# Trigger: the "Superfriendo required checks" workflow completes successfully on main. The
+# release REQUEST is a committed docs/release-notes/v*.md whose tag does not exist yet, so this
+# is inert until a milestone close adds one. scripts/cut-release.sh refuses unless HEAD is
+# origin/main, the tree is clean, and the required checks for that exact commit succeeded.
+#
+# A tag pushed with GITHUB_TOKEN does not start `push: tags`, so the script dispatches
+# release.yml explicitly. The tag-triggered pipeline remains the only publisher, still gated on
+# vars.RELEASE_OWNER_APPROVED.
+name: Cut release on green main
+
+on:
+  workflow_run:
+    workflows: ["Superfriendo required checks"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+jobs:
+  cut-release:
+    name: Cut the next release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out main with tags
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cut the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: /bin/bash scripts/cut-release.sh

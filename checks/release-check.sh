@@ -29,6 +29,13 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$CONTROL" = 0 ]; then
+  # Regression guard: a pull_request event sets GITHUB_REF_NAME to '<PR#>/merge'. The preflight
+  # must fall back to the local placeholder instead of failing on that shape — it took the whole
+  # required lane down on every PR until 2026-12-21.
+  if ! GITHUB_REF_NAME='12/merge' /bin/bash "$ROOT/scripts/release.sh" --check >/dev/null 2>&1; then
+    echo 'FAIL-REASON: release.ref-name-fallback' >&2
+    exit 1
+  fi
   /bin/bash "$ROOT/scripts/release.sh" --check
   exit $?
 fi
