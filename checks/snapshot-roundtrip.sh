@@ -378,7 +378,8 @@ ctl_omitted_field() {
   bin="$PLANT/superfriendo-replay"
   # the consumer objects are the lane's own sanitized ones; only the core and facade are rebuilt from the copy
   clang -fsanitize=address,undefined "$PLANT/obj/sys.o" "$PLANT/obj/l0.o" "$PLANT/obj/facade.o" \
-    "$obj/replay.c.o" "$obj/recording.c.o" "$obj/sha256.c.o" "$obj/expect.c.o" -o "$bin" > "$PLANT/link.log" 2>&1 || {
+    "$obj/replay.c.o" "$obj/recording.c.o" "$obj/sha256.c.o" "$obj/expect.c.o" "$obj/audio_stats.c.o" \
+    -o "$bin" > "$PLANT/link.log" 2>&1 || {
       tail -n 12 "$PLANT/link.log" >&2; echo "FAIL-REASON: snapshot.control-build planted runner link failed"; exit 1; }
   cp "$CHECK_OUT/consumer-build/sha256.vectors" "$PLANT/" || exit 2
   d="$WORK/ctl-plant"
