@@ -209,8 +209,10 @@ static int read_streams(const input_paths *paths, uint64_t selected_index, int n
   if (!ok) return refuse("descriptor");
   if ((need_video && (!info->selected_seen || info->video_count == 0u)) ||
       info->audio_count == 0u || !info->audio_rate_seen) return refuse("missing-stream");
-  if (!file_size(paths->video, &video_size) || !file_size(paths->audio, &audio_size) ||
-      video_size != info->video_bytes || audio_size != info->audio_bytes) return refuse("file-length");
+  if (!file_size(paths->audio, &audio_size) || audio_size != info->audio_bytes)
+    return refuse("file-length");
+  if (need_video && (!file_size(paths->video, &video_size) || video_size != info->video_bytes))
+    return refuse("file-length");
   if (info->audio_bytes > UINT32_MAX - 36u || info->audio_rate > UINT32_MAX / 4u)
     return refuse("wav-size");
   return 0;

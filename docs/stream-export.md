@@ -30,7 +30,7 @@ sample bytes unchanged. Both commands refuse an existing output path; malformed
 headers and unsupported descriptors fail before any output file is created.
 
 `superfriendo-stream-export stats RUN_DIR` reads the same `streams.tsv` and
-`audio.s16le` with the same header, format, rate, contiguity and exact
+`audio.s16le` with the same header, format, rate, contiguity and audio
 file-length validation as `ppm`/`wav` (with no video file required), then prints
 only the `AUDIO-STATS` line. That line is byte-identical to the runner's line
 for the same directory, so the two printers share one formatter. It writes no
