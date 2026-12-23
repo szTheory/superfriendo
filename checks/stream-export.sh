@@ -64,4 +64,17 @@ if [ "$STATS_LINE" != 'AUDIO-STATS frames=2 dc_offset_milli=-250 clip_fraction_p
   echo 'FAIL-REASON: stream-export.stats-vector'
   exit 1
 fi
-echo 'stream-export: PPM selection/conversion and WAV PCM vectors pass'
+
+# WR-01/IN-03 pin: stats and wav read only the audio stream, so a run directory with no video.raw
+# must still produce the same line. A re-added unconditional video length check fails here.
+mkdir "$D/audio-only" || exit 2
+cp "$D/input/streams.tsv" "$D/audio-only/streams.tsv" || exit 2
+cp "$D/input/audio.s16le" "$D/audio-only/audio.s16le" || exit 2
+STATS_AUDIO_ONLY=$(ASAN_OPTIONS=abort_on_error=1 "$BIN" stats "$D/audio-only" 2>&1) || {
+  echo 'FAIL-REASON: stream-export.stats-audio-only'; exit 1; }
+if [ "$STATS_AUDIO_ONLY" != "$STATS_LINE" ]; then
+  printf 'stream-export stats (audio only): %s\n' "$STATS_AUDIO_ONLY" >&2
+  echo 'FAIL-REASON: stream-export.stats-audio-only'
+  exit 1
+fi
+echo 'stream-export: PPM selection/conversion, WAV PCM and audio-only stats vectors pass'
