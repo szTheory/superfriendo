@@ -228,6 +228,38 @@ static uint8_t *load_firstframe_image(const char *name, uint32_t *image_bytes) {
   return image;
 }
 
+/* The apu-mix fixtures live in their own directory (Phase 74, plan 74-01), so the S0, size, cartridge, DMA and
+ * first-frame loaders are unchanged. */
+static uint8_t *load_apumix_image(const char *name, uint32_t *image_bytes) {
+  const char *check_out = getenv("CHECK_OUT");
+  char path[1024];
+  FILE *fp;
+  long end;
+  uint8_t *image;
+  size_t got;
+  if (check_out == NULL || check_out[0] == '\0') check_out = "build/check/work";
+  if (check_out[0] == '/') snprintf(path, sizeof path, "%s/fixtures/apumix-source/run-a/%s", check_out, name);
+  else snprintf(path, sizeof path, "%s/%s/fixtures/apumix-source/run-a/%s", g_root, check_out, name);
+  fp = fopen(path, "rb");
+  if (fp == NULL) case_failf("cannot open generated apumix image %s", path);
+  if (fseek(fp, 0L, SEEK_END) != 0 || (end = ftell(fp)) <= 0L || fseek(fp, 0L, SEEK_SET) != 0) {
+    fclose(fp);
+    case_failf("cannot size generated apumix image %s", path);
+  }
+  image = (uint8_t *)malloc((size_t)end);
+  if (image == NULL) {
+    fclose(fp);
+    case_failf("allocation failed loading generated apumix image");
+  }
+  got = fread(image, 1u, (size_t)end, fp);
+  if (fclose(fp) != 0 || got != (size_t)end) {
+    free(image);
+    case_failf("short read of generated apumix image %s", path);
+  }
+  *image_bytes = (uint32_t)end;
+  return image;
+}
+
 /* ---- the checking read ---- */
 
 /* 0 when the pack satisfies the D-07 invariant, else a reason code:
@@ -5265,6 +5297,7 @@ static void case_s0_timeline_overflow(void) {
 #include "header_cases.h"
 #include "dma_cases.h"
 #include "firstframe_cases.h"
+#include "apu_mix_cases.h"
 #ifdef SUPERFRIENDO_BOOT_CASES
 #include "boot_cases.h"
 #include "boot_live_cases.h"
@@ -5398,6 +5431,8 @@ static const case_entry g_cases[] = {
     {"s0.audio-phase", case_s0_audio_phase},
     {"s0.audio-range", case_s0_audio_range},
     {"apu.ipl-upload-note", case_apu_ipl_upload_note},
+    {"apu.mix-dense", case_apu_mix_dense},
+    {"apu.mix-sparse", case_apu_mix_sparse},
     {"apu.negative-controls", case_apu_negative_controls},
     {"apu.silent-without-traffic", case_apu_silent_without_traffic},
     {"apu.port-mirror", case_apu_port_mirror},
