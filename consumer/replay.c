@@ -214,6 +214,7 @@ typedef struct output_context {
   int published[4];
   int fault_published;          /* a fault artifact was published: output_abort keeps the directory */
   int fault_stage_created[2];   /* fault.tsv.stage / fault-trace.tsv.stage exist and need unlinking */
+  int audio_only;               /* --audio-only: skip the video stream so a long audio capture fits the buffer cap */
   int resumed;                  /* resume mode: the manifest carries the resume keys (docs/runner.md) */
   char resume_snapshot_sha256[65];
   uint64_t resume_chunk_index;
@@ -1684,7 +1685,7 @@ static int usage(void) {
           "                       [--expect-refusal ID] [--vectors PATH] [--allow-nonsilent-audio]\n"
           "                       [--audio-stats]\n"
           "                       [--parse-only --recording PATH]\n"
-          "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
+          "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH] [--audio-only]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
           "                       [--trace FILE [--trace-cap N] [--trace-hash-every K]] (S0 only, trace-only mode)\n"
@@ -2145,7 +2146,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       sha256_update_u64le(&dig_video, vd.time_consumed);
       sha256_update(&dig_video, buf, needed);
       expect_video_frame(ex, video_frames, &vd, buf, needed);
-      if (output != NULL && output->enabled != 0 &&
+      if (output != NULL && output->enabled != 0 && output->audio_only == 0 &&
           !output_record_video(output, &p, video_frames, &vd, buf, needed)) {
         free(buf);
         (void)superfriendo_destroy(&m);
@@ -2772,6 +2773,7 @@ int main(int argc, char **argv) {
   int audio_mutation = AUDIO_MUTATION_NONE;
   int allow_nonsilent_audio = 0;
   int audio_stats = 0;
+  int audio_only = 0;
   audio_stats_accumulator audio_stats_acc;
   snap_options snap_opt;
   snap_resume resume_state;
@@ -2836,6 +2838,10 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[i], "--audio-stats") == 0) {
       audio_stats = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--audio-only") == 0) {
+      audio_only = 1;
       continue;
     }
     if (strcmp(argv[i], "--parse-only") == 0) {
@@ -2963,6 +2969,7 @@ int main(int argc, char **argv) {
   if ((output_directory == NULL) != (profile_record_path == NULL) ||
       (package_manifest_path != NULL && output_directory == NULL && measure_throughput == 0) ||
       (output_directory != NULL && want_refusal != NULL) ||
+      (audio_only != 0 && output_directory == NULL) ||
       (measure_throughput != 0 &&
        (package_manifest_path == NULL || output_directory != NULL || profile_record_path != NULL ||
         want_refusal != NULL || profile_given == 0 || expect_path == NULL))) return usage();
@@ -3181,6 +3188,7 @@ int main(int argc, char **argv) {
     output.resume_chunk_index = resume_state.chunk_index;
   }
   if (output_directory != NULL) {
+    output.audio_only = audio_only;
     strcpy(output.profile, g_rec.profile);
     strcpy(output.time_unit, g_rec.time_unit);
     output.requested_end = g_rec.end;
