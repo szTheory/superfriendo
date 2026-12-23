@@ -32,7 +32,11 @@ and keeps the contract sentences in `dsp.h`; rate conversion, if any host wants 
   `0x3FFF`). Bits 15..12 select the sample, bits 11..4 the interpolation phase. At `0x10000` the end flag sets ENDX;
   with the loop flag the voice continues at the loop address from DIR, without it the voice stops (env 0).
 - **Interpolation**: original cubic B-spline weights `w0..w3` for phase `f` (sum 2048, `superfriendo_core_dsp_kernel`), applied to
-  the newest four samples as `floor(sum/2048) * 2`. NOT the hardware gaussian table.
+  the newest four samples as `floor(sum/2048) * 2`. NOT the hardware gaussian table. The `dsp.interp-hf-response` case
+  characterizes the f=0 impulse response with a single-bin DFT at DC/1/4/8/12/15 kHz, giving 0/−0.056/−0.893/−3.524/−7.317/−9.385 dB.
+  The 16 kHz figure is a stated model rule and is NOT asserted: the exact phase-0 kernel gives 682/2048 = −9.551 dB, and the
+  locked prose −9.527 dB is not asserted. There is no 40 dB stopband and no Goertzel edge claim; the cubic B-spline and the
+  32 kHz rate are model conventions, not hardware defects.
 - **Noise** (NON bit): form unsigned word `u = lfsr << 1`; sample is `u` below `0x8000`, otherwise `u - 65536`.
   LFSR `(l >> 1) | (((l << 14) ^ (l << 13)) & 0x4000)`, seed `0x4000`.
 - **Envelope** (11-bit): ADSR (ADSR1 bit 7): attack rate `2*AR+1`, +32 (+1024 at rate 31) until `>= 0x7E0`, then decay;
