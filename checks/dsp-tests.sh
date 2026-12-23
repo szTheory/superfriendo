@@ -5,7 +5,7 @@
 # independently from docs/apu/source-map.md; older model regressions use docs/apu/dsp-model.md. No other emulator
 # output is used. Builds c/apu/dsp.c sanitized (ASan + UBSan), checks exact CASE inventory, and classifies failures.
 # Usage: dsp-tests.sh [--control]. Exit 0 pass, 1 failure, 2 environment.
-#   --control  isolated BRR, envelope and signed-voice assertion plants plus the dropped-case inventory control are checked separately.
+#   --control  isolated BRR, envelope, signed-voice and interp-hf assertion plants plus the dropped-case inventory control are checked separately.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -101,6 +101,9 @@ named_failure_control envelope-source-oracle gain-source-events 'FAIL gain-sourc
 build "$D/signed-voice-planted" -DSUPERFRIENDO_DSP_PLANT_SIGNED_VOICE || exit 1
 run "$D/signed-voice-planted" "$D/expected"
 named_failure_control signed-voice-oracle signed-voice-output 'FAIL signed-voice-output: negative OUTX byte (255 vs 254)'
+build "$D/interp-hf-planted" -DSUPERFRIENDO_DSP_PLANT_INTERP_HF || exit 1
+run "$D/interp-hf-planted" "$D/expected"
+named_failure_control interp-hf-oracle interp-hf-response 'FAIL interp-hf-response: k=8 magnitude (21840 vs 21841)'
 awk 'NR == 1 { next } { print }' "$D/expected" > "$D/short"
 run "$BIN" "$D/short"
 want dropped-case dsp.inventory
