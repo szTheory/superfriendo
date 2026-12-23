@@ -257,6 +257,61 @@ static void t_kernel(void) {
   end("kernel");
 }
 
+static void t_interp_hf_response(void) {
+  /* The f=0 cubic B-spline kernel is a 32-point (32 kHz sample-rate) impulse response whose only nonzero taps are
+     the four phase-0 weights 341, 1365, 342, 0; every later tap is zero. A single-bin DFT of that vector at
+     k = 0,1,4,8,12,15 (DC and 1/4/8/12/15 kHz on the 32 kHz grid) characterizes the passband rolloff. The integer
+     Q15 cos/sin table is round(32768*cos(2*pi*k*n/32)) / round(32768*sin(2*pi*k*n/32)) for the three nonzero taps.
+     With sum(taps) = 2048 mapped to magnitude 32768, magnitude = sqrt(real^2 + imag^2) / 2048; the nearest integers
+     are 32768/32558/29567/21840/14112/11122, i.e. 0/-0.056/-0.893/-3.524/-7.317/-9.385 dB. The 16 kHz (k=16) figure
+     682/2048 = -9.551 dB is a stated model rule and is NOT asserted here. */
+  static const int32_t k_bin[6] = { 0, 1, 4, 8, 12, 15 };
+  static const int32_t cos_q15[6][3] = {
+    { 32768,  32768,  32768 },  /* k=0  */
+    { 32768,  32138,  30274 },  /* k=1  */
+    { 32768,  23170,      0 },  /* k=4  */
+    { 32768,      0, -32768 },  /* k=8  */
+    { 32768, -23170,      0 },  /* k=12 */
+    { 32768, -32138,  30274 }   /* k=15 */
+  };
+  static const int32_t sin_q15[6][3] = {
+    {     0,      0,      0 },  /* k=0  */
+    {     0,   6393,  12540 },  /* k=1  */
+    {     0,  23170,  32768 },  /* k=4  */
+    {     0,  32768,      0 },  /* k=8  */
+    {     0,  23170, -32768 },  /* k=12 */
+    {     0,   6393, -12540 }   /* k=15 */
+  };
+  static const int32_t expected_mag[6] = { 32768, 32558, 29567, 21840, 14112, 11122 };
+  int32_t taps[32];
+  uint32_t i, n;
+  begin();
+  /* The 32-point f=0 tap vector: the four B-spline weights, then zeros. */
+  for (n = 0; n < 32u; n++) taps[n] = 0;
+  for (n = 0; n < 4u; n++) taps[n] = superfriendo_core_dsp_kernel(0, n);
+  for (i = 0; i < 6u; i++) {
+    int64_t real_q15 = 0, imag_q15 = 0, mag2, lo, hi;
+    int64_t expected_m = expected_mag[i];
+    char what[32];
+#ifdef SUPERFRIENDO_DSP_PLANT_INTERP_HF
+    if (k_bin[i] == 8) expected_m = 21841; /* flipped expected magnitude for checks/dsp-tests.sh --control */
+#endif
+    /* taps[3..31] are zero, so the DFT sum runs over the three nonzero taps. */
+    for (n = 0; n < 3u; n++) {
+      real_q15 += (int64_t)taps[n] * cos_q15[i][n];
+      imag_q15 -= (int64_t)taps[n] * sin_q15[i][n];
+    }
+    mag2 = real_q15 * real_q15 + imag_q15 * imag_q15;
+    /* Assert a half-unit magnitude bound without a sqrt: magnitude in [M-0.5, M+0.5) is
+       mag2 in [(2M-1)^2 * 1024^2, (2M+1)^2 * 1024^2) because 2048 = 2*1024. */
+    lo = (2 * expected_m - 1) * (2 * expected_m - 1) * 1048576;
+    hi = (2 * expected_m + 1) * (2 * expected_m + 1) * 1048576;
+    (void)snprintf(what, sizeof what, "k=%d magnitude", (int)k_bin[i]);
+    check("interp-hf-response", mag2 >= lo && mag2 < hi, what, (long)expected_mag[i], (long)expected_m);
+  }
+  end("interp-hf-response");
+}
+
 static void t_voice_output(void) {
   uint32_t i;
   static const int32_t want_l[] = { 0, 0, 0, 0, 0, 0, 1346, 6721, 8064, 8064 };
@@ -812,6 +867,7 @@ int main(void) {
   t_brr_source_filter_history();
   t_brr_filters();
   t_kernel();
+  t_interp_hf_response();
   t_voice_output();
   t_adsr();
   t_adsr_source_events();
