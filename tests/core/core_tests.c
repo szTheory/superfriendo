@@ -5433,6 +5433,8 @@ static const case_entry g_cases[] = {
     {"apu.ipl-upload-note", case_apu_ipl_upload_note},
     {"apu.mix-dense", case_apu_mix_dense},
     {"apu.mix-sparse", case_apu_mix_sparse},
+    {"apu.mvol-dense", case_apu_mvol_dense},
+    {"apu.mvol-sparse", case_apu_mvol_sparse},
     {"apu.negative-controls", case_apu_negative_controls},
     {"apu.silent-without-traffic", case_apu_silent_without_traffic},
     {"apu.port-mirror", case_apu_port_mirror},

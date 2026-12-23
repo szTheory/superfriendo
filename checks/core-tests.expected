@@ -2,6 +2,10 @@
 # Compared with the executed names by checks/core-tests.sh; a case is added here in the commit that adds it.
 apu.catch-up-boundary
 apu.ipl-upload-note
+apu.mix-dense
+apu.mix-sparse
+apu.mvol-dense
+apu.mvol-sparse
 apu.negative-controls
 apu.port-mirror
 apu.silent-without-traffic

@@ -197,3 +197,85 @@ static void case_apu_mix_sparse(void) {
   free(image);
   printf("APU mix-sparse window=0..0,2669,13335,16002 v_on=4,6 sum=16128 master=16002\n");
 }
+
+/* apu.mvol-dense (AUD-03): set MVOL L/R directly on the snapshotted DSP and pin the documented
+ * floor(32767*MVOL/128) table for the dense base (the clamped sum 32,767): 0/255/16,383/32,511. The exact slope
+ * 32,511 - 16,383 = 16,128 = 63*256 is the discriminator; the widened (unclamped-sum) counterfactual is
+ * floor(116932*127/128) - floor(116932*64/128) = 57,552 and is explicitly rejected along with 0. The negative-rail
+ * table (base -32,768) is 0/-256/-16,384/-32,512 and is exact under both floor and truncation, so the real floor pin
+ * is a single voice VOL $80 (signed -128) at MVOL 127: floor(-28,448*127/128) = -28,226 (truncation gives -28,225). */
+static void case_apu_mvol_dense(void) {
+  static const uint8_t k_mvol[4] = {0u, 1u, 64u, 127u};
+  static const int32_t k_dense[4] = {0, 255, 16383, 32511};
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_apumix_image("apumix-dense.sfc", &image_bytes);
+  superfriendo_core_snes *snes = apu_mix_power_on_image(image, image_bytes);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t i, v;
+
+  apu_mix_ready(snes);
+  CHECK(s->wram[0x16u] == 1u);
+  apu_mix_check_echo_off(snes);
+
+  for (i = 0u; i < 4u; i++) {
+    apu_mix_mvol(snes, k_mvol[i], k_mvol[i]);
+    apu_mix_step(snes, 1u);
+    if (s->snes_dsp.out_l != k_dense[i] || s->snes_dsp.out_r != k_dense[i])
+      case_failf("MVOL %u expected %d, got %d/%d", (unsigned)k_mvol[i], (int)k_dense[i], (int)s->snes_dsp.out_l,
+                 (int)s->snes_dsp.out_r);
+  }
+  CHECK(k_dense[3] - k_dense[2] == 16128);
+  CHECK(63 * 256 == 16128);
+  CHECK(apu_mix_floor_div128(116932 * 127) - apu_mix_floor_div128(116932 * 64) == 57552);
+  CHECK(k_dense[3] - k_dense[2] != 57552);
+  CHECK(k_dense[3] - k_dense[2] != 0);
+
+  /* Negative-rail table (stated model rule; does not discriminate floor from truncation). */
+  CHECK(apu_mix_floor_div128(-32768 * 0) == 0);
+  CHECK(apu_mix_floor_div128(-32768 * 1) == -256);
+  CHECK(apu_mix_floor_div128(-32768 * 64) == -16384);
+  CHECK(apu_mix_floor_div128(-32768 * 127) == -32512);
+
+  /* Negative-rail floor pin: voice 0 only at VOL L $80 (signed -128), MVOL L 127. */
+  for (v = 0u; v < 8u; v++) superfriendo_core_dsp_write(&s->snes_dsp, v * 16u + 0u, 0u);
+  superfriendo_core_dsp_write(&s->snes_dsp, 0x00u, 0x80u);
+  apu_mix_mvol(snes, 127u, 127u);
+  apu_mix_step(snes, 1u);
+  CHECK(s->snes_dsp.out_l == -28226);
+  CHECK(s->snes_dsp.out_l != -28225);
+
+  free(snes);
+  free(image);
+  printf("APU mvol-dense table=0,255,16383,32511 slope=16128 widened=57552 rejected vol80=-28226\n");
+}
+
+/* apu.mvol-sparse (AUD-03): the sparse base is 16,128 (voices 4 and 6 only), so the documented
+ * floor(16128*MVOL/128) table is 0/126/8,064/16,002 and the exact slope 16,002 - 8,064 = 7,938 = 63*126. */
+static void case_apu_mvol_sparse(void) {
+  static const uint8_t k_mvol[4] = {0u, 1u, 64u, 127u};
+  static const int32_t k_sparse[4] = {0, 126, 8064, 16002};
+  uint32_t image_bytes = 0u;
+  uint8_t *image = load_apumix_image("apumix-sparse.sfc", &image_bytes);
+  superfriendo_core_snes *snes = apu_mix_power_on_image(image, image_bytes);
+  superfriendo_core_sys *s = &snes->state;
+  uint32_t i;
+
+  apu_mix_ready(snes);
+  CHECK(s->wram[0x16u] == 1u);
+  apu_mix_check_echo_off(snes);
+
+  for (i = 0u; i < 4u; i++) {
+    apu_mix_mvol(snes, k_mvol[i], k_mvol[i]);
+    apu_mix_step(snes, 1u);
+    if (s->snes_dsp.out_l != k_sparse[i] || s->snes_dsp.out_r != k_sparse[i])
+      case_failf("MVOL %u expected %d, got %d/%d", (unsigned)k_mvol[i], (int)k_sparse[i], (int)s->snes_dsp.out_l,
+                 (int)s->snes_dsp.out_r);
+  }
+  CHECK(k_sparse[3] - k_sparse[2] == 7938);
+  CHECK(63 * 126 == 7938);
+  CHECK(k_sparse[3] - k_sparse[2] != 0);
+
+  free(snes);
+  free(image);
+  printf("APU mvol-sparse table=0,126,8064,16002 slope=7938 rejected\n");
+}
