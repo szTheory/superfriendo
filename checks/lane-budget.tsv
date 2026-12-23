@@ -201,3 +201,8 @@ plan	idle_s	loaded_s
 # lanes; this is the only Phase 65 edit touching a Phase 63-covered file, and the row lands before the
 # re-verification so the regenerated report cannot re-stale.
 65	150	240
+# Phase 74 (audio fixtures + clamp + isolation): required lane 150 s idle / 240 s loaded (the unchanged phase budget, not
+# raised). Plan 74-01 adds one producer row (apumix-source: the fixture build plus three runner AUDIO-STATS observations);
+# the phase also adds four core cases and one dsp-tests case, estimated +20-40 s. The measured close is recorded in
+# 74-01-SUMMARY.md; the budget is rebalanced only above 60 s and the ceiling is not raised.
+74-01	150	240
