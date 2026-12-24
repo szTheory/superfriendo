@@ -102,7 +102,7 @@ static void case_apu_mix_dense(void) {
   /* Calls 1-6 are silent: five key-on-delay samples plus the phase-0 first sample whose newest-tap weight is 0. */
   for (v = 0u; v < 6u; v++) CHECK(out_l[v] == 0 && out_r[v] == 0);
   /* Calls 7-8 are the interpolation ramp; the dense master clamps at call 8. */
-  CHECK(out_l[6] == 19365 && out_r[6] == 19365); /* pos 1: contributions sum 19,676 -> floor(19676*127/128) */
+  CHECK(out_l[6] == 19365 && out_r[6] == 19365); /* pos 1: contributions sum 19,518 -> floor(19518*127/128) = 19,365 */
   CHECK(out_l[7] == 32511 && out_r[7] == 32511); /* pos 2: the running sum already clamps at 32,767 */
   CHECK(out_l[6] > 0 && out_l[7] > out_l[6]);
   /* Call 9 is the first fully steady sample; a tenth step repeats it. */
