@@ -206,3 +206,8 @@ plan	idle_s	loaded_s
 # the phase also adds four core cases and one dsp-tests case, estimated +20-40 s. The measured close is recorded in
 # 74-01-SUMMARY.md; the budget is rebalanced only above 60 s and the ceiling is not raised.
 74-01	150	240
+# Phase 75 (claim, conditional stall fix and close-out): required lane 150 s idle / 240 s loaded (the unchanged
+# phase budget, not raised). Plan 75-01 adds the L0 claim apu-attribution-001 and its regenerated report; the
+# required lane gains no new row, so the cost is the claim gates and the full lane run. An overage is recorded in
+# 75-01-SUMMARY.md and the ceiling is not raised.
+75-01	150	240
