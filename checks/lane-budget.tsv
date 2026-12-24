@@ -211,3 +211,7 @@ plan	idle_s	loaded_s
 # required lane gains no new row, so the cost is the claim gates and the full lane run. An overage is recorded in
 # 75-01-SUMMARY.md and the ceiling is not raised.
 75-01	150	240
+# Phase 75 plan 75-04 (preview.12 preparation and freeze): required lane 150 s idle / 240 s loaded (the unchanged
+# phase budget, not raised). The plan adds no check row; the cost is the seven-name build out of tree and the full
+# lane run. An overage is recorded in 75-04-SUMMARY.md, not raised.
+75-04	150	240
