@@ -44,6 +44,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The checkout intentionally persists no credentials; configure the git credential helper from
+      # GH_TOKEN so cut-release.sh's `git push refs/tags/...` can authenticate (contents: write).
+      - name: Authenticate git for the tag push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh auth setup-git
+
       - name: Cut the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
