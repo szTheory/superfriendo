@@ -16,7 +16,9 @@
  */
 #include "apu_mix_probe.h"
 
-#define APUMIX_CPX_OFFSET 0x4bu /* the guest's CPX #blob_bytes immediate (two bytes) in every apumix image */
+#define APUMIX_CPX_OFFSET 0x4bu /* the guest's CPX #blob_bytes immediate (two bytes) in every apumix image; must equal
+                                 * guest_cpx_immediate_offset in fixtures/apu-mix/apu-mix.spec, so a spec edit that moves
+                                 * the CPX immediate must update this constant */
 
 static superfriendo_core_snes *apu_mix_power_on_image(uint8_t *image, uint32_t image_bytes) {
   superfriendo_core_snes *snes = (superfriendo_core_snes *)calloc(1u, sizeof(superfriendo_core_snes));
