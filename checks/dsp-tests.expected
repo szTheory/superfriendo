@@ -5,6 +5,7 @@ brr-source-range-edges
 brr-source-filter-history
 brr-filters
 kernel
+interp-hf-response
 voice-output
 adsr
 adsr-source-events

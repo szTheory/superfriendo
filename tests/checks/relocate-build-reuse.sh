@@ -22,7 +22,7 @@ case "$1" in
     : > "$build/CMakeCache.txt"
     : > "$build/compile_commands.json"
     for file in "$src"/consumer/replay.c "$src"/consumer/recording.c "$src"/consumer/sha256.c \
-      "$src"/consumer/expect.c "$src"/consumer/tests/contract.c "$src"/replay.c \
+      "$src"/consumer/expect.c "$src"/consumer/audio_stats.c "$src"/consumer/tests/contract.c "$src"/replay.c \
       "$src"/recording.c "$src"/sha256.c "$src"/expect.c "$src"/tests/contract.c; do
       [ -f "$file" ] || continue
       printf '{"directory":"%s","command":"clang -fsanitize=address,undefined -fno-sanitize-recover=all -c %s","file":"%s"}\n' \
@@ -68,6 +68,7 @@ mkdir -p "$T/other-source/consumer/tests"
 : > "$T/other-source/consumer/recording.c"
 : > "$T/other-source/consumer/sha256.c"
 : > "$T/other-source/consumer/expect.c"
+: > "$T/other-source/consumer/audio_stats.c"
 : > "$T/other-source/consumer/tests/contract.c"
 run_case different-source 'run1 tree1' run1 tree1 "$T/other-source"
 run_case poison-probe 'run1 tree1' run1 tree1 "$ROOT" ON

@@ -439,7 +439,7 @@ build_planted() {  # build_planted NAME : a runner from a temp copy of consumer/
       -fsanitize=address,undefined -fno-sanitize-recover=all -std=c17 -Wall -Wextra -fwrapv \
       -o "$d/obj/replay.o" -c "$d/consumer/replay.c" > "$d/compile.log" 2>&1 &&
     /usr/bin/cc -fsanitize=address,undefined -fno-sanitize-recover=all "$d/obj/replay.o" "$obj/recording.c.o" "$obj/sha256.c.o" \
-      "$obj/expect.c.o" -o "$d/superfriendo-replay" "$CHECK_OUT/prefix-moved/lib/libsuperfriendo.a" > "$d/link.log" 2>&1 &&
+      "$obj/expect.c.o" "$obj/audio_stats.c.o" -o "$d/superfriendo-replay" "$CHECK_OUT/prefix-moved/lib/libsuperfriendo.a" > "$d/link.log" 2>&1 &&
     cp "$CHECK_OUT/consumer-build/sha256.vectors" "$d/"
   ) || { tail -n 8 "$d/compile.log" "$d/link.log" 2>/dev/null >&2; echo "FAIL-REASON: trace.control-build the $name runner failed to build"; return 1; }
 }

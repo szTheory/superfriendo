@@ -3,6 +3,7 @@
  * seam used by superfriendo-replay; they do not model or claim machine audio production.
  */
 #include "expect.h"
+#include "audio_stats.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -319,6 +320,7 @@ int main(int argc, char **argv) {
   (void)test_nonzero_total_overflow();
   (void)test_chunk_total_overflow();
   (void)test_repeated_index_refused();
+  (void)audio_stats_selftest(report_test);
   printf("1..%u\n", test_number);
   return failed_tests == 0u ? 0 : 1;
 }

@@ -28,9 +28,13 @@
  * detail goes to stderr and never names a path. This is observation evidence, not a compatibility,
  * accuracy or timing claim.
  *
- * Usage: superfriendo-observe --content PATH [--frames N] [--profile ID] [--self-test]
+ * Usage: superfriendo-observe --content PATH [--frames N] [--sample-pc N] [--profile ID] [--self-test]
  *   --content PATH  the content image to load and observe (required unless --self-test).
  *   --frames N      completed frames to advance through; default 1500, 0..1000000.
+ *   --sample-pc N   optional; print the lazy header frame/pc/pbr/halt then one tab-separated row per
+ *                   completed frame whose 0-based ordinal is a multiple of N (decimal 1..1000000;
+ *                   absent = off). The header prints only when the first row does, so a refused load
+ *                   still prints nothing on stdout; the six-key record still prints last.
  *   --profile ID    optional; default s0-ntsc-lorom.
  *   --self-test     run the classifier self-test and exit; the same self-test also runs at every start.
  * Exit: 0 a record line was printed; 1 a refused load or a facade failure; 2 usage or a read failure.
@@ -52,6 +56,7 @@
 #define OBSERVE_ADVANCE_UNITS 1364u
 #define OBSERVE_DEFAULT_FRAMES 1500ul
 #define OBSERVE_MAX_FRAMES 1000000ul
+#define OBSERVE_MAX_SAMPLE_PC 1000000ul
 #define OBSERVE_SEED 0x0123456789abcdefull
 /* A frame is 1364 * 262 master clocks, so 264 advance calls of OBSERVE_ADVANCE_UNITS cover one frame
  * boundary with slack; used only to bound the loop when no frame ever completes. */
@@ -70,7 +75,7 @@ static void observe_free(void *ctx, void *ptr, uint32_t bytes) {
 
 static int usage(const char *message) {
   fprintf(stderr, "superfriendo-observe: %s\n", message);
-  fprintf(stderr, "usage: superfriendo-observe --content PATH [--frames N] [--profile ID] [--self-test]\n");
+  fprintf(stderr, "usage: superfriendo-observe --content PATH [--frames N] [--sample-pc N] [--profile ID] [--self-test]\n");
   return 2;
 }
 
@@ -363,6 +368,8 @@ int main(int argc, char **argv) {
   const char *content = NULL;
   const char *profile = "s0-ntsc-lorom";
   unsigned long frames = OBSERVE_DEFAULT_FRAMES;
+  unsigned long sample_pc = 0ul;
+  int sample_header_printed = 0;
   int self_test = 0;
   uint8_t *bytes = NULL;
   uint32_t size = 0u;
@@ -404,6 +411,9 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--frames") == 0) {
       if (i + 1 >= argc || !parse_count(argv[++i], OBSERVE_MAX_FRAMES, &frames))
         return usage("--frames needs a count in 0..1000000");
+    } else if (strcmp(argv[i], "--sample-pc") == 0) {
+      if (i + 1 >= argc || !parse_count(argv[++i], OBSERVE_MAX_SAMPLE_PC, &sample_pc) || sample_pc == 0ul)
+        return usage("--sample-pc needs a count in 1..1000000");
     } else if (strcmp(argv[i], "--profile") == 0) {
       if (i + 1 >= argc) return usage("--profile needs an id");
       profile = argv[++i];
@@ -481,6 +491,18 @@ int main(int argc, char **argv) {
       free(video);
       (void)superfriendo_destroy(&machine);
       return 1;
+    }
+
+    /* Sampled pc/pbr/halt mode (Phase 73; STALL-01): print the lazy header once, then one row for
+     * every completed frame whose 0-based ordinal is a multiple of --sample-pc N. The header prints
+     * only when the first row does, so a refused load still prints nothing on stdout. */
+    if (sample_pc != 0ul && ((progress.frames - 1u) % (uint64_t)sample_pc) == 0u) {
+      if (sample_header_printed == 0) {
+        fputs("frame\tpc\tpbr\thalt\n", stdout);
+        sample_header_printed = 1;
+      }
+      printf("%" PRIu64 "\t0x%04x\t0x%02x\t%u\n", progress.frames - 1u, (unsigned)obs.pc, (unsigned)obs.pbr,
+             (unsigned)obs.halt);
     }
 
     status = superfriendo_read_video(machine, &vd, NULL, 0u, &needed);

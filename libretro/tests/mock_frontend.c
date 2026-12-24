@@ -41,7 +41,10 @@
 #define MOCK_INPUT_WRONG UINT32_C(0x0a50)
 #define MOCK_RUN_CLOCKS UINT64_C(357368)
 #define MOCK_REPORT_BYTES 16u
-#define MOCK_LOG_BYTES 131072u
+/* The audio-isolation case accepts up to 600 runs and each run logs input, progress, guest, video and audio
+ * (~700 bytes), so the buffer must hold the whole maximum accepted run (600 * ~700 = ~420 KiB). The 131072
+ * that sufficed for the 121-frame live boot overflows at ~187 runs, which would fail the dense isolation. */
+#define MOCK_LOG_BYTES 524288u
 #define MOCK_SYNTH_AUDIO_FRAMES (MOCK_AUDIO_MAX_FRAMES * 2u + 16u)
 #define MOCK_CALLBACK_TRACE_CAPACITY 1024u
 /* Save-state parity case: the superfriendo-save-v1 size and header field offsets (c/core/snap.inc), four
@@ -631,6 +634,18 @@ static void mock_boot_video(const void *data, unsigned width, unsigned height, s
   for (y = 0u; y < MOCK_HEIGHT; ++y)
     memcpy(&g_boot.xrgb[frame][(size_t)y * MOCK_WIDTH],
            (const uint8_t *)data + (size_t)y * pitch, MOCK_XRGB_STRIDE);
+  g_mock.video_calls++;
+}
+
+/* Audio-isolation video callback (AUD-04): the isolation case asserts audio and descriptors only, so this
+ * accepts any number of real frames (no BOOT_CAPTURE_FRAMES bound) and stores nothing. The geometry must
+ * still be the exact module output, so a wrong frame is a callback error rather than a silent drop. */
+static void mock_isolation_video(const void *data, unsigned width, unsigned height, size_t pitch) {
+  trace_callback(MOCK_CALLBACK_VIDEO);
+  if (data == NULL || width != MOCK_WIDTH || height != MOCK_HEIGHT || pitch != MOCK_XRGB_STRIDE) {
+    g_mock.callback_errors++;
+    return;
+  }
   g_mock.video_calls++;
 }
 
@@ -4089,6 +4104,134 @@ cleanup:
   return result;
 }
 
+/* Strict full-consumption decimal parse: digits only, no sign, no trailing garbage, bounded by
+ * [minimum, maximum]. Mirrors the module's audio-run grammar so a malformed control is rejected here. */
+static int parse_decimal_u32(const char *text, unsigned long minimum, unsigned long maximum, uint32_t *out) {
+  char *end = NULL;
+  unsigned long value;
+  if (text == NULL || text[0] < '0' || text[0] > '9') return 0;
+  errno = 0;
+  value = strtoul(text, &end, 10);
+  if (errno != 0 || end == text || *end != '\0') return 0;
+  if (value < minimum || value > maximum) return 0;
+  *out = (uint32_t)value;
+  return 1;
+}
+
+/* Validate the audio-isolation export at path: a regular 0600 non-symlink file owned by this process with
+ * one link, sized exactly EXPECTED_SAMPLES*4 bytes, no <path>.tmp.<pid> remnant, the module offered exactly
+ * EXPECTED_SAMPLES stereo frames, and zero callback errors or log overflow. A wrong size reports SIZE; the
+ * delivery bit is set for any counter mismatch. */
+static uint32_t check_audio_isolation_export(const char *path, uint32_t expected_samples, int *assertions_ran) {
+  uint32_t bits = 0u;
+  struct stat info;
+  size_t expected = (size_t)expected_samples * 4u;
+  char temp_path[4096];
+  int written;
+  *assertions_ran = 1;
+  if (lstat(path, &info) != 0) {
+    bits |= BOOT_AUDIO_EXPORT_CHECK_PRESENCE;
+  } else {
+    if (!S_ISREG(info.st_mode) || S_ISLNK(info.st_mode) || info.st_uid != getuid() ||
+        info.st_nlink != 1 || (info.st_mode & (mode_t)0777) != (mode_t)0600)
+      bits |= BOOT_AUDIO_EXPORT_CHECK_SHAPE;
+    if (info.st_size < 0 || (size_t)info.st_size != expected) bits |= BOOT_AUDIO_EXPORT_CHECK_SIZE;
+  }
+  written = snprintf(temp_path, sizeof temp_path, "%s.tmp.%ld", path, (long)getpid());
+  if (written < 0 || (size_t)written >= sizeof temp_path) bits |= BOOT_AUDIO_EXPORT_CHECK_TEMP;
+  else if (lstat(temp_path, &info) == 0) bits |= BOOT_AUDIO_EXPORT_CHECK_TEMP;
+  if (g_boot.audio_offered_frames != (uint64_t)expected_samples || g_boot.callback_errors != 0u ||
+      g_mock.callback_errors != 0u || g_mock.log_overflow != 0u)
+    bits |= BOOT_AUDIO_EXPORT_CHECK_DELIVERY;
+  return bits;
+}
+
+/* --case audio-isolation MODULE FAULT_MODULE CONTENT AUDIO_PATH RUNS EXPECTED_SAMPLES: the parameterized
+ * 32 kHz isolation case (AUD-04). It sets SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE/_RUNS, runs exactly RUNS
+ * retro_run calls with input mask 0 through a no-capture video callback, and asserts the raw S16LE export's
+ * shape, exact size, delivery and descriptor without loading any boot expectation, so the dense 241-run
+ * isolation and the 7-run boot validity call share one code path.
+ *
+ * Frame-boundary model: whole retro_run calls stop at 98,801 + k*357,368 clocks, so 240 calls yield 127,405
+ * samples (385 short of the runner's locked 127,790-sample prefix). The dense isolation therefore passes 241
+ * runs (85,867,121 clocks -> 127,937 samples, 511,748 bytes) and the evidence plan compares the runner's
+ * 511,160-byte prefix. The runner itself stays N=240 / 127,790. */
+static int run_audio_isolation_case(const char *module_path, const char *fault_path,
+                                    const char *content_path, const char *audio_path,
+                                    const char *runs_text, const char *samples_text) {
+  void *module = NULL;
+  void *fault_module = NULL;
+  mock_api api;
+  struct retro_game_info game = {0};
+  struct retro_system_av_info av = {0};
+  size_t content_size = 0u;
+  uint32_t runs = 0u;
+  uint32_t expected_samples = 0u;
+  uint32_t run;
+  uint32_t bits;
+  char line[96];
+  int assertions_ran = 0;
+  int written;
+  int result = 1;
+  g_case_mode = 1u;
+  if (!parse_decimal_u32(runs_text, 1ul, 600ul, &runs) ||
+      !parse_decimal_u32(samples_text, 1ul, (unsigned long)BOOT_AUDIO_MAX_FRAMES, &expected_samples))
+    goto setup;
+  reset_mock_state(0u);
+  reset_boot_capture();
+  if (!boot_export_prepare_path(audio_path)) goto setup;
+  if (!load_bytes(content_path, g_content, sizeof g_content, &content_size) || content_size == 0u ||
+      content_size > (size_t)UINT32_MAX) goto setup;
+  g_content_size = content_size;
+  module = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+  fault_module = dlopen(fault_path, RTLD_NOW | RTLD_LOCAL);
+  if (module == NULL || fault_module == NULL || !load_api(module, &api) ||
+      api.api_version() != RETRO_API_VERSION) goto setup;
+  if (setenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE", audio_path, 1) != 0 ||
+      setenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS", runs_text, 1) != 0) goto setup;
+  if (!boot_begin_session(&api, &game, 0u)) {
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+    (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
+    goto setup;
+  }
+  api.set_video_refresh(mock_isolation_video);
+  for (run = 0u; run < runs; ++run) run_mock(&api);
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_S16LE");
+  (void)unsetenv("SUPERFRIENDO_LIBRETRO_AUDIO_EXPORT_RUNS");
+  api.unload_game();
+  bits = check_audio_isolation_export(audio_path, expected_samples, &assertions_ran);
+  if (bits != 0u || assertions_ran == 0) goto evidence;
+  api.get_system_av_info(&av);
+  if (av.timing.sample_rate != (double)SUPERFRIENDO_S0_AUDIO_RATE_HZ) goto evidence;
+  written = snprintf(line, sizeof line, "superfriendo:audio-export capped runs=%" PRIu32 "\n", runs);
+  if (written < 0 || (size_t)written >= sizeof line || sram_refusal_log_count(line) != 1) goto evidence;
+  if (sram_refusal_log_count("superfriendo:error code=audio-export") != 0) goto evidence;
+  written = snprintf(line, sizeof line, "superfriendo:audio run=1 format=1 channels=2 rate=%u ",
+                     SUPERFRIENDO_S0_AUDIO_RATE_HZ);
+  if (written < 0 || (size_t)written >= sizeof line || strstr(g_mock.logs, line) == NULL) goto evidence;
+  written = snprintf(line, sizeof line, "superfriendo:audio run=%" PRIu32 " format=1 channels=2 rate=%u ",
+                     runs, SUPERFRIENDO_S0_AUDIO_RATE_HZ);
+  if (written < 0 || (size_t)written >= sizeof line || strstr(g_mock.logs, line) == NULL) goto evidence;
+  printf("ok 1 - libretro.audio-isolation\n");
+  result = 0;
+  goto cleanup;
+evidence:
+  fprintf(stderr, "FAIL-REASON: libretro.audio-isolation\n");
+  result = 1;
+  goto cleanup;
+setup:
+  fprintf(stderr, "FAIL-REASON: libretro.audio-isolation-setup\n");
+  result = 2;
+cleanup:
+  if (module != NULL) {
+    mock_api cleanup_api;
+    if (load_api(module, &cleanup_api)) cleanup_api.deinit();
+    (void)dlclose(module);
+  }
+  if (fault_module != NULL) (void)dlclose(fault_module);
+  return result;
+}
+
 typedef enum boot_audio_export_control {
   BOOT_AUDIO_EXPORT_MISSING = 0,
   BOOT_AUDIO_EXPORT_SHORT = 1,
@@ -5577,6 +5720,8 @@ int main(int argc, char **argv) {
     return run_boot_audio_export_case(argv[3], argv[4], argv[5], argv[6]);
   if (argc == 8 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-audio-export-control") == 0)
     return run_boot_audio_export_control(argv[3], argv[4], argv[5], argv[6], argv[7]);
+  if (argc == 9 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "audio-isolation") == 0)
+    return run_audio_isolation_case(argv[3], argv[4], argv[5], argv[6], argv[7], argv[8]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-fault-line") == 0)
     return run_boot_fault_line_case(argv[3], argv[4], argv[5]);
   if (argc == 6 && strcmp(argv[1], "--case") == 0 && strcmp(argv[2], "boot-fault-absence") == 0)
@@ -5597,7 +5742,7 @@ int main(int argc, char **argv) {
     return run_output_control(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[5], "--wrong-mask") == 0) wrong_mask = 1u;
   else if (argc != 5) {
-    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live|boot-live-control|boot-live-control-control MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session|live-colour|live-motion|live-tone | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-save-state-tone MODULE FAULT_MODULE CONTENT | --case boot-save-state-tone-control MODULE FAULT_MODULE CONTENT state|audio|reload | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
+    fprintf(stderr, "usage: superfriendo_libretro_mock MODULE CONTENT HEADLESS_DIR OUTPUT_DIR [--wrong-mask] | --case lifecycle|outputs|boot|boot-tile16|boot-mosaic|boot-live|boot-live-control|boot-live-control-control MODULE FAULT_MODULE CONTENT | --case boot-control MODULE FAULT_MODULE CONTENT guest|status|video|input|audio|refused-load|refused-load-session|live-colour|live-motion|live-tone | --case boot-export MODULE FAULT_MODULE CONTENT EXPORT_PATH REFUSED_PATH | --case boot-export-at MODULE FAULT_MODULE CONTENT EXPORT_PREFIX ORDINALS | --case boot-export-at-control MODULE FAULT_MODULE CONTENT EXPORT_PREFIX missing|unreached|malformed|refused-relative|refused-repo|refused-symlink|short|format | --case boot-audio-export MODULE FAULT_MODULE CONTENT AUDIO_PATH | --case boot-audio-export-control MODULE FAULT_MODULE CONTENT AUDIO_PATH missing|short|format|refused|cap|reject | --case audio-isolation MODULE FAULT_MODULE CONTENT AUDIO_PATH RUNS EXPECTED_SAMPLES | --case boot-fault-line MODULE FAULT_MODULE CONTENT | --case boot-fault-absence MODULE FAULT_MODULE CONTENT | --case boot-unset-identity MODULE FAULT_MODULE CONTENT SCRATCH_DIR | --case boot-save-state MODULE FAULT_MODULE CONTENT | --case boot-save-state-control MODULE FAULT_MODULE CONTENT size|roundtrip|battery|refusal|no-session | --case boot-save-state-tone MODULE FAULT_MODULE CONTENT | --case boot-save-state-tone-control MODULE FAULT_MODULE CONTENT state|audio|reload | --case boot-export-control MODULE FAULT_MODULE CONTENT EXPORT_PATH missing|short|format|vacuous|refused | --case sram MODULE FAULT_MODULE ROM_ONLY SRAM_PASS SRAM_FAIL | --control swapped-color|wrong-format MODULE\n");
     return 2;
   }
   expected_mask = wrong_mask != 0u ? MOCK_INPUT_WRONG : MOCK_INPUT_PASS;

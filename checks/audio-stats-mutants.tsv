@@ -1,0 +1,6 @@
+# checks/audio-stats-mutants.tsv - the audio-stats mutant table of checks/audio-observer.sh (plan 73-03). NOT rows of
+# checks/mutants.tsv: that table covers c/** only (ruling DEV2-M7). Columns, TAB separated: id, old text, new text,
+# scenarios expected to fail (comma separated). Each old text occurs exactly once in consumer/audio_stats.c (else the
+# sweep stops with ENV, exit 2). Each mutant is a one-line edit of a temp copy; the sweep requires it to fail EXACTLY the
+# declared scenarios, no more and no fewer. Hand-derived from the source and the 13-case list BEFORE the first sweep.
+clip-negative-rail-dropped	v == INT16_MIN || v == INT16_MAX	v == INT16_MAX	audio-stats.clip-negative-rail

@@ -34,6 +34,20 @@
  * without the flag a non-zero S0 sample byte is still refused. It relaxes one observation check for a
  * named diagnostic guest; it is not a hardware, audio-fidelity or compatibility claim.
  *
+ * --audio-stats (Phase 73, AUD-01) is an opt-in observation of the model audio stream: after a
+ * successful --output-dir run it prints one `AUDIO-STATS` line (frames, dc_offset_milli,
+ * clip_fraction_ppm, nonuniform, rms, peak) immediately before the digest lines, computed by the
+ * shared consumer/audio_stats helper. It changes no existing mode's output, is refused with
+ * --parse-only, --sha256-selftest-only, --trace, --measure-throughput, --test-audio-mutation,
+ * --snapshot-at and --resume, and is a measurement of the model stream, not a fidelity claim.
+ *
+ * --audio-only (Phase 74) is an --output-dir output-shape option: it still reads every video
+ * frame for the video digest and any video expectations, but records no video stream, so
+ * video.raw stays 0 bytes and streams.tsv carries no video rows. progress.tsv, audio.s16le, the
+ * digests and the semantic verdict are unchanged. It needs --output-dir (with --profile-record)
+ * and exists so a long audio capture fits the per-stream output buffer; it is not a fidelity or
+ * compatibility claim.
+ *
  * The recording is parsed HERE (consumer/recording.c); the core only receives (port, state, at).
  * Each replay is create -> load(seed from the recording) -> run -> destroy with no carried state.
  * L0 keeps its four-tick loop. S0 advances at most one candidate scanline at a time based on the
@@ -72,6 +86,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "audio_stats.h"
 #include "expect.h"
 #include "recording.h"
 #include "replay_grid.h"
@@ -206,6 +221,7 @@ typedef struct output_context {
   int published[4];
   int fault_published;          /* a fault artifact was published: output_abort keeps the directory */
   int fault_stage_created[2];   /* fault.tsv.stage / fault-trace.tsv.stage exist and need unlinking */
+  int audio_only;               /* --audio-only: skip the video stream so a long audio capture fits the buffer cap */
   int resumed;                  /* resume mode: the manifest carries the resume keys (docs/runner.md) */
   char resume_snapshot_sha256[65];
   uint64_t resume_chunk_index;
@@ -1674,8 +1690,9 @@ static int usage(void) {
   fprintf(stderr,
           "usage: superfriendo-run|superfriendo-replay --content PATH --recording PATH [--profile ID] [--expect PATH]\n"
           "                       [--expect-refusal ID] [--vectors PATH] [--allow-nonsilent-audio]\n"
+          "                       [--audio-stats]\n"
           "                       [--parse-only --recording PATH]\n"
-          "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH]]\n"
+          "                       [--output-dir DIR --profile-record PATH [--package-manifest PATH] [--audio-only]]\n"
           "                       [--measure-throughput --package-manifest PATH]\n"
           "                       [--snapshot-at N|end --snapshot-out FILE]... [--resume FILE]\n"
           "                       [--trace FILE [--trace-cap N] [--trace-hash-every K]] (S0 only, trace-only mode)\n"
@@ -1890,8 +1907,9 @@ static int snap_hook(const superfriendo_machine *m, snap_options *opt, uint64_t 
 
 static int run(const rec_recording *rec, const uint8_t *content, uint32_t content_size, expect *ex,
                int judge, int audio_mutation, int allow_nonsilent_audio, output_context *output,
-               int measure_throughput, replay_metrics *metrics, uint64_t *elapsed_ns,
-               char replay_digests[3][65], snap_options *snap, const snap_resume *resume) {
+               audio_stats_accumulator *audio_stats, int measure_throughput, replay_metrics *metrics,
+               uint64_t *elapsed_ns, char replay_digests[3][65], snap_options *snap,
+               const snap_resume *resume) {
   counting cnt = {0u, 0u, 0u, -1};
   superfriendo_allocator alloc;
   superfriendo_machine *m = NULL;
@@ -2135,7 +2153,7 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
       sha256_update_u64le(&dig_video, vd.time_consumed);
       sha256_update(&dig_video, buf, needed);
       expect_video_frame(ex, video_frames, &vd, buf, needed);
-      if (output != NULL && output->enabled != 0 &&
+      if (output != NULL && output->enabled != 0 && output->audio_only == 0 &&
           !output_record_video(output, &p, video_frames, &vd, buf, needed)) {
         free(buf);
         (void)superfriendo_destroy(&m);
@@ -2337,6 +2355,15 @@ static int run(const rec_recording *rec, const uint8_t *content, uint32_t conten
         printf("OUTPUT-TEST zero-length audio append accepted bytes=0 samples=0 data=NULL\n");
       }
 #endif
+      if (audio_stats != NULL) {
+        const char *stats_reason = audio_stats_update(audio_stats, buf, observed_bytes);
+        if (stats_reason != NULL) {
+          free(buf);
+          (void)superfriendo_destroy(&m);
+          printf("FAIL-REASON: %s\n", stats_reason);
+          return 1;
+        }
+      }
       if (output != NULL && output->enabled != 0 &&
           !output_record_audio(output, &p, audio_chunks, &ad, audio_data, observed_bytes)) {
         free(buf);
@@ -2752,6 +2779,9 @@ int main(int argc, char **argv) {
   int s0 = 0;
   int audio_mutation = AUDIO_MUTATION_NONE;
   int allow_nonsilent_audio = 0;
+  int audio_stats = 0;
+  int audio_only = 0;
+  audio_stats_accumulator audio_stats_acc;
   snap_options snap_opt;
   snap_resume resume_state;
   trace_options trace_opt;
@@ -2811,6 +2841,14 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[i], "--allow-nonsilent-audio") == 0) {
       allow_nonsilent_audio = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--audio-stats") == 0) {
+      audio_stats = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--audio-only") == 0) {
+      audio_only = 1;
       continue;
     }
     if (strcmp(argv[i], "--parse-only") == 0) {
@@ -2919,6 +2957,10 @@ int main(int argc, char **argv) {
 #endif
 
   trace_active = trace_opt.path != NULL;
+  if (audio_stats != 0 &&
+      (parse_only != 0 || selftest_only != 0 || trace_active != 0 || measure_throughput != 0 ||
+       audio_mutation != AUDIO_MUTATION_NONE || snap_opt.count != 0u || snap_opt.resume_path != NULL))
+    return usage();
   if (trace_active != 0 && snap_opt.resume_path != NULL) {
     printf("REFUSED: trace.resume\n");
     return 2;
@@ -2934,6 +2976,7 @@ int main(int argc, char **argv) {
   if ((output_directory == NULL) != (profile_record_path == NULL) ||
       (package_manifest_path != NULL && output_directory == NULL && measure_throughput == 0) ||
       (output_directory != NULL && want_refusal != NULL) ||
+      (audio_only != 0 && output_directory == NULL) ||
       (measure_throughput != 0 &&
        (package_manifest_path == NULL || output_directory != NULL || profile_record_path != NULL ||
         want_refusal != NULL || profile_given == 0 || expect_path == NULL))) return usage();
@@ -3152,6 +3195,7 @@ int main(int argc, char **argv) {
     output.resume_chunk_index = resume_state.chunk_index;
   }
   if (output_directory != NULL) {
+    output.audio_only = audio_only;
     strcpy(output.profile, g_rec.profile);
     strcpy(output.time_unit, g_rec.time_unit);
     output.requested_end = g_rec.end;
@@ -3180,9 +3224,11 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (audio_stats != 0) audio_stats_init(&audio_stats_acc);
   rc = run(&g_rec, content, (uint32_t)content_len, &g_exp, expect_path != NULL, audio_mutation,
-           allow_nonsilent_audio, &output, measure_throughput, &metrics, &elapsed_ns, replay_digests,
-           snap_active != 0 ? &snap_opt : NULL, resume_active != 0 ? &resume_state : NULL);
+           allow_nonsilent_audio, &output, audio_stats != 0 ? &audio_stats_acc : NULL, measure_throughput,
+           &metrics, &elapsed_ns, replay_digests, snap_active != 0 ? &snap_opt : NULL,
+           resume_active != 0 ? &resume_state : NULL);
   free(content);
   free(resume_state.bytes);
   if (rc != 0) {
@@ -3199,6 +3245,15 @@ int main(int argc, char **argv) {
       return 1;
     }
     output_dispose(&output);
+  }
+  if (audio_stats != 0) {
+    char line[256];
+    int n = audio_stats_format(&audio_stats_acc, line, sizeof line);
+    if (n < 0 || n >= (int)sizeof line) {
+      printf("FAIL-REASON: audio-stats.range\n");
+      return 1;
+    }
+    printf("%s\n", line);
   }
   if (measure_throughput != 0) {
     uint64_t rate = 0u;

@@ -79,13 +79,17 @@ current_row_pass() {
 
 sanitized_translation_unit() {
   local compile_db=$1 source=$2
+  # found < 1: the source must be compiled at least once (audio_stats.c is compiled into both
+  # superfriendo-replay and superfriendo-stream-export, so it has two entries); every entry that
+  # exists must carry non-recovering ASan+UBSan (bad). A missing source or any unsanitized entry
+  # still fails.
   awk -v wanted="$source" '
     /"command":/ { command = $0 }
     /"file":/ && index($0, wanted) {
       found++
       if (command !~ /-fsanitize=address,undefined/ || command !~ /-fno-sanitize-recover=all/) bad = 1
     }
-    END { if (found != 1 || bad) exit 1 }
+    END { if (found < 1 || bad) exit 1 }
   ' "$compile_db"
 }
 
@@ -142,7 +146,7 @@ fi
 echo "build-relocate: library configure SUPERFRIENDO_SANITIZE=ON -DSUPERFRIENDO_POISON_PROBE=$PROBE SUPERFRIENDO_CORE_IMPL=$IMPL"
 step san-configure relocate.build cmake -S "$SRC" -B "$SAN_BUILD" -DSUPERFRIENDO_SANITIZE=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_FLAGS="$PMFLAGS" -DSUPERFRIENDO_POISON_PROBE="$PROBE" -DSUPERFRIENDO_CORE_IMPL="$IMPL" -DSUPERFRIENDO_BUILD_ID="$CHECK_BUILD_ID"
 step san-build relocate.build cmake --build "$SAN_BUILD"
-for source in replay.c recording.c sha256.c expect.c; do
+for source in replay.c recording.c sha256.c expect.c audio_stats.c; do
   if ! sanitized_translation_unit "$SAN_BUILD/compile_commands.json" "$SRC/consumer/$source"; then
     echo "FAIL-REASON: relocate.sanitizer-runner $source was not compiled with non-recovering ASan+UBSan"
     exit 1
@@ -183,7 +187,7 @@ case "$LOC" in
      exit 1 ;;
 esac
 step consumer-build relocate.build cmake --build "$W/consumer-build"
-for source in tests/contract.c replay.c stream_export.c admission.c observe.c; do
+for source in tests/contract.c replay.c stream_export.c admission.c observe.c audio_stats.c; do
   if ! sanitized_translation_unit "$W/consumer-build/compile_commands.json" "$SRC/consumer/$source"; then
     echo "FAIL-REASON: relocate.sanitizer-consumer $source was not compiled with non-recovering ASan+UBSan"
     exit 1

@@ -6,6 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
 cd "$ROOT" || exit 2
 SCOPE_RECORD=docs/decisions/phase7-audio-scope.md
 PROFILE=profiles/s0-ntsc-lorom.profile
+MUTANTS_TSV=checks/audio-stats-mutants.tsv
 
 scope_record_error() {
   printf 'FAIL-REASON: audio.scope-owner %s\n' "$1" >&2
@@ -148,7 +149,20 @@ expected_cases() {
     'audio-observer.sample-total-overflow-refused' \
     'audio-observer.nonzero-total-overflow-refused' \
     'audio-observer.chunk-total-overflow-refused' \
-    'audio-observer.repeated-index-refused'
+    'audio-observer.repeated-index-refused' \
+    'audio-observer.audio-stats.changing' \
+    'audio-observer.audio-stats.constant' \
+    'audio-observer.audio-stats.silent' \
+    'audio-observer.audio-stats.dc' \
+    'audio-observer.audio-stats.clip-negative-rail' \
+    'audio-observer.audio-stats.clip-positive-only' \
+    'audio-observer.audio-stats.right-only-change' \
+    'audio-observer.audio-stats.chunk-boundary' \
+    'audio-observer.audio-stats.wrong-dc-offset' \
+    'audio-observer.audio-stats.wrong-clip-fraction' \
+    'audio-observer.audio-stats.wrong-nonuniform' \
+    'audio-observer.audio-stats.wrong-rms' \
+    'audio-observer.audio-stats.wrong-peak'
 }
 
 validate_observer_output() {
@@ -158,8 +172,8 @@ validate_observer_output() {
     print
   }')
   case_count=$(printf '%s\n' "$output" | awk '/^(ok|not ok) [0-9]+ - / { count += 1 } END { print count + 0 }')
-  if [ "$actual_cases" != "$(expected_cases)" ] || [ "$case_count" != 16 ] || \
-     ! printf '%s\n' "$output" | grep -Fqx '1..16' || printf '%s\n' "$output" | grep -q '^not ok '; then
+  if [ "$actual_cases" != "$(expected_cases)" ] || [ "$case_count" != 29 ] || \
+     ! printf '%s\n' "$output" | grep -Fqx '1..29' || printf '%s\n' "$output" | grep -q '^not ok '; then
     echo 'FAIL-REASON: audio.observer missing, extra, reordered or failing named signal case' >&2
     return 1
   fi
@@ -222,6 +236,120 @@ scope_record_controls() {
   return 0
 }
 
+# ---- audio-stats mutant sweep (one row of checks/audio-stats-mutants.tsv, built plain in a temp directory) ----
+known_audio_stats_scenarios() {
+  printf '%s\n' \
+    'audio-stats.changing' \
+    'audio-stats.constant' \
+    'audio-stats.silent' \
+    'audio-stats.dc' \
+    'audio-stats.clip-negative-rail' \
+    'audio-stats.clip-positive-only' \
+    'audio-stats.right-only-change' \
+    'audio-stats.chunk-boundary' \
+    'audio-stats.wrong-dc-offset' \
+    'audio-stats.wrong-clip-fraction' \
+    'audio-stats.wrong-nonuniform' \
+    'audio-stats.wrong-rms' \
+    'audio-stats.wrong-peak'
+}
+
+count_occurrences() {  # count_occurrences FILE TEXT : exact, literal
+  awk -v old="$2" 'BEGIN { n = 0 } { s = $0; while ((i = index(s, old)) > 0) { n++; s = substr(s, i + length(old)) } } END { print n }' "$1"
+}
+
+apply_edit() {  # apply_edit FILE OLD NEW : exactly one occurrence of OLD else ENV; the file must change
+  local n
+  n=$(count_occurrences "$1" "$2") || exit 2
+  [ "$n" = 1 ] || { echo "ENV: edit text found $n times in ${1##*/} (the source drifted): $2" >&2; exit 2; }
+  awk -v old="$2" -v new="$3" '{ i = index($0, old); if (i > 0) print substr($0, 1, i - 1) new substr($0, i + length(old)); else print $0 }' "$1" > "$1.new" || exit 2
+  if cmp -s "$1" "$1.new"; then rm -f "$1.new"; return 1; fi
+  mv "$1.new" "$1" || exit 2
+}
+
+sorted_set() {  # sorted_set LIST : a comma or space separated list as one sorted, space separated line
+  printf '%s\n' "$1" | tr ', ' '\n\n' | grep -v '^$' | sort | tr '\n' ' '
+}
+
+mutant_sweep() {
+  local data_rows row id old new want n scenario clean_out clean_rc mut_out mut_rc fails got want_names prefixed
+  VARROOT=$(mktemp -d "${TMPDIR:-/tmp}/superfriendo-audio-mutants.XXXXXX") || return 2
+  trap 'rm -rf "$VARROOT"' EXIT
+
+  data_rows=$(awk -F '\t' 'BEGIN { n = 0 } /^#/ { next } /^[[:space:]]*$/ { next } { n++ } END { print n + 0 }' "$MUTANTS_TSV") || return 2
+  [ "$data_rows" = 1 ] || {
+    echo "ENV: $MUTANTS_TSV must hold exactly one data row (found $data_rows)" >&2
+    return 2
+  }
+  row=$(awk -F '\t' '/^#/ { next } /^[[:space:]]*$/ { next } { print; exit }' "$MUTANTS_TSV") || return 2
+  IFS=$'\t' read -r id old new want <<< "$row"
+  [ -n "$id" ] && [ -n "$old" ] && [ -n "$new" ] && [ -n "$want" ] || {
+    echo 'ENV: the audio-stats mutant row needs four non-empty TAB-separated fields' >&2
+    return 2
+  }
+  [ "$old" != "$new" ] || { echo 'ENV: the audio-stats mutant old and new text are identical' >&2; return 2; }
+  n=$(count_occurrences consumer/audio_stats.c "$old") || return 2
+  [ "$n" = 1 ] || {
+    echo "ENV: the audio-stats mutant old text occurs $n times in consumer/audio_stats.c (expected exactly 1)" >&2
+    return 2
+  }
+  for scenario in $(printf '%s\n' "$want" | tr ',' ' '); do
+    known_audio_stats_scenarios | grep -Fqx "$scenario" || {
+      echo "ENV: the audio-stats mutant declares an unknown scenario: $scenario" >&2
+      return 2
+    }
+  done
+
+  mkdir -p "$VARROOT/clean" "$VARROOT/mut" || return 2
+  cp consumer/audio_stats.c consumer/audio_stats.h "$VARROOT/clean/" || return 2
+  cp consumer/tests/audio-stats-selftest.c "$VARROOT/clean/" || return 2
+  cp consumer/audio_stats.c consumer/audio_stats.h "$VARROOT/mut/" || return 2
+  cp consumer/tests/audio-stats-selftest.c "$VARROOT/mut/" || return 2
+
+  /usr/bin/cc -std=c17 -O0 -Wall -Wextra -fwrapv -DAUDIO_STATS_SELFTEST -I"$VARROOT/clean" \
+    -o "$VARROOT/clean/driver" "$VARROOT/clean/audio-stats-selftest.c" "$VARROOT/clean/audio_stats.c" \
+    > "$VARROOT/clean-build.log" 2>&1 || {
+      tail -n 10 "$VARROOT/clean-build.log" >&2
+      echo 'FAIL-REASON: audio.observer.mutant-build the clean audio-stats driver does not compile' >&2
+      return 1
+    }
+  clean_out=$("$VARROOT/clean/driver" 2>&1); clean_rc=$?
+  if [ "$clean_rc" != 0 ] || ! printf '%s\n' "$clean_out" | grep -Fqx '1..13' || \
+     printf '%s\n' "$clean_out" | grep -q '^not ok '; then
+    printf '%s\n' "$clean_out" >&2
+    echo 'FAIL-REASON: audio.observer.mutant-build the clean audio-stats driver did not pass 13/13' >&2
+    return 1
+  fi
+
+  apply_edit "$VARROOT/mut/audio_stats.c" "$old" "$new" || {
+    echo 'FAIL-REASON: audio.observer.mutant-misapplied the edit did not change consumer/audio_stats.c' >&2
+    return 1
+  }
+  /usr/bin/cc -std=c17 -O0 -Wall -Wextra -fwrapv -DAUDIO_STATS_SELFTEST -I"$VARROOT/mut" \
+    -o "$VARROOT/mut/driver" "$VARROOT/mut/audio-stats-selftest.c" "$VARROOT/mut/audio_stats.c" \
+    > "$VARROOT/mut-build.log" 2>&1 || {
+      tail -n 10 "$VARROOT/mut-build.log" >&2
+      echo 'FAIL-REASON: audio.observer.mutant-build the mutant audio-stats driver does not compile' >&2
+      return 1
+    }
+  mut_out=$("$VARROOT/mut/driver" 2>&1); mut_rc=$?
+  [ "$mut_rc" = 1 ] || {
+    printf '%s\n' "$mut_out" >&2
+    echo "FAIL-REASON: audio.observer.mutant-mismatch mutant $id exited $mut_rc instead of 1" >&2
+    return 1
+  }
+  fails=$(printf '%s\n' "$mut_out" | awk '/^not ok [0-9]+ - / { sub(/^not ok [0-9]+ - /, ""); print }')
+  got=$(sorted_set "$fails")
+  prefixed=$(printf '%s\n' "$want" | tr ',' '\n' | sed '/^$/d; s/^/audio-observer./')
+  want_names=$(sorted_set "$prefixed")
+  if [ "$got" != "$want_names" ]; then
+    echo "FAIL-REASON: audio.observer.mutant-mismatch mutant $id failed '$got' but declared '$want_names'" >&2
+    return 1
+  fi
+  echo "audio-observer: mutant $id failed exactly $want"
+  return 0
+}
+
 prepare_observer || exit $?
 
 if [ "$MODE" = --selftest ]; then
@@ -238,6 +366,7 @@ if [ "$MODE" = --selftest ]; then
   }
   echo 'audio-observer: evaluator-bypass control detected as expected'
   scope_record_controls || exit $?
+  mutant_sweep || exit $?
   echo 'audio-observer: original synthetic signals passed through the production observer; machine audio is untested'
   exit 0
 fi

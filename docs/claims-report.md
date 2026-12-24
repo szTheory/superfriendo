@@ -8,6 +8,25 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 
 ## Claims
 
+### apu-attribution-001
+- status: current
+- profile: diagnostic-only
+- rung: L0 (diagnostic)
+- statement: the model reports the Anomie/fullsnes 16-bit saturating voice adder before MVOL, the cubic B-spline and host resampling as model conventions, with four mix/MVOL cases and dsp.interp-hf-response
+- evidence: core-tests (inventory rung L0), dsp-tests (inventory rung L0), apumix-source (inventory rung L0), audio-observer (inventory rung L0), apu04-native-rate (inventory rung L0), audio-claim-ipl (inventory rung L0)
+- not tested (11):
+  - hardware DSP fidelity: no console DSP measurement is used; every expected value is hand-derived from docs/apu/dsp-model.md and docs/apu/source-map.md.
+  - console DAC and analog path: the 16-bit mix, the 32 kHz sample rate and the output level are model values; no DAC, analog filter or amplifier behaviour is measured or claimed.
+  - mix level as a documented model rule: the 0/1/64/127 points pin floor(32767*MVOL/128) at 0/255/16383/32511 for the dense guest and 0/126/8064/16002 for the sparse guest, the slopes are 16128 and 7938 counts per 63 steps, the widened 57552 counterfactual is explicitly rejected, and the full 0..127 table is a stated rule; no linearity claim is made.
+  - interpolation as an original kernel: the cubic B-spline is not the hardware gaussian table; the f=0 impulse response is characterized at 0/-0.056/-0.893/-3.524/-7.317/-9.385 dB for DC/1/4/8/12/15 kHz; the 16 kHz figure is a stated model rule (682/2048 = -9.551 dB) and the locked prose -9.527 dB is not asserted; there is no 40 dB stopband claim.
+  - host resampling: none is built; the optional 48 kHz control was dropped; the core stays at its 32 kHz native rate and no resampler behaviour is asserted.
+  - the actual frontend, RetroArch audio path and audio driver: no frontend, output plugin or device path is tested here, and no playback behaviour is claimed.
+  - commercial-title audio: no commercial title, ROM, path, save or capture is used; no title-audio statement is made.
+  - the sweep's out-of-range behaviour: MVOL bytes above $7F decode as signed values, so MVOL $80 on the dense clamped sum 32,767 yields -32767 and is not characterized; the separate single-voice VOL $80 negative-rail pin at MVOL 127 (all other voices zeroed) gives -28226; intermediate MVOL values are not asserted.
+  - loaded is never correct: a load or a completed run is not a correctness, compatibility, hardware-accuracy or timing statement.
+  - the owner-local L4 isolation and L5 stall observation are cited by nothing: they are observations only, never CI rows, claim evidence or phase pass conditions.
+  - IPL fidelity: original clean-room boot routine implementing the documented upload protocol only. Not byte-equivalent to the Nintendo IPL; boot timing and post-boot state are not claimed equivalent.
+
 ### apu-dsp-001
 - status: current
 - profile: diagnostic-only
@@ -410,7 +429,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 
 ## Totals
 
-Claims: 22 (L0 x16, L1 x2, L4 x4)
+Claims: 23 (L0 x17, L1 x2, L4 x4)
 
 ## Not covered by this report
 
@@ -418,5 +437,5 @@ Claims: 22 (L0 x16, L1 x2, L4 x4)
 - Owner-local claims are citable only on their recorded run.
 - No entry here is a hardware claim.
 - Mutant kills prove single-line substitutions only (DEV2-M6, `checks/mutants.tsv`).
-- `consumer/replay.c` (3249 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
+- `consumer/replay.c` (3304 lines, ten touched in Phase 8) and `checks/wasm-replay.sh` are guarded by their own controls, not by mutants.
 - The snapshot parser is fuzzed in the scheduled seeded row `fuzz-snapshot-parser`, which no claim cites (not coverage guided; S0 only).

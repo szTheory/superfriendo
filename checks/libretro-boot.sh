@@ -27,6 +27,7 @@
 #          libretro.boot-audio-export-missing libretro.boot-audio-export-short
 #          libretro.boot-audio-export-format libretro.boot-audio-export-refused
 #          libretro.boot-audio-export-cap libretro.boot-audio-export-reject
+#          libretro.boot-audio-isolation
 #          libretro.boot-fault-line
 #          libretro.boot-fault-absence
 #          libretro.boot-unset-identity
@@ -301,6 +302,37 @@ printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.boot-audio-export' || 
   echo 'FAIL-REASON: libretro.boot-audio-export' >&2
   exit 1
 }
+
+# ---- audio-isolation validity (AUD-04): the parameterized audio-isolation mock case over the boot guest at
+# 7 runs and its hand-derived 3,341-sample total (98,801 + 6*357,368 = 2,243,009 clocks; floor(2,243,009 *
+# 4000 / 2,684,659) = 3,341 stereo frames = 13,364 bytes). The dense 241-run isolation is an owner-local
+# evidence run, not this row; this cheap call keeps the shared case from rotting.
+mkdir -p "$W/audio-isolation" || { echo 'ENV: libretro.boot could not create the audio-isolation directory' >&2; exit 2; }
+if MOCK_RESULT=$("$MOCK" --case audio-isolation "$MODULE" "$FAULT_MODULE" "$ROM" \
+    "$W/audio-isolation/audio.s16le" 7 3341 2>&1); then
+  printf '%s\n' "$MOCK_RESULT"
+else
+  printf '%s\n' "$MOCK_RESULT" >&2
+  echo 'FAIL-REASON: libretro.boot-audio-isolation' >&2
+  exit 1
+fi
+printf '%s\n' "$MOCK_RESULT" | grep -Fqx 'ok 1 - libretro.audio-isolation' || {
+  echo 'FAIL-REASON: libretro.boot-audio-isolation' >&2
+  exit 1
+}
+# Size-refusal control: EXPECTED_SAMPLES 3340 is one short of the hand-derived 3,341, so the case must exit 1
+# with its own reason. The mock's raw FAIL-REASON is captured, never printed, so a passing run leaves no
+# FAIL-REASON line for the inventory runner to mistake for a failure.
+mkdir -p "$W/audio-isolation-size" || { echo 'ENV: libretro.boot could not create the audio-isolation-size directory' >&2; exit 2; }
+AUDIO_ISOLATION_CONTROL=$("$MOCK" --case audio-isolation "$MODULE" "$FAULT_MODULE" "$ROM" \
+  "$W/audio-isolation-size/audio.s16le" 7 3340 2>&1)
+CONTROL_STATUS=$?
+if [ "$CONTROL_STATUS" -ne 1 ] ||
+   ! printf '%s\n' "$AUDIO_ISOLATION_CONTROL" | grep -Fqx 'FAIL-REASON: libretro.audio-isolation'; then
+  echo 'FAIL-REASON: libretro.boot-control-not-detected signal=audio-isolation-size' >&2
+  exit 1
+fi
+echo 'CONTROL: libretro.audio-isolation-size detected'
 
 # ---- fault line (CAP-03): the exact module emits one deterministic superfriendo:fault line on the first fault
 # through the shared record guard, and the pure formatter produces the exact bytes. The real advance-failure
