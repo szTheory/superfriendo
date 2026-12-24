@@ -80,7 +80,10 @@ esac
 # Sampled pc/pbr/halt mode (Phase 73; STALL-01). One run at N=1 must print the lazy header, one row per
 # completed frame ordinal 0..2 and the unchanged record last; a cadence of 2 must pick ordinals 0,2,4.
 DEFAULT_RECORD=$(cat "$OUT")
-SAMPLE_ROW_RE='^[0-9]+\t0x[0-9a-f]{4}\t0x[0-9a-f]{2}\t[012]$'
+# The separator is a real tab, not the two characters `\t`: GNU grep's ERE treats `\t` as a literal
+# `t`, so a `\t`-built pattern rejects every valid row on Linux while BSD grep tolerates it.
+TAB=$(printf '\t')
+SAMPLE_ROW_RE="^[0-9]+${TAB}0x[0-9a-f]{4}${TAB}0x[0-9a-f]{2}${TAB}[012]\$"
 
 "$TOOL" --content "$S0_CONTENT" --frames 3 --sample-pc 1 > "$OUT2" 2> "$ERR"
 RC=$?
