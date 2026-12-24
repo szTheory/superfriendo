@@ -35,10 +35,6 @@ static void apu_mix_step(superfriendo_core_snes *snes, uint32_t n) {
   for (i = 0u; i < n; i++) superfriendo_core_dsp_sample(&snes->state.snes_dsp, snes->state.snes_spc.ram);
 }
 
-static void apu_mix_keyoff(superfriendo_core_snes *snes, uint8_t mask) {
-  superfriendo_core_dsp_write(&snes->state.snes_dsp, SUPERFRIENDO_DSP_KOFF, mask);
-}
-
 static void apu_mix_keyon(superfriendo_core_snes *snes, uint8_t mask) {
   superfriendo_core_dsp_write(&snes->state.snes_dsp, SUPERFRIENDO_DSP_KON, mask);
 }
@@ -46,11 +42,6 @@ static void apu_mix_keyon(superfriendo_core_snes *snes, uint8_t mask) {
 static void apu_mix_mvol(superfriendo_core_snes *snes, uint8_t left, uint8_t right) {
   superfriendo_core_dsp_write(&snes->state.snes_dsp, 0x0Cu, left);
   superfriendo_core_dsp_write(&snes->state.snes_dsp, 0x1Cu, right);
-}
-
-static void apu_mix_set_voice_vol(superfriendo_core_snes *snes, uint32_t v, uint8_t left, uint8_t right) {
-  superfriendo_core_dsp_write(&snes->state.snes_dsp, v * 16u + 0u, left);
-  superfriendo_core_dsp_write(&snes->state.snes_dsp, v * 16u + 1u, right);
 }
 
 /* The per-voice contribution to the running sum: floor(post_envelope_output * signed_vol / 128). The 8-bit
