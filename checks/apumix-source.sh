@@ -9,10 +9,12 @@
 # `--control` maps each row to a different row, feeds a mutated peak=32510 line to the same matcher and requires it to be
 # rejected, plants a byte in the second build and requires the expected FAIL-REASON: apumix.source line.
 #
-# The dense observation runs with --profile rather than --profile-record/--output-dir: 240 frames of video exceed the
-# runner's 16 MiB per-stream output buffer, while the AUDIO-STATS accumulator runs regardless of --output-dir (the sparse
-# and muted four-frame runs keep the tone-proof --profile-record/--output-dir form). Never reads a full 32 KiB image with
-# od: the byte checks use od -j/-N on one byte, dd and cmp.
+# The dense observation runs with --profile-record/--output-dir and --audio-only: 240 frames of video exceed the runner's
+# 16 MiB per-stream output buffer, so --audio-only skips the video stream (video.raw stays 0 bytes with no streams.tsv
+# video rows) while the audio export fits; the check asserts audio.s16le is exactly 511160 bytes and keeps the AUDIO-STATS
+# token checks, exercising the opt-in flag the owner-local isolation evidence relies on. The sparse and muted four-frame
+# runs keep the tone-proof --profile-record/--output-dir form. Never reads a full 32 KiB image with od: the byte checks use
+# od -j/-N on one byte, dd and cmp.
 set -u
 LC_ALL=C; export LC_ALL
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
@@ -229,7 +231,7 @@ PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profi
 exec_echo=$(printf '0x%02x' $(( (blob_len + 1) & 0xFF )))
 [ -n "$exec_echo" ] || fail 'cannot derive the execute echo from blob_bytes'
 
-observe() {  # observe IMAGE END FRAMES NAME MODE(profile|output)
+observe() {  # observe IMAGE END FRAMES NAME MODE(profile|output|audio-only)
   local img=$1 end=$2 frames=$3 name=$4 mode=$5 work digest size rc
   work="$T/observe-$name"
   mkdir -p "$work" || fail "cannot create $work"
@@ -247,15 +249,20 @@ observe() {  # observe IMAGE END FRAMES NAME MODE(profile|output)
     printf 'assert guest-wram-15 guest.wram.15.1 == 0xa5\n'
     printf 'assert guest-wram-16 guest.wram.16.1 == 1\n'
   } > "$work/expect.txt" || fail "cannot write the expect file for $name"
-  if [ "$mode" = output ]; then
-    ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$img" --recording "$work/recording.xkqr" \
-      --expect "$work/expect.txt" --profile-record "$PROFILE" --output-dir "$work/out" \
-      --allow-nonsilent-audio --audio-stats > "$work/log" 2>&1
-  else
-    ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$img" --recording "$work/recording.xkqr" \
-      --expect "$work/expect.txt" --profile s0-ntsc-lorom \
-      --allow-nonsilent-audio --audio-stats > "$work/log" 2>&1
-  fi
+  case "$mode" in
+    output)
+      ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$img" --recording "$work/recording.xkqr" \
+        --expect "$work/expect.txt" --profile-record "$PROFILE" --output-dir "$work/out" \
+        --allow-nonsilent-audio --audio-stats > "$work/log" 2>&1 ;;
+    audio-only)
+      ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$img" --recording "$work/recording.xkqr" \
+        --expect "$work/expect.txt" --profile-record "$PROFILE" --output-dir "$work/out" --audio-only \
+        --allow-nonsilent-audio --audio-stats > "$work/log" 2>&1 ;;
+    *)
+      ASAN_OPTIONS=abort_on_error=1 "$REPLAY" --content "$img" --recording "$work/recording.xkqr" \
+        --expect "$work/expect.txt" --profile s0-ntsc-lorom \
+        --allow-nonsilent-audio --audio-stats > "$work/log" 2>&1 ;;
+  esac
   rc=$?
   [ "$rc" = 0 ] || {
     grep -E '^(FAIL-REASON|REFUSED|ASSERT-FAIL)' "$work/log" | head -n 5
@@ -263,11 +270,17 @@ observe() {  # observe IMAGE END FRAMES NAME MODE(profile|output)
   }
 }
 
-observe "$A/apumix-dense.sfc" 85768320 240 dense profile
+observe "$A/apumix-dense.sfc" 85768320 240 dense audio-only
 has_token "$T/observe-dense/log" 'frames=127790' || fail 'the dense AUDIO-STATS line is missing frames=127790'
 has_token "$T/observe-dense/log" 'peak=32511' || fail 'the dense AUDIO-STATS line is missing peak=32511'
 has_token "$T/observe-dense/log" 'clip_fraction_ppm=0' || fail 'the dense AUDIO-STATS line is missing clip_fraction_ppm=0'
-ok 'the dense image prints frames=127790 peak=32511 clip_fraction_ppm=0'
+audio_bytes=$(wc -c < "$T/observe-dense/out/audio.s16le" | tr -d '[:space:]')
+[ "$audio_bytes" = 511160 ] || fail "the dense --audio-only export is $audio_bytes bytes, not the locked 511160"
+video_bytes=$(wc -c < "$T/observe-dense/out/video.raw" | tr -d '[:space:]')
+[ "$video_bytes" = 0 ] || fail "the dense --audio-only export wrote $video_bytes video bytes, expected the video stream to be skipped"
+video_rows=$(grep -c '^video' "$T/observe-dense/out/streams.tsv" || true)
+[ "$video_rows" = 0 ] || fail "the dense --audio-only streams.tsv carries $video_rows video rows"
+ok 'the dense --audio-only run prints frames=127790 peak=32511 clip_fraction_ppm=0 and exports exactly 511160 audio bytes with no video stream'
 
 observe "$A/apumix-sparse.sfc" 1500000 4 sparse output
 has_token "$T/observe-sparse/log" 'peak=16002' || fail 'the sparse AUDIO-STATS line is missing peak=16002'
