@@ -228,8 +228,9 @@ PROFILE="$CHECK_OUT/prefix-moved/share/superfriendo/profiles/s0-ntsc-lorom.profi
   echo "ENV: the relocated runner or profile record is missing under $CHECK_OUT" >&2
   exit 2
 }
+# blob_len already came from spec_number (which fails on a missing key) and printf emits at least 0x00, so the execute
+# echo is always derivable; no separate guard is needed.
 exec_echo=$(printf '0x%02x' $(( (blob_len + 1) & 0xFF )))
-[ -n "$exec_echo" ] || fail 'cannot derive the execute echo from blob_bytes'
 
 observe() {  # observe IMAGE END FRAMES NAME MODE(profile|output|audio-only)
   local img=$1 end=$2 frames=$3 name=$4 mode=$5 work digest size rc
