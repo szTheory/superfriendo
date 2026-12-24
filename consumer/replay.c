@@ -41,6 +41,13 @@
  * --parse-only, --sha256-selftest-only, --trace, --measure-throughput, --test-audio-mutation,
  * --snapshot-at and --resume, and is a measurement of the model stream, not a fidelity claim.
  *
+ * --audio-only (Phase 74) is an --output-dir output-shape option: it still reads every video
+ * frame for the video digest and any video expectations, but records no video stream, so
+ * video.raw stays 0 bytes and streams.tsv carries no video rows. progress.tsv, audio.s16le, the
+ * digests and the semantic verdict are unchanged. It needs --output-dir (with --profile-record)
+ * and exists so a long audio capture fits the per-stream output buffer; it is not a fidelity or
+ * compatibility claim.
+ *
  * The recording is parsed HERE (consumer/recording.c); the core only receives (port, state, at).
  * Each replay is create -> load(seed from the recording) -> run -> destroy with no carried state.
  * L0 keeps its four-tick loop. S0 advances at most one candidate scanline at a time based on the

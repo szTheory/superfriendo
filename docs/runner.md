@@ -57,6 +57,14 @@ descriptors include clock, width, height, stride, format, field and region.
 Audio descriptors include clock, format, sample rate, channels and sample count.
 Progress rows preserve observation order and their absolute master clocks.
 
+`--audio-only` (requires `--output-dir` with `--profile-record`) still reads
+every video frame for the video digest and any video expectations, but records
+no video stream: `video.raw` is written empty (0 bytes) and `streams.tsv`
+carries no `video` rows. `progress.tsv`, `audio.s16le`, the three replay digests
+and the semantic verdict are unchanged. The flag lets a long audio capture fit
+the per-stream output buffer; it changes only the recorded output shape and is
+not a fidelity or compatibility claim.
+
 `run.manifest` is published last, after semantic assertions pass, staged files
 are fully written, and every close succeeds. Its `progress.tsv.sha256`,
 `video.raw.sha256`, `audio.s16le.sha256` and `streams.tsv.sha256` values hash the
