@@ -89,7 +89,9 @@ make_rom() {  # OUT SIZE SEED CHECKSUM-OFFSET MODE(pair|confirmed)
   comp=$(( s ^ 65535 ))
   put_u16le "$out" $(( $4 - 2 )) "$comp"; put_u16le "$out" "$4" "$s"
 }
-rsum() { tail -c +$(( $2 + 1 )) "$1" | head -c "$3" | od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s % 65536 }'; }
+rsum() {
+  od -An -v -tu1 -j "$2" -N "$3" "$1" | awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s % 65536 }'
+}
 
 # ---- secret-shaped strings, assembled at run time
 mk_secret() {

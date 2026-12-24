@@ -164,7 +164,8 @@ if [ "$GOT_BLOCK" != "$EXPECT_BLOCK" ]; then hit 0 rights.gitignore "the first 1
 
 # ---- helpers for (c)
 range_sum() {  # FILE OFFSET LENGTH -> sum of the bytes in that range
-  tail -c +$(( $2 + 1 )) "$1" | head -c "$3" | od -An -v -tu1 | awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s % 65536 }'
+  # Read only the requested bytes so a short range cannot break an upstream pipe.
+  od -An -v -tu1 -j "$2" -N "$3" "$1" | awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s % 65536 }'
 }
 mirror_sum() {  # FILE BASE SIZE -> 16-bit checksum with the SNESdev non-power-of-two mirroring rule
   local f=$1 base=$2 size=$3 pow=1 rem q a b
