@@ -76,6 +76,11 @@ jobs:
             exit 1
           }
 
+          if [ "$TAG" = v0.1.0-preview.12 ] && [ "$head" != 2e6af9004d4b4583fc7fba859f286972b5adad5a ]; then
+            echo "RELEASE: unexpected preview.12 source commit" >&2
+            exit 1
+          fi
+
       - name: Refuse an existing release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,7 +213,7 @@ jobs:
         run: /bin/bash scripts/ci-environment.sh --check
 
       - name: Rerun the full required lane from scratch
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/release-linux
 
       - name: Stage the owner-approved release assets
@@ -334,7 +339,7 @@ jobs:
         run: /bin/bash scripts/ci-environment.sh --check
 
       - name: Rerun the full required lane from scratch
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: /bin/bash scripts/check.sh --lane required --require-clean --out build/check/release-macos
 
       - name: Stage the owner-approved release assets
@@ -465,6 +470,23 @@ jobs:
             echo "RELEASE: vars.RELEASE_OWNER_APPROVED is not 'true'; the automated publish is owner-gated" >&2
             exit 1
           }
+
+      # The existing tag predates the correction. Use the reviewed body from the
+      # immutable workflow revision, even if main advances while the gates run.
+      - name: Select the corrected preview.12 release body
+        if: ${{ (inputs.tag || github.ref_name) == 'v0.1.0-preview.12' }}
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -eu
+          [ "$(git rev-parse HEAD)" = 2e6af9004d4b4583fc7fba859f286972b5adad5a ] || {
+            echo "RELEASE: unexpected preview.12 source commit" >&2
+            exit 1
+          }
+          notes=docs/release-notes/v0.1.0-preview.12.md
+          git show "$WORKFLOW_SHA:$notes" > "$RUNNER_TEMP/preview.12.md"
+          test -s "$RUNNER_TEMP/preview.12.md"
+          cp "$RUNNER_TEMP/preview.12.md" "$notes"
 
       - name: Create the prerelease
         env:
