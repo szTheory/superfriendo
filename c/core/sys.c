@@ -2610,8 +2610,8 @@ static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data,
  * recorded in the phase ADR; it is not evidence of hardware timing accuracy. */
 static uint32_t snes_timer_next(const superfriendo_core_sys *s, uint64_t cursor, uint64_t *out) {
   const uint64_t field = (uint64_t)SUPERFRIENDO_SNES_LINE_CLOCKS * SUPERFRIENDO_SNES_LINES_PER_FIELD;
-  uint32_t h_enabled = (s->snes_nmitimen & 0x20u) != 0u;
-  uint32_t v_enabled = (s->snes_nmitimen & 0x10u) != 0u;
+  uint32_t h_enabled = (s->snes_nmitimen & 0x10u) != 0u; /* NMITIMEN: H-EN is D4, V-EN is D5 (development manual) */
+  uint32_t v_enabled = (s->snes_nmitimen & 0x20u) != 0u;
   uint32_t h_clock = 0u;
   uint32_t line = 0u;
   uint64_t phase;

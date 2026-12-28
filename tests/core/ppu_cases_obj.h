@@ -999,7 +999,7 @@ static uint32_t irq_raster_program(uint8_t *p, uint32_t vline) {
   at = gp_write(p, at, 0x4209u, vline & 0xFFu);
   at = gp_write(p, at, 0x420Au, vline >> 8);
   at = gp_write(p, at, 0x2100u, 0x0Fu);
-  at = gp_write(p, at, 0x4200u, 0x10u); /* V-timer IRQ, H compare 0 */
+  at = gp_write(p, at, 0x4200u, 0x20u); /* V-timer IRQ, H compare 0 */
   p[at++] = 0x58u; /* CLI */
   top = at;
   p[at++] = 0xADu; p[at++] = 0x12u; p[at++] = 0x42u; /* wait for V-Blank */

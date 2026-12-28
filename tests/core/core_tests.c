@@ -3598,7 +3598,7 @@ static superfriendo_core_snes *s0_new_interrupt_program(uint64_t seed, uint8_t *
       0x8Du, 0x09u, 0x42u,      /* STA $4209 (VTIME low) */
       0xA9u, 0x00u,             /* LDA #0 */
       0x8Du, 0x0Au, 0x42u,      /* STA $420A (VTIME high) */
-      0xA9u, 0x90u,             /* LDA #NMI enable | V timer enable */
+      0xA9u, 0xA0u,             /* LDA #NMI enable | V timer enable */
       0x8Du, 0x00u, 0x42u,      /* STA $4200 */
       0x8Du, 0x00u, 0x42u,      /* repeated enable before vblank remains one NMI event */
       0x58u,                    /* CLI */
@@ -4177,7 +4177,7 @@ static void case_s0_status_peek(void) {
   s->halt = SUPERFRIENDO_HALT_STP;
   superfriendo_core_bus_write(s, 0x004207u, 2u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   superfriendo_core_bus_write(s, 0x004208u, 0u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
-  superfriendo_core_bus_write(s, 0x004200u, 0x20u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
+  superfriendo_core_bus_write(s, 0x004200u, 0x10u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   {
     uint64_t h_phase = ((s->phase0 % SUPERFRIENDO_SNES_LINE_CLOCKS) + (s->clock % SUPERFRIENDO_SNES_LINE_CLOCKS)) % SUPERFRIENDO_SNES_LINE_CLOCKS;
     uint64_t h_delta = 8u > h_phase ? 8u - h_phase : SUPERFRIENDO_SNES_LINE_CLOCKS - h_phase + 8u;
@@ -4379,7 +4379,7 @@ static void case_s0_dma_stall(void) {
     uint64_t input_at;
     uint32_t attempts = 0u;
     CHECK(superfriendo_core_sys_run(interrupts, vblank - 10000u) == SUPERFRIENDO_RUN_TARGET);
-    CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->snes_nmitimen == 0x90u);
+    CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->snes_nmitimen == 0xA0u);
     held_pc = interrupts->pc;
     interrupts->wram[0x0400u] = 0x5Cu;
     /* control 0x40 = mode 0, adjust 00: increment; bit 6 is HDMA-indirect only and general DMA ignores it; the

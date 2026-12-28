@@ -664,7 +664,7 @@ static int emit_guest(uint8_t *image, const struct spec *s, uint8_t expected) {
     if (!lda_imm8(&e, 0u) || !sta_abs(&e, 0x4207u) || !sta_abs(&e, 0x4208u) ||
         !lda_imm8(&e, 224u) || !sta_abs(&e, 0x4209u) ||
         !lda_imm8(&e, 0u) || !sta_abs(&e, 0x420au) ||
-        !lda_imm8(&e, 0x91u) || !sta_abs(&e, 0x4200u) ||
+        !lda_imm8(&e, 0xA1u) || !sta_abs(&e, 0x4200u) ||
         !emit8(&e, 0x58u)) return 0;
     if (!emit_event_dma(&e, s)) return 0;
     if (!emit8(&e, 0xa2u) || !emit8(&e, 6u) ||
