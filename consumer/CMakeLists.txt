@@ -40,6 +40,12 @@ target_compile_definitions(superfriendo-observe PRIVATE SUPERFRIENDO_BUILD_ID="$
 target_compile_options(superfriendo-observe PRIVATE -Wall -Wextra -fwrapv
   -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 
+# Register-behaviour cases on original in-memory guests (Phase 80; STALL-02). Build-tree only, not installed.
+add_executable(superfriendo-ports tests/ports.c)
+target_link_libraries(superfriendo-ports PRIVATE superfriendo::superfriendo)
+target_compile_options(superfriendo-ports PRIVATE -Wall -Wextra -fwrapv
+  -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+
 # The recording parser lives here in the harness, never in the core or the facade (COR-01, D-18).
 # sha256.c is the one SHA-256 helper (plan 01-06): content identity and the three digests.
 add_executable(superfriendo-replay replay.c recording.c sha256.c expect.c audio_stats.c)
@@ -205,6 +211,11 @@ if(SUPERFRIENDO_CONTENT)
   add_test(NAME observe_classifier_self_test COMMAND superfriendo-observe --self-test)
   set_tests_properties(observe_classifier_self_test PROPERTIES PASS_REGULAR_EXPRESSION "OBSERVE-SELFTEST ok cases=10")
   list(APPEND SUPERFRIENDO_TEST_NAMES observe_classifier_self_test)
+  # One CPU-visible register behaviour per test, on the installed package (Phase 80; STALL-02).
+  foreach(c irq_v_only irq_h_only irq_hv_control)
+    add_test(NAME ports_${c} COMMAND superfriendo-ports ${c})
+    list(APPEND SUPERFRIENDO_TEST_NAMES ports_${c})
+  endforeach()
   set_tests_properties(${SUPERFRIENDO_TEST_NAMES} PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=1")
 endif()
 
