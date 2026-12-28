@@ -11,6 +11,13 @@
  *   irq_v_only       $4200 = $20 (bit 5, V-IRQ): one timer IRQ per frame.
  *   irq_h_only       $4200 = $10 (bit 4, H-IRQ): one timer IRQ per line.
  *   irq_hv_control   $4200 = $30 (both): one timer IRQ per frame.
+ *   nmi_late_enable                NMI enabled in V-blank with the $4210 flag unread: one entry at once.
+ *   nmi_late_enable_acked_control  the flag read first: no entry until the next V-blank.
+ *   rdnmi_clears_at_vblank_end     the unread flag reads clear after V-blank ends.
+ *   rdnmi_read_in_vblank_control   in V-blank the flag reads set, and clear on the second read.
+ *   rdnmi_version                  $4210 bits 3-0 read 2 (CPU version).
+ *   irq_disable_ack                writing $00 to $4200 acknowledges a pending timer IRQ.
+ *   irq_reenable_keeps_control     rewriting the same enables keeps it pending.
  *
  * Exit: 0 the case passed (prints PORTS-OK <case>); 1 an assertion failed (prints PORTS-FAIL <case>
  * detail); 2 usage, an unknown case or a setup failure.
@@ -74,6 +81,30 @@ static void store(guest *g, uint32_t reg, uint32_t value) {
 /* STZ addr */
 static void zero(guest *g, uint32_t addr) {
   const uint8_t code[] = {0x9Cu, (uint8_t)addr, (uint8_t)(addr >> 8)};
+  emit(g, code, sizeof code);
+}
+
+/* LDA src ; STA dst */
+static void copy(guest *g, uint32_t src, uint32_t dst) {
+  const uint8_t code[] = {0xADu, (uint8_t)src, (uint8_t)(src >> 8), 0x8Du, (uint8_t)dst, (uint8_t)(dst >> 8)};
+  emit(g, code, sizeof code);
+}
+
+/* Loops while the V-blank flag ($4212 bit 7) is set; polling $4212 leaves the $4210 and $4211 flags alone. */
+static void spin_while_vblank(guest *g) {
+  static const uint8_t code[] = {
+      0xADu, 0x12u, 0x42u, /* LDA $4212 */
+      0x30u, 0xFBu         /* BMI -5 */
+  };
+  emit(g, code, sizeof code);
+}
+
+/* Loops until the V-blank flag is set. */
+static void spin_until_vblank(guest *g) {
+  static const uint8_t code[] = {
+      0xADu, 0x12u, 0x42u, /* LDA $4212 */
+      0x10u, 0xFBu         /* BPL -5 */
+  };
   emit(g, code, sizeof code);
 }
 
@@ -200,6 +231,142 @@ static int timer_case(const char *name, uint32_t enable, uint32_t least, uint32_
   return 0;
 }
 
+/* Runs a guest that reports once and then stops changing; returns 0 when it never reached its end. */
+static int run_to_done(const char *name, uint8_t *w) {
+  load_guest();
+  advance_to(8u);
+  read_low_wram(w);
+  unload_guest();
+  if (w[PORTS_DONE] == PORTS_DONE_MARK) return 1;
+  printf("PORTS-FAIL %s the guest did not finish\n", name);
+  return 0;
+}
+
+static int passed(const char *name) {
+  printf("PORTS-OK %s\n", name);
+  return 0;
+}
+
+/* NMI is enabled just after V-blank starts, with the handler count taken before and after the next V-blank.
+ * `first_read` is $4210, which acknowledges the flag, or $4212, which does not. */
+static int late_enable_case(const char *name, uint32_t first_read, uint32_t before, uint32_t after) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest);      /* the RDNMI flag is now set and unread */
+  copy(&g_guest, first_read, 0x32u);
+  store(&g_guest, 0x4200u, 0x80u);  /* bit 7 goes 0 to 1 */
+  store(&g_guest, 0x4200u, 0x80u);  /* rewrite: bit 7 does not transition */
+  spin_while_vblank(&g_guest);
+  copy(&g_guest, 0x20u, 0x30u);     /* entries before the next V-blank */
+  spin_until_vblank(&g_guest);
+  spin_while_vblank(&g_guest);
+  copy(&g_guest, 0x20u, 0x31u);     /* entries after one more V-blank */
+  zero(&g_guest, 0x4200u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x32u] & 0x80u) == 0u || w[0x30u] != before || w[0x31u] != after) {
+    printf("PORTS-FAIL %s first read=%02x, NMI entries before/after the next V-blank=%u/%u, expected bit 7 and %u/%u\n",
+           name, (unsigned)w[0x32u], (unsigned)w[0x30u], (unsigned)w[0x31u], (unsigned)before, (unsigned)after);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* The flag is never read inside V-blank and is read after it ends. */
+static int rdnmi_clears_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest); /* V-blank starts; the flag is set */
+  spin_while_vblank(&g_guest); /* V-blank ends */
+  copy(&g_guest, 0x4210u, 0x30u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x80u) != 0u) {
+    printf("PORTS-FAIL %s $4210 after V-blank=%02x, expected bit 7 clear\n", name, (unsigned)w[0x30u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* Two reads inside V-blank: set, then clear. */
+static int rdnmi_in_vblank_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest);
+  copy(&g_guest, 0x4210u, 0x30u);
+  copy(&g_guest, 0x4210u, 0x31u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x80u) == 0u || (w[0x31u] & 0x80u) != 0u) {
+    printf("PORTS-FAIL %s $4210 reads in V-blank=%02x/%02x, expected bit 7 set then clear\n", name,
+           (unsigned)w[0x30u], (unsigned)w[0x31u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* The read is absolute long with bank $00, so the last byte on the bus is $00 and bits 3-0 can only come from
+ * the register. (An absolute $4210 read leaves $42 on the bus, whose low four bits are also 2.) */
+static int rdnmi_version_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  static const uint8_t read[] = {
+      0xAFu, 0x10u, 0x42u, 0x00u, /* LDA $004210 */
+      0x8Du, 0x30u, 0x00u         /* STA $0030 */
+  };
+  guest_begin(&g_guest);
+  emit(&g_guest, read, sizeof read);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x0Fu) != 2u) {
+    printf("PORTS-FAIL %s $4210=%02x, expected 2 in bits 3-0\n", name, (unsigned)w[0x30u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* With I set, the V-timer flag is left pending (line 100 passes while the guest waits for line 224), then
+ * `again` is written to $4200: first before reading $4211, then before CLI. $00 disables both timer IRQs;
+ * $30 rewrites the enables that are already set. */
+static int irq_disable_case(const char *name, uint32_t again, uint32_t flag, uint32_t entries) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  static const uint8_t window[] = {
+      0x58u, /* CLI */
+      0xEAu, /* NOP          ; a still asserted IRQ enters here */
+      0xEAu, /* NOP */
+      0x78u  /* SEI */
+  };
+  guest_begin(&g_guest);
+  store(&g_guest, 0x4207u, 40u);  /* HTIME low */
+  zero(&g_guest, 0x4208u);        /* HTIME high */
+  store(&g_guest, 0x4209u, 100u); /* VTIME low */
+  zero(&g_guest, 0x420Au);        /* VTIME high */
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest);
+  store(&g_guest, 0x4200u, 0x30u); /* the next match is line 100 of the next frame */
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest);
+  store(&g_guest, 0x4200u, again);
+  copy(&g_guest, 0x4211u, 0x30u);
+  store(&g_guest, 0x4200u, 0x30u);
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest);
+  store(&g_guest, 0x4200u, again);
+  emit(&g_guest, window, sizeof window);
+  copy(&g_guest, PORTS_IRQ_COUNT, 0x31u);
+  zero(&g_guest, 0x4200u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x80u) != flag || w[0x31u] != entries) {
+    printf("PORTS-FAIL %s $4211=%02x, IRQ entries after CLI=%u, expected bit 7=%u and %u\n", name, (unsigned)w[0x30u],
+           (unsigned)w[0x31u], (unsigned)(flag >> 7), (unsigned)entries);
+    return 1;
+  }
+  return passed(name);
+}
+
 int main(int argc, char **argv) {
   const char *name;
   if (argc != 2) {
@@ -210,6 +377,13 @@ int main(int argc, char **argv) {
   if (strcmp(name, "irq_v_only") == 0) return timer_case(name, 0x20u, 2u, 4u);
   if (strcmp(name, "irq_h_only") == 0) return timer_case(name, 0x10u, 701u, 0xFFFFu);
   if (strcmp(name, "irq_hv_control") == 0) return timer_case(name, 0x30u, 2u, 4u);
+  if (strcmp(name, "nmi_late_enable") == 0) return late_enable_case(name, 0x4212u, 1u, 2u);
+  if (strcmp(name, "nmi_late_enable_acked_control") == 0) return late_enable_case(name, 0x4210u, 0u, 1u);
+  if (strcmp(name, "rdnmi_clears_at_vblank_end") == 0) return rdnmi_clears_case(name);
+  if (strcmp(name, "rdnmi_read_in_vblank_control") == 0) return rdnmi_in_vblank_case(name);
+  if (strcmp(name, "rdnmi_version") == 0) return rdnmi_version_case(name);
+  if (strcmp(name, "irq_disable_ack") == 0) return irq_disable_case(name, 0x00u, 0x00u, 0u);
+  if (strcmp(name, "irq_reenable_keeps_control") == 0) return irq_disable_case(name, 0x30u, 0x80u, 1u);
   fprintf(stderr, "superfriendo-ports: unknown case %s\n", name);
   return 2;
 }
