@@ -445,6 +445,8 @@ static int emit_vram_readback(struct emitter *e, uint16_t word_address, const ui
         !emit_ppu_write(e, 0x2115u, 0x80u) ||
         !emit_ppu_write(e, 0x2116u, (uint8_t)(word_address & 0xffu)) ||
         !emit_ppu_write(e, 0x2117u, (uint8_t)(word_address >> 8))) return 0;
+    /* The read buffer returns the first word twice after the address is set: discard one word. */
+    if (!lda_abs(e, 0x2139u) || !lda_abs(e, 0x213au)) return 0;
     for (i = 0u; i < length; i += 2u) {
         if ((record_progress != 0 && !emit_report_byte(e, report_base, DMA_REPORT_OFFSET + 7u,
                                                         (uint8_t)(i + 1u))) ||

@@ -3862,6 +3862,9 @@ static void case_s0_ppu_bounds(void) {
                (unsigned)SUPERFRIENDO_BUS_DRIVEN(peek), (unsigned)SUPERFRIENDO_BUS_BYTE(peek));
   read = rd(s, 0x00213Au, SUPERFRIENDO_PIN_VDA);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu && SUPERFRIENDO_BUS_BYTE(read) == 0x5Au);
+  /* The read buffer: the first word after setting the address comes back twice. */
+  read = rd(s, 0x00213Au, SUPERFRIENDO_PIN_VDA);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu && SUPERFRIENDO_BUS_BYTE(read) == 0x5Au);
   read = rd(s, 0x00213Au, SUPERFRIENDO_PIN_VDA);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0xFFu && SUPERFRIENDO_BUS_BYTE(read) == 0xA5u);
   CHECK(s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
@@ -3993,6 +3996,11 @@ static void case_s0_ppu_increments(void) {
     pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
     if (SUPERFRIENDO_BUS_DRIVEN(pack) != 0xFFu || SUPERFRIENDO_BUS_BYTE(pack) != 0x40u + i)
       case_failf("VMAIN selector %u first low-port read expected %02x, got driven=%02x byte=%02x",
+                 (unsigned)selectors[i], (unsigned)(0x40u + i), (unsigned)SUPERFRIENDO_BUS_DRIVEN(pack),
+                 (unsigned)SUPERFRIENDO_BUS_BYTE(pack));
+    pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
+    if (SUPERFRIENDO_BUS_DRIVEN(pack) != 0xFFu || SUPERFRIENDO_BUS_BYTE(pack) != 0x40u + i)
+      case_failf("VMAIN selector %u second read expected the buffered first word %02x, got driven=%02x byte=%02x",
                  (unsigned)selectors[i], (unsigned)(0x40u + i), (unsigned)SUPERFRIENDO_BUS_DRIVEN(pack),
                  (unsigned)SUPERFRIENDO_BUS_BYTE(pack));
     pack = rd(s, 0x002139u, SUPERFRIENDO_PIN_VDA);
@@ -4306,14 +4314,17 @@ static void case_s0_dma_extended_contract(void) {
     uint8_t *image;
     superfriendo_core_snes *snes = s0_new_stopped_dma(&image);
     superfriendo_core_sys *s = &snes->state;
-    static const uint8_t expected[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
+    static const uint8_t vram[4] = {0xA5u, 0x5Au, 0x3Cu, 0xC3u};
+    /* The first word after setting the address is transferred twice (the VRAM read buffer). */
+    static const uint8_t expected[6] = {0xA5u, 0x5Au, 0xA5u, 0x5Au, 0x3Cu, 0xC3u};
     uint32_t i;
     s->snes_ppu_vmain = 0x80u;
-    for (i = 0u; i < 4u; i++) s->snes_vram[i] = expected[i];
-    s0_dma_write_channel(s, 0u, 0x81u, 0x39u, 0x0300u, 0x7Eu, 4u); /* B bus to A bus */
+    for (i = 0u; i < 4u; i++) s->snes_vram[i] = vram[i];
+    s0_ppu_set_vram_addr(s, 0u);
+    s0_dma_write_channel(s, 0u, 0x81u, 0x39u, 0x0300u, 0x7Eu, 6u); /* B bus to A bus */
     superfriendo_core_bus_write(s, 0x00420Bu, 1u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
     CHECK(superfriendo_core_sys_run(s, s->clock + 100u) == SUPERFRIENDO_RUN_TARGET);
-    for (i = 0u; i < 4u; i++) CHECK(s->wram[0x0300u + i] == expected[i]);
+    for (i = 0u; i < 6u; i++) CHECK(s->wram[0x0300u + i] == expected[i]);
     free(snes);
     free(image);
   }

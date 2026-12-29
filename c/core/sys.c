@@ -275,7 +275,7 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_dma_channel = 0u;
   s->snes_dma_pattern_index = 0u;
   s->snes_wrio_inv = 0u; /* $4201 = $FF (SNESdev MMIO registers) */
-  s->snes_dma_reserved1 = 0u;
+  s->snes_vram_prefetch = 0u;
   s->snes_dma_last_start = 0u;
   s->snes_dma_last_end = 0u;
   s->snes_dma_bytes_total = 0u;
@@ -1071,6 +1071,13 @@ static uint32_t snes_ppu_vram_remap_word(const superfriendo_core_sys *s) {
   return ((a & 0x7C00u) | ((a & 0x007Fu) << 3) | ((a >> 7) & 0x0007u)) & 0x7FFFu;
 }
 
+/* Loads the VRAM read buffer with the word at the current address, after VMAIN translation (development manual, VRAM
+ * read; fullsnes: the prefetch happens after an address change and before an increment). */
+static void snes_ppu_load_vram_prefetch(superfriendo_core_sys *s) {
+  uint32_t at = (snes_ppu_vram_remap_word(s) << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u);
+  s->snes_vram_prefetch = (uint32_t)s->snes_vram[at] | ((uint32_t)s->snes_vram[at + 1u] << 8);
+}
+
 /* D6-01: every PPU register write is appended to a bounded ring with the beam position at its effect
  * time; the write is visible to the renderer from the next line boundary (state is read per line). */
 static void snes_ppu_log_append(superfriendo_core_sys *s, uint32_t reg, uint32_t d) {
@@ -1159,8 +1166,14 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
   else if (reg == 0x2107u) s->snes_ppu_bg1sc = d;
   else if (reg == 0x210Bu) s->snes_ppu_bg12nba = d;
   else if (reg == 0x2115u) s->snes_ppu_vmain = d;
-  else if (reg == 0x2116u) s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr & 0x7F00u) | d;
-  else if (reg == 0x2117u) s->snes_ppu_vram_addr = ((d & 0x7Fu) << 8) | (s->snes_ppu_vram_addr & 0xFFu);
+  else if (reg == 0x2116u) {
+    s->snes_ppu_vram_addr = (s->snes_ppu_vram_addr & 0x7F00u) | d;
+    snes_ppu_load_vram_prefetch(s);
+  }
+  else if (reg == 0x2117u) {
+    s->snes_ppu_vram_addr = ((d & 0x7Fu) << 8) | (s->snes_ppu_vram_addr & 0xFFu);
+    snes_ppu_load_vram_prefetch(s);
+  }
   else if (reg == 0x2118u || reg == 0x2119u) {
     /* Both CPU and DMA writes reach this branch. The documented VMAIN remap translates the 15-bit word
      * address; the byte address is masked so a remapped write always stays inside snes_vram. */
@@ -2515,7 +2528,10 @@ static void snes_after_access(superfriendo_core_sys *s) {
     if (s->snes_manual_strobe == 0u && s->snes_manual_index < 17u) s->snes_manual_index += 1u;
     s->snes_pad_read_pending = 0u;
   }
-  if (s->snes_ppu_read_pending == 1u || s->snes_ppu_read_pending == 2u) snes_ppu_increment_vram(s);
+  if (s->snes_ppu_read_pending == 1u || s->snes_ppu_read_pending == 2u) {
+    snes_ppu_load_vram_prefetch(s); /* before the increment, so the first word after an address change is read twice */
+    snes_ppu_increment_vram(s);
+  }
   else if (s->snes_ppu_read_pending == 5u) s->snes_ppu_oam_addr = (s->snes_ppu_oam_addr + 1u) & 0x3FFu;
   else if (s->snes_ppu_read_pending == 3u) s->snes_ppu_cgram_read_high = 1u;
   else if (s->snes_ppu_read_pending == 4u) {
@@ -2816,10 +2832,8 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
     if (reg == 0x2182u) return ((s->snes_wram_port_addr >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x2183u) return ((s->snes_wram_port_addr >> 16) & 1u) | 0xFF00u;
     if (reg >= 0x2140u && reg <= 0x217Fu) return (uint32_t)superfriendo_core_spc700_port_read(&s->snes_spc, reg & 3u) | 0xFF00u;
-    if (reg == 0x2139u && snes_ppu_vram_supported(s) != 0u)
-      return (uint32_t)s->snes_vram[(s->snes_ppu_vram_addr << 1) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
-    if (reg == 0x213Au && snes_ppu_vram_supported(s) != 0u)
-      return (uint32_t)s->snes_vram[((s->snes_ppu_vram_addr << 1) + 1u) & (SUPERFRIENDO_SNES_PPU_VRAM_BYTES - 1u)] | 0xFF00u;
+    if (reg == 0x2139u && snes_ppu_vram_supported(s) != 0u) return (s->snes_vram_prefetch & 0xFFu) | 0xFF00u;
+    if (reg == 0x213Au && snes_ppu_vram_supported(s) != 0u) return ((s->snes_vram_prefetch >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x2138u) {
       uint32_t oa = s->snes_ppu_oam_addr & 0x3FFu;
       return (uint32_t)s->snes_oam[oa >= 0x200u ? 0x200u + (oa & 0x1Fu) : oa] | 0xFF00u;
@@ -3049,7 +3063,7 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_dma_channel);
   at = sched_put32(dst, at, s->snes_dma_pattern_index);
   at = sched_put32(dst, at, s->snes_wrio_inv);
-  at = sched_put32(dst, at, s->snes_dma_reserved1);
+  at = sched_put32(dst, at, s->snes_vram_prefetch);
   at = sched_put64(dst, at, s->snes_dma_last_start);
   at = sched_put64(dst, at, s->snes_dma_last_end);
   at = sched_put64(dst, at, s->snes_dma_bytes_total);

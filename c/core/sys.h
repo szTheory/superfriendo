@@ -324,7 +324,9 @@ typedef struct superfriendo_core_sys {
    * value. $4213 reads the latch; bit 7 gates the $2137 H/V latch. It consumes a former DMA reserved word, so the state
    * size is unchanged. */
   uint32_t snes_wrio_inv;
-  uint32_t snes_dma_reserved1;
+  /* The VRAM read buffer (plan 80-03): the word $2139 (low byte) and $213A (high byte) return. A $2116/$2117 write and
+   * each incrementing read load it; $2118/$2119 writes do not. It consumes the last former DMA reserved word. */
+  uint32_t snes_vram_prefetch;
   uint64_t snes_dma_last_start;
   uint64_t snes_dma_last_end;
   uint64_t snes_dma_bytes_total;
