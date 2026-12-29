@@ -29,6 +29,10 @@ The class is coarser than the reason on purpose: two different region reasons
 (`snes.region-ambiguous` and `snes.region-not-ntsc`) share the `region` class, which proves the class is not
 the reason. An accepted load prints `class=none reason=none`.
 
+A chip cartridge header at `0x7FC0` or `0xFFC0` (an S-DD1, SA-1 or SPC7110 map mode, a chipset byte of the same family, a sane size code and reset
+vector and a consistent checksum pair; `docs/cart-map-sources.md` row 18) is refused `snes.mapping-unsupported` by both profiles where the profile's own
+map byte does not declare one of its map modes. This is a refusal, not chip support.
+
 ## Stages
 
 `stage` is the farthest stage actually observed, in this order:

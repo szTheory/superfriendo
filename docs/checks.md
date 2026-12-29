@@ -2005,6 +2005,8 @@ stripped size (`snes.size-unsupported-shape` for a size needing three or more po
 against the next power of two of the stripped size, so it does not detect a truncated prefix). The complement/checksum pair is metadata (Phase 56, HEADER-01): a consistent pair records
 `verified` or `mismatch` against the folded normalized-view sum, an inconsistent pair or a `0x0000`/`0xFFFF` field records `absent`, and none of the three is a refusal, so the pair has no refusal id at all. `snes.mapping-profile-mismatch`
 exists only under the HiROM profile; the fuzz driver creates only `s0-ntsc-lorom`, so the id carries a declared-unreached reason in HDR_IDS and FAC_IDS (`fuzz-parsers.sh --preflight`).
+Where a profile's own map byte does not declare one of its map modes, both profiles refuse a conforming chip header at `$7FC0` or `$FFC0` (consistent checksum pair included;
+`docs/cart-map-sources.md` row 18) as `snes.mapping-unsupported`, ahead of the profile-mismatch and inference answers (Phase 81, case `cart.chip-header`).
 
 Snapshots: a HiROM machine has none. `superfriendo_core_snes_snapshot_refusal` returns `snapshot.profile` for any mapping other than LoROM; the facade calls it before the size query in `superfriendo_snapshot` and before parsing
 in `superfriendo_restore`, and the core writer and restore call it again (cases `cart.snapshot-gate` and the contract case `create-cart-profiles`).

@@ -585,7 +585,7 @@ uint32_t superfriendo_core_sys_write_state(const superfriendo_core_sys *s, uint8
  * Version byte: a restore refuses every other value (snapshot.version). A snapshot holds the SPC700 PC and registers but not the
  * boot ROM they index, so a change to the bytes of spc_boot_rom (c/apu/spc700.c), or to the meaning of a serialized word, needs a
  * new version even when the size does not change. Version 1: every build before the Phase 80 boot routine. Version 2: that
- * routine (its instructions moved and it keeps the last echo in X), and two former DMA reserved words hold the $4201 latch and
+ * routine (its instructions moved and it keeps the last echo in A), and two former DMA reserved words hold the $4201 latch and
  * the VRAM read buffer. */
 #define SUPERFRIENDO_SNAPSHOT_VERSION 2u
 #define SUPERFRIENDO_SNAPSHOT_HEADER_BYTES 64u
