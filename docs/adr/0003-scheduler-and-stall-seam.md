@@ -165,11 +165,13 @@ order, to `$4219` D7..D0; host bits 8..11, A,X,L,R, map to `$4218` D7..D4.
 The auto word is `$4219:$4218`, so host B is word bit 15, Right is bit 8,
 R is bit 4, and `$4218` D3..D0 is the zero signature. This keeps the four
 reserved zeros inside the 16-bit report distinct from SD16's attached-pad
-status bit; later reads idle high only by model choice. `$4212` drives only
-busy bit 0 and V-Blank bit 7, and unattached `$4017` remains undriven. The
-manual establishes the named serial fields, signature, attached status, and
-auto-register bit positions; exact strobe, scheduling, post-SD16 idle and
-driven-mask behavior remain diagnostic-model assumptions.
+status bit; later reads idle high only by model choice. `$4212` drives
+busy bit 0, H-Blank bit 6 and V-Blank bit 7. `$4017` with nothing on the second
+port drives bits 4-2 as 1 and bits 1-0 as 0, and bits 7-5 stay open bus (driven
+since plan 80-03; SNESdev MMIO registers and anomie). The manual establishes the
+named serial fields, signature, attached status, and auto-register bit
+positions; exact strobe, scheduling, post-SD16 idle and driven-mask behavior
+remain diagnostic-model assumptions.
 
 The independent boundary oracle uses `S = VBlank + 384` and `E = VBlank + 4608`:
 an event at `S-1` is visible, tied events at `S` are applied in insertion order
