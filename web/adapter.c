@@ -34,6 +34,10 @@
 #define STATE_VERSION 1u
 /* The power-on seed of the speed probe: results repeat from run to run. */
 #define SEED UINT64_C(0x0123456789abcdef)
+/* The largest clock, frame count and applied-input count a restored state may hold. No run of this module comes near it
+   (the core's run targets end at 2^62 master clocks); a counter closer to overflow would pass one trial frame and fail
+   later. The core itself keeps the audio sample count at or below the clock. */
+#define MAX_RESTORED_COUNT (UINT64_C(1) << 61)
 
 enum {
   WIDTH = 256,
@@ -59,6 +63,9 @@ enum {
 
 struct lf_instance {
   superfriendo_machine *machine; /* NULL until a successful load */
+  /* A second machine with the same content, for content that has save states, else NULL. A restore goes to it and
+     runs a frame there first, so `machine` is never given a state the adapter cannot run. */
+  superfriendo_machine *scratch;
   uint64_t ticks;                /* master clocks at the last advance: the next input timestamp */
   uint64_t frames;               /* completed frames */
   uint32_t buttons;              /* pending logical input */
@@ -71,6 +78,7 @@ struct lf_instance {
   int32_t prev_right;
   uint32_t in_frames;                 /* sample frames in `in` from the last completed advance */
   uint8_t in[IN_FRAMES * 4];          /* one frame of S16LE stereo at 32 kHz */
+  uint8_t scratch_in[IN_FRAMES * 4];  /* the same for the trial frame of a restore */
   uint8_t video[WIDTH * HEIGHT * 2]; /* one frame of 15-bit little-endian pixels */
   uint8_t media_shadow[MAX_MEDIA_BYTES]; /* the cartridge RAM as of the load, import or last copy */
 };
@@ -172,19 +180,34 @@ lf_status lf_destroy(lf_instance **owned) {
   if (*owned == NULL) return LF_OK;
   if (g_staged == *owned) g_staged = NULL;
   (void)superfriendo_destroy(&(*owned)->machine);
+  (void)superfriendo_destroy(&(*owned)->scratch);
   free(*owned);
   *owned = NULL;
   return LF_OK;
+}
+
+/* A machine of `profile` with the content loaded. On failure nothing is left allocated and *out stays NULL. */
+static superfriendo_status open_machine(const char *profile, const uint8_t *content, uint32_t size,
+                                        superfriendo_machine **out) {
+  const superfriendo_allocator allocator = {NULL, hook_alloc, hook_free};
+  superfriendo_status status = superfriendo_create(profile, &allocator, out, NULL);
+  if (status != SUPERFRIENDO_OK) return status;
+  status = superfriendo_load(*out, content, size, SEED, NULL);
+  if (status != SUPERFRIENDO_OK) (void)superfriendo_destroy(out);
+  return status;
 }
 
 lf_status lf_load(lf_instance *instance, const lf_load_request *request, lf_load_result *out) {
   /* This order is required: the battery profile also accepts a cartridge without RAM, and a machine of that
      profile has no save state. */
   static const char *const profiles[] = {"s0-ntsc-lorom", "s0-ntsc-lorom-sram"};
-  const superfriendo_allocator allocator = {NULL, hook_alloc, hook_free};
   const uint8_t *content;
   size_t size;
   size_t k;
+  superfriendo_machine *machine = NULL;
+  superfriendo_status status = SUPERFRIENDO_UNSUPPORTED;
+  uint8_t *ram;
+  uint32_t ram_bytes;
   if (instance == NULL || request == NULL || out == NULL || request->struct_size != sizeof(*request) ||
       out->struct_size != sizeof(*out) || request->content_data == NULL || request->content_size_bytes == 0u) {
     return LF_INVALID_ARGUMENT;
@@ -204,24 +227,24 @@ lf_status lf_load(lf_instance *instance, const lf_load_request *request, lf_load
     size -= COPIER_BYTES;
   }
   for (k = 0u; k < sizeof(profiles) / sizeof(profiles[0]); k++) {
-    superfriendo_machine *machine = NULL;
-    superfriendo_status status = superfriendo_create(profiles[k], &allocator, &machine, NULL);
-    if (status != SUPERFRIENDO_OK) return map_status(status);
-    status = superfriendo_load(machine, content, (uint32_t)size, SEED, NULL);
-    if (status == SUPERFRIENDO_OK) {
-      uint8_t *ram;
-      uint32_t ram_bytes;
-      instance->machine = machine;
-      if (cartridge_ram(instance, &ram, &ram_bytes) == LF_OK) memcpy(instance->media_shadow, ram, ram_bytes);
-      out->loaded = 1u;
-      out->content_size_bytes = request->content_size_bytes;
-      out->effective_configuration_id = CONFIGURATION_ID;
-      return LF_OK;
-    }
-    (void)superfriendo_destroy(&machine);
-    if (status != SUPERFRIENDO_UNSUPPORTED) return map_status(status);
+    status = open_machine(profiles[k], content, (uint32_t)size, &machine);
+    if (status != SUPERFRIENDO_UNSUPPORTED) break;
   }
-  return LF_UNSUPPORTED;
+  if (status != SUPERFRIENDO_OK) return map_status(status);
+  /* Only the first profile has save states, so only its restore needs the scratch machine. */
+  if (k == 0u) {
+    status = open_machine(profiles[0], content, (uint32_t)size, &instance->scratch);
+    if (status != SUPERFRIENDO_OK) {
+      (void)superfriendo_destroy(&machine);
+      return map_status(status);
+    }
+  }
+  instance->machine = machine;
+  if (cartridge_ram(instance, &ram, &ram_bytes) == LF_OK) memcpy(instance->media_shadow, ram, ram_bytes);
+  out->loaded = 1u;
+  out->content_size_bytes = request->content_size_bytes;
+  out->effective_configuration_id = CONFIGURATION_ID;
+  return LF_OK;
 }
 
 lf_status lf_set_input(lf_instance *instance, const lf_input *input) {
@@ -276,14 +299,49 @@ static void expand_video(const uint8_t *in, uint8_t *out, size_t stride) {
   }
 }
 
-lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_run_result *out) {
+/* Advances `machine` until it has completed one frame more than *frames: the frame step of lf_advance and of the trial
+   run of a restore. The 32 kHz bytes of every call go to `staged` (IN_FRAMES sample frames) and *ticks follows every
+   call; *frames and *staged_frames are written when the frame is complete. A core fault sets *halted and is LF_OK:
+   BAD_STATE alone is not a halt, only a recorded fault code is. */
+static lf_status run_frame(superfriendo_machine *machine, uint8_t *staged, uint64_t *ticks, uint64_t *frames,
+                           uint32_t *staged_frames, int *halted) {
+  const uint64_t target_frames = *frames + 1u;
   superfriendo_progress progress;
-  superfriendo_video_desc video;
-  superfriendo_status status;
-  uint64_t target_frames;
-  uint32_t in_frames = 0u;
+  uint32_t count = 0u;
   uint32_t needed = 0u;
   int calls = 0;
+  do {
+    superfriendo_audio_desc audio;
+    superfriendo_status status;
+    if (calls++ == MAX_CALLS_PER_FRAME) return LF_LIMIT_EXCEEDED;
+    status = superfriendo_advance(machine, FRAME_CLOCKS, &progress);
+    if (status != SUPERFRIENDO_OK) {
+      superfriendo_fault_info fault;
+      if (status == SUPERFRIENDO_BAD_STATE && superfriendo_read_fault(machine, &fault) == SUPERFRIENDO_OK &&
+          fault.code != SUPERFRIENDO_FAULT_NONE) {
+        *halted = 1;
+        return LF_OK;
+      }
+      return map_status(status);
+    }
+    *ticks = progress.ticks;
+    /* The audio read covers only the last advance, so it follows every call. A full staging buffer fails. */
+    status = superfriendo_read_audio(machine, &audio, staged + 4u * count, (IN_FRAMES - count) * 4u, &needed);
+    if (status == SUPERFRIENDO_BUFFER_TOO_SMALL) return LF_LIMIT_EXCEEDED;
+    if (status != SUPERFRIENDO_OK) return map_status(status);
+    count += audio.samples;
+  } while (progress.frames < target_frames);
+  *frames = progress.frames;
+  *staged_frames = count;
+  return LF_OK;
+}
+
+lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_run_result *out) {
+  superfriendo_video_desc video;
+  superfriendo_status status;
+  lf_status step;
+  uint32_t in_frames = 0u;
+  uint32_t needed = 0u;
   if (out == NULL || out->struct_size != sizeof(*out)) return LF_INVALID_ARGUMENT;
   *out = (lf_run_result){
       .struct_size = sizeof(*out),
@@ -324,34 +382,14 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
 
   status = superfriendo_set_input(instance->machine, 0u, instance->buttons, instance->ticks);
   if (status != SUPERFRIENDO_OK) return map_status(status);
-  target_frames = instance->frames + 1u;
   instance->advanced = 1;
   instance->in_frames = 0u; /* the staging buffer is being overwritten */
-  do {
-    superfriendo_audio_desc audio;
-    if (calls++ == MAX_CALLS_PER_FRAME) return LF_LIMIT_EXCEEDED;
-    status = superfriendo_advance(instance->machine, FRAME_CLOCKS, &progress);
-    if (status != SUPERFRIENDO_OK) {
-      /* BAD_STATE alone is not a halt: only a recorded fault code is. */
-      superfriendo_fault_info fault;
-      if (status == SUPERFRIENDO_BAD_STATE &&
-          superfriendo_read_fault(instance->machine, &fault) == SUPERFRIENDO_OK &&
-          fault.code != SUPERFRIENDO_FAULT_NONE) {
-        instance->halted = 1;
-        out->stop_reason = LF_STOP_CORE_HALTED;
-        return LF_OK;
-      }
-      return map_status(status);
-    }
-    instance->ticks = progress.ticks;
-    /* The audio read covers only the last advance, so it follows every call. A full staging buffer fails. */
-    status = superfriendo_read_audio(instance->machine, &audio, instance->in + 4u * in_frames,
-                                     (IN_FRAMES - in_frames) * 4u, &needed);
-    if (status == SUPERFRIENDO_BUFFER_TOO_SMALL) return LF_LIMIT_EXCEEDED;
-    if (status != SUPERFRIENDO_OK) return map_status(status);
-    in_frames += audio.samples;
-  } while (progress.frames < target_frames);
-  instance->frames = progress.frames;
+  step = run_frame(instance->machine, instance->in, &instance->ticks, &instance->frames, &in_frames, &instance->halted);
+  if (step != LF_OK) return step;
+  if (instance->halted) {
+    out->stop_reason = LF_STOP_CORE_HALTED;
+    return LF_OK;
+  }
   instance->in_frames = in_frames;
   g_staged = instance;
 
@@ -451,8 +489,27 @@ lf_status lf_capture_snapshot(lf_instance *instance, uint8_t *destination, size_
   return LF_OK;
 }
 
-/* The envelope is checked first, then the facade restores all or nothing; the adapter's own state is committed only
-   after that. So every refusal leaves the machine and the resampler as they were. */
+/* Whether the adapter can run from the state the scratch machine now holds: one frame, by the calls lf_advance
+   makes. Nothing of the instance that a caller can observe is touched. */
+static int runs_a_frame(lf_instance *instance, const superfriendo_progress *restored) {
+  superfriendo_video_desc video;
+  uint64_t ticks = restored->ticks;
+  uint64_t frames = restored->frames;
+  uint32_t staged_frames = 0u;
+  uint32_t needed = 0u;
+  int halted = 0;
+  if (superfriendo_set_input(instance->scratch, 0u, 0u, ticks) != SUPERFRIENDO_OK) return 0;
+  if (run_frame(instance->scratch, instance->scratch_in, &ticks, &frames, &staged_frames, &halted) != LF_OK || halted) {
+    return 0;
+  }
+  return superfriendo_read_video(instance->scratch, &video, instance->video, sizeof(instance->video), &needed) ==
+         SUPERFRIENDO_OK;
+}
+
+/* The facade's CRC is forgeable and its range checks accept states this adapter cannot run: input queued for the
+   future, a full input queue, a counter about to overflow, a frame that never ends. So after the envelope checks the
+   state goes to the scratch machine and is run there, and only a state that passed reaches the machine. The adapter's
+   own state is committed last. So every refusal leaves the machine and the resampler as they were. */
 lf_status lf_restore_snapshot(lf_instance *instance, const uint8_t *source, size_t extent_bytes) {
   static const uint8_t zero[STATE_HEADER_BYTES - 20];
   superfriendo_progress progress;
@@ -466,7 +523,12 @@ lf_status lf_restore_snapshot(lf_instance *instance, const uint8_t *source, size
   }
   pos = read_le(source + 12, 4u);
   if (pos > 1u) return LF_INVALID_ARGUMENT;
-  if (superfriendo_restore(instance->machine, source + STATE_HEADER_BYTES, SUPERFRIENDO_S0_SNAPSHOT_BYTES, NULL,
+  if (superfriendo_restore(instance->scratch, source + STATE_HEADER_BYTES, SUPERFRIENDO_S0_SNAPSHOT_BYTES, NULL,
+                           &progress) != SUPERFRIENDO_OK ||
+      progress.ticks > MAX_RESTORED_COUNT || progress.frames > MAX_RESTORED_COUNT ||
+      progress.events_applied > MAX_RESTORED_COUNT ||
+      !runs_a_frame(instance, &progress) ||
+      superfriendo_restore(instance->machine, source + STATE_HEADER_BYTES, SUPERFRIENDO_S0_SNAPSHOT_BYTES, NULL,
                            &progress) != SUPERFRIENDO_OK) {
     return LF_INVALID_ARGUMENT;
   }
