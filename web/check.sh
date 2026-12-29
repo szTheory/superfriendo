@@ -23,6 +23,7 @@ NATIVE_CASES="native-adapter native-adapter-control"
 SCENARIOS="boot-live frog-hop-idle frog-hop-right sram-pass save-view-blank save-view-loaded"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
   source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag build-removes-old-outputs
+  build-refuse-out-libfuturo build-refuse-out-not-empty
   bash32-web readme notices
   tracer-boot-live
   $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view state-pass
@@ -142,25 +143,27 @@ mkdir -p "$WORK/fake-bin" || exit 2
 printf '#!/bin/bash\n: > "$WEB_CHECK_MARKER"\n' > "$WORK/fake-bin/docker"
 chmod +x "$WORK/fake-bin/docker" || exit 2
 
-# fake_build TREE SOURCE LOG: a full build.sh run of TREE with the fake docker first in PATH. SOURCE `-` leaves
-# LIBFUTURO_SOURCE unset. Sets BUILD_RC; $WORK/docker.marker exists when docker was started.
+# fake_build TREE SOURCE LOG [OUT]: a full build.sh run of TREE with the fake docker first in PATH. SOURCE `-` leaves
+# LIBFUTURO_SOURCE unset. OUT is the --out directory, by default one that does not exist yet. Sets BUILD_RC;
+# $WORK/docker.marker exists when docker was started.
 fake_build() {
-  local tree=$1 source=$2 log=$3
+  local tree=$1 source=$2 log=$3 out=${4:-$WORK/fake-out}
   BUILD_RC=0
   rm -rf "$WORK/fake-out" "$WORK/docker.marker"
   if [ "$source" = - ]; then
     env -u LIBFUTURO_SOURCE PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
-      /bin/bash "$tree/web/build.sh" --out "$WORK/fake-out" > "$log" 2>&1 || BUILD_RC=$?
+      /bin/bash "$tree/web/build.sh" --out "$out" > "$log" 2>&1 || BUILD_RC=$?
   else
     env LIBFUTURO_SOURCE="$source" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
-      /bin/bash "$tree/web/build.sh" --out "$WORK/fake-out" > "$log" 2>&1 || BUILD_RC=$?
+      /bin/bash "$tree/web/build.sh" --out "$out" > "$log" 2>&1 || BUILD_RC=$?
   fi
 }
 
-# refused NAME EXIT LINE TREE SOURCE: the run exits EXIT, prints a line starting with LINE and never starts docker.
+# refused NAME EXIT LINE TREE SOURCE [OUT]: the run exits EXIT, prints a line starting with LINE and never starts
+# docker.
 refused() {
   local name=$1 want=$2 line=$3 log=$WORK/$1.log
-  fake_build "$4" "$5" "$log"
+  fake_build "$4" "$5" "$log" "${6:-}"
   [ "$BUILD_RC" = "$want" ] || { show "$log"; fail "web.$name: exit $BUILD_RC, expected $want"; }
   grep -q "^$line" "$log" || { show "$log"; fail "web.$name: no line '$line'"; }
   [ ! -e "$WORK/docker.marker" ] || fail "web.$name: docker was started"
@@ -179,6 +182,7 @@ refused source-refuse-dirty 1 'FAIL-REASON: web.libfuturo-dirty:' "$ROOT" "$WORK
 rm -f "$WORK/lf-copy/superfriendo-untracked"
 printf '\n' >> "$WORK/lf-copy/include/libfuturo/libfuturo.h"
 refused source-refuse-dirty 1 'FAIL-REASON: web.libfuturo-dirty:' "$ROOT" "$WORK/lf-copy"
+git -C "$WORK/lf-copy" checkout --quiet -- include/libfuturo/libfuturo.h || fail web.source-clone
 ok source-refuse-dirty
 
 mkdir -p "$WORK/not-a-checkout" || exit 2
@@ -265,6 +269,42 @@ for name in $OUTPUTS; do
   [ ! -e "$TREE/build/web-snes/$name" ] || fail "web.build-removes-old-outputs: $name is left over"
 done
 ok build-removes-old-outputs
+
+# --out never writes into the libfuturo checkout, however it is spelled: the checkout, a directory in it, one that does
+# not exist yet, and through a symlink. The test flag makes no difference.
+ln -s "$WORK/lf-copy/examples" "$WORK/lf-link" || exit 2
+for out in "$WORK/lf-copy" "$WORK/lf-copy/examples/browser-player" "$WORK/lf-copy/superfriendo-new/deeper" \
+  "$WORK/lf-link/browser-player" "$WORK/lf-link/superfriendo-new"; do
+  refused build-refuse-out-libfuturo 1 'FAIL-REASON: web.out-in-libfuturo:' "$ROOT" "$WORK/lf-copy" "$out"
+done
+rm -f "$WORK/docker.marker"
+BUILD_RC=0
+env LIBFUTURO_SOURCE="$WORK/lf-copy" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
+  /bin/bash "$ROOT/web/build.sh" --test-drop-resampler-state --out "$WORK/lf-copy/superfriendo-new" \
+  > "$WORK/out-flag.log" 2>&1 || BUILD_RC=$?
+{ [ "$BUILD_RC" = 1 ] && [ ! -e "$WORK/docker.marker" ] &&
+  grep -q '^FAIL-REASON: web.out-in-libfuturo:' "$WORK/out-flag.log"; } ||
+  { show "$WORK/out-flag.log"; fail "web.build-refuse-out-libfuturo: with the test flag"; }
+STATUS=$(git -C "$WORK/lf-copy" status --porcelain --untracked-files=all --ignored) || exit 2
+{ [ -z "$STATUS" ] && [ ! -e "$WORK/lf-copy/superfriendo-new" ] &&
+  [ ! -e "$WORK/lf-copy/examples/superfriendo-new" ]; } ||
+  fail "web.build-refuse-out-libfuturo: the checkout was written to"
+ok build-refuse-out-libfuturo
+
+# A directory with files of its own is refused, and nothing in it changes. Controls: an empty directory is accepted and
+# marked, and the marked directory is accepted again although it then holds other files.
+mkdir -p "$WORK/other-out" "$WORK/empty-out" || exit 2
+printf 'not from a build\n' > "$WORK/other-out/LICENSE"
+refused build-refuse-out-not-empty 1 'FAIL-REASON: web.out-not-empty:' "$ROOT" "$LF" "$WORK/other-out"
+{ [ "$(cat "$WORK/other-out/LICENSE")" = 'not from a build' ] && [ "$(ls -A "$WORK/other-out")" = LICENSE ]; } ||
+  fail "web.build-refuse-out-not-empty: the directory changed"
+for run in first again; do
+  fake_build "$ROOT" "$LF" "$WORK/empty-out.log" "$WORK/empty-out"
+  { [ -e "$WORK/docker.marker" ] && [ -f "$WORK/empty-out/.superfriendo-web-build" ]; } ||
+    { show "$WORK/empty-out.log"; fail "web.build-refuse-out-not-empty: control, $run run"; }
+  printf 'a file\n' > "$WORK/empty-out/other"
+done
+ok build-refuse-out-not-empty
 
 # ---------------------------------------------------------------- the stock-bash construct scan over web/*.sh
 # A copy of checks/bash32-compat.sh scans copies of web/*.sh under its own root; checks/ is not edited.
