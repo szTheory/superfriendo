@@ -9,7 +9,7 @@ runner_binary	runner_binary	superfriendo-run	headless runner (Phase 4)	active
 content_magic	content_magic	584b514c30000000	frozen 8-byte magic of the toy-machine content (committed format; never renamed)	active
 recording_magic_line	recording_magic_line	XKQR 1	frozen line 1 of every input recording (locked decision, 36-CONTEXT)	active
 recording_ext	recording_ext	.xkqr	frozen input recording file extension	active
-save_magic	save_magic	584b5153	frozen magic of the committed snapshot header, followed by a version byte 0x01 and three zero bytes (header of the superfriendo-save-v1 snapshot; CRC-32C trailer)	active
+save_magic	save_magic	584b5153	frozen magic of the committed snapshot header, followed by a version byte 0x02 and three zero bytes (header of the superfriendo-save-v1 snapshot; CRC-32C trailer)	active
 save_ext	save_ext	.xkqs	frozen snapshot file extension (file bytes are the superfriendo-save-v1 snapshot)	active
 digest_domain_progress	digest_domain_progress	superfriendo-progress-v0\0	domain-separation prefix of the progress digest	active
 digest_domain_video	digest_domain_video	superfriendo-video-v0\0	domain-separation prefix of the video digest	active

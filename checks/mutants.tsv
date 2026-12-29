@@ -479,7 +479,7 @@ sys-render-forceblank	c/core/sys.c	(s->snes_ppu_inidisp & 0x80u) == 0u && bright
 #   call superfriendo_core_sys_read_state or superfriendo_core_snes_snapshot_restore, so a row of snap.inc cannot change an old row's observed set.
 # Plan 11-04, tracer row 1 (header version check ignored, class 1):
 #   snap-version-ignored (`bytes[SNAP_H_VERSION] != (uint8_t)SUPERFRIENDO_SNAPSHOT_VERSION` becomes a self comparison, never true): the only case that
-#     reads a header with a wrong version byte is snap.refusal-leaves-state (LEAVES_FROM "version": byte 4 set to 2, CRC recomputed, expects
+#     reads a header with a wrong version byte is snap.refusal-leaves-state (LEAVES_FROM "version" and "version 1": byte 4 set to 3 and 1, CRC recomputed, expects
 #     snapshot.version). With the check gone every other check of that snapshot passes (valid payload), so restore returns NULL and
 #     snap_expect_refusal fails: that case, and no other (grep of the cases: byte 4 is edited nowhere else; the writer side is not mutated).
 snap-version-ignored	c/core/snap.inc	bytes[SNAP_H_VERSION] != (uint8_t)SUPERFRIENDO_SNAPSHOT_VERSION	bytes[SNAP_H_VERSION] != bytes[SNAP_H_VERSION]	core=snap.refusal-leaves-state

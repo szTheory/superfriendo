@@ -60,6 +60,8 @@ contract_status_names
 contract_video_before_frame_bad_state
 observe_classifier_self_test
 observe_record_shape
+ports_cgram_low_byte_waits
+ports_cgram_word_lands_control
 ports_dma_regs_readback
 ports_dma_run_control
 ports_irq_disable_ack

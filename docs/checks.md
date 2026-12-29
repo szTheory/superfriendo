@@ -1264,7 +1264,7 @@ The S0 machine snapshot (format id `superfriendo-save-v1`, registry rows `save_m
 experimental: no ABI promise and no cross-version promise (a restore of any other version is refused). Code: `c/core/snap.inc` (header, CRC-32C, staged restore),
 two facade entries `superfriendo_snapshot` and `superfriendo_restore` that only loop and map statuses, contract text in `include/superfriendo/superfriendo.h`.
 
-- Layout: 64-byte header (magic `XKQS`, version byte 1, three zero bytes, header_len, 24-byte NUL-padded profile id `s0-ntsc-lorom`, content size, content CRC-32C, the
+- Layout: 64-byte header (magic `XKQS`, version byte 2 (1 before Phase 80; a version 1 snapshot is refused `snapshot.version`), three zero bytes, header_len, 24-byte NUL-padded profile id `s0-ntsc-lorom`, content size, content CRC-32C, the
   three facade-only scalars, payload_len), then the exact bytes of `superfriendo_core_sys_write_state` (528408 for S0), then a 4-byte CRC-32C trailer: 528476 bytes. The payload
   section table is `consumer/state_layout.h`, derived by hand and sum-checked by case `snap.layout-sum`.
 - Refusal ids: `snapshot.magic`, `snapshot.version`, `snapshot.length`, `snapshot.crc`, `snapshot.profile`, `snapshot.content`, `snapshot.trailing` (structural, plan 11-01),

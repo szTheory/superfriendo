@@ -85,7 +85,7 @@ static void snap_chunk(superfriendo_core_sys *s, uint32_t chunk) {
  * down BEFORE running: 100 chunks of 1364 master clocks (one line each), 136400 clocks; where that falls relative to a frame
  * boundary is not claimed here (the capture-point cases pin mid-frame, DMA and queued points). Machine A (seed 1) advances
  * 100 chunks and is written with the facade scalars 1, 50, 1364 (hand-chosen constants): the snapshot is 528476 bytes
- * starting 58 4B 51 53 01 00 00 00 and ending with the CRC-32C of everything before the trailer (checked against the
+ * starting 58 4B 51 53 02 00 00 00 and ending with the CRC-32C of everything before the trailer (checked against the
  * independent table-driven reference). Machine B (a different seed, so its power-on state differs) restores it: the scalars
  * come back as 1, 50, 1364, B's snapshot equals A's byte for byte, and after 3 further chunks on both the snapshots are
  * still equal. Negative control: a snapshot with one payload bit flipped is refused with snapshot.crc, the scalars stay
@@ -117,7 +117,7 @@ static void case_snap_roundtrip_tracer(void) {
   CHECK(why != NULL && strcmp(why, "snapshot.length") == 0);
   CHECK(superfriendo_core_snes_snapshot_write(a, 1u, 50u, 1364u, snap_a, SNAP_BYTES, &why) == SNAP_BYTES);
   CHECK(snap_a[0] == 0x58u && snap_a[1] == 0x4Bu && snap_a[2] == 0x51u && snap_a[3] == 0x53u);
-  CHECK(snap_a[4] == 0x01u && snap_a[5] == 0u && snap_a[6] == 0u && snap_a[7] == 0u);
+  CHECK(snap_a[4] == 0x02u && snap_a[5] == 0u && snap_a[6] == 0u && snap_a[7] == 0u);
   CHECK(snap_u32(snap_a, 8u) == 64u && snap_u32(snap_a, 60u) == SNAP_PAYLOAD_BYTES);
   CHECK(snap_u32(snap_a, 44u) == 1u && snap_u32(snap_a, 48u) == 50u && snap_u32(snap_a, 52u) == 1364u);
   CHECK(snap_u32(snap_a, SNAP_BYTES - 4u) == snap_ref_crc32c(snap_a, SNAP_BYTES - 4u));
@@ -411,11 +411,32 @@ static void case_snap_header_canonical(void) {
  * first-fault provenance block is non-serialized). Any change needs a format-version decision and a write_state/read_state
  * edit. The serialized and snapshot sizes are pinned to the hand-derived 528408 and 528476. */
 static void case_snap_size_pin(void) {
+  superfriendo_core_spc700 *spc;
+  uint8_t rom[SUPERFRIENDO_SPC700_ROM_SIZE];
+  uint32_t i;
   if (sizeof(superfriendo_core_sys) != 529792u)
     case_failf("sizeof(superfriendo_core_sys) = %zu, pinned 529792: a snapshot format-version decision and a write_state/read_state "
                "edit are required", sizeof(superfriendo_core_sys));
   CHECK(SUPERFRIENDO_SNES_STATE_BYTES == 528408u && SUPERFRIENDO_SNAPSHOT_BYTES == 528476u);
   CHECK(SUPERFRIENDO_SNAPSHOT_HEADER_BYTES == 64u && SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES == 4u);
+  /* The boot ROM as the SPC700 reads it. A snapshot stores the PC that indexes these bytes, not the bytes: when they change,
+   * bump SUPERFRIENDO_SNAPSHOT_VERSION and move the two values below together. One exception: the Phase 80 gap closure
+   * changed the bytes while version 2 had never been released, so the version stays 2 and only the CRC moved. */
+  spc = (superfriendo_core_spc700 *)malloc(sizeof(*spc));
+  CHECK(spc != NULL);
+  superfriendo_core_spc700_init(spc);
+  for (i = 0u; i < SUPERFRIENDO_SPC700_ROM_SIZE; i++) {
+    uint32_t at = SUPERFRIENDO_SPC700_ROM_BASE + i;
+    spc->ctl = 0x80u; /* boot ROM mapped */
+    spc->pc = 0x0200u;
+    spc->ram[0x0200u] = 0xE5u; /* MOV A,!abs */
+    spc->ram[0x0201u] = (uint8_t)at;
+    spc->ram[0x0202u] = (uint8_t)(at >> 8);
+    (void)superfriendo_core_spc700_step(spc);
+    rom[i] = spc->a;
+  }
+  free(spc);
+  CHECK(SUPERFRIENDO_SNAPSHOT_VERSION == 2u && snap_ref_crc32c(rom, SUPERFRIENDO_SPC700_ROM_SIZE) == 0xB851F970u);
 }
 
 /* Case snap.admit-not-serialized (Phase 53, ADMIT-02): the admission descriptor is envelope storage, never serialized.
@@ -1545,8 +1566,10 @@ static void case_snap_refusal_leaves_state(void) {
   LEAVES_FROM("magic byte 2", "snapshot.magic", edited[2] ^= 1u);
   LEAVES_FROM("magic byte 3", "snapshot.magic", edited[3] ^= 1u);
   LEAVES_FROM("header_len", "snapshot.length", edited[8] ^= 1u);
-  LEAVES_FROM("version", "snapshot.version", edited[4] = 2u);
-  LEAVES_FROM("length", "snapshot.length", edited[60] ^= 1u);
+  LEAVES_FROM("version", "snapshot.version", edited[4] = 3u);
+  /* version 1 is what builds before the Phase 80 boot routine wrote: their saved SPC700 PC indexes the old routine */
+  LEAVES_FROM("version 1", "snapshot.version", edited[4] = 1u);
+  LEAVES_FROM("length","snapshot.length", edited[60] ^= 1u);
   LEAVES_FROM("profile", "snapshot.profile", edited[12] = 'x');
   LEAVES_FROM("reserved header", "snapshot.reserved", edited[5] = 1u);
   LEAVES_FROM("facade", "snapshot.facade", edited[44] = 2u);

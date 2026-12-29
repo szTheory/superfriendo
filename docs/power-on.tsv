@@ -7,8 +7,10 @@
 #   class O  not modelled yet: the tag is reserved and no value is produced.
 # For K rows tag is `-` and size is the width of the element in bits. Sources: WDC-W65C816S-2.25 (WDC W65C816S datasheet, section 2.25,
 # the reset table), nesdev-MMIO and nesdev-DMA-registers (the SNESdev wiki register pages; fullsnes agrees except where a source cell says so).
-# Stored in Phase 2 state: the cpu rows are written into the CPU register fields; of the 5A22 I/O and DMA-channel rows only memsel has a field in
-# the Phase 2 state block (the others are documented values for the devices of later plans and are not stored yet).
+# Stored state: the cpu rows are written into the CPU register fields and memsel into its field. The other 5A22 I/O and DMA-channel rows
+# record documented console values, which are not all what the core starts with. The Phase 2 state block stores none of them. The s0 machine
+# starts nmitimen, mdmaen, hdmaen and wrio at the documented value, but starts htime, vtime, wrmpya, wrdiv and every $43x0-$43xA register
+# at 0 (a model default, not hardware evidence), and does not store $43xB or $43xF (the unused row).
 id	tag	size	class	source	introduced_in_policy
 wram	1	131072	U	fixed by policy: counter-mode stream, docs/power-on.md Formulas	poweron-v1
 cpu	2	8	U	WDC-W65C816S-2.25: A, XL, YL, SL, N, V, Z, C not initialised	poweron-v1

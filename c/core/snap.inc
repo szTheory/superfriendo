@@ -17,8 +17,8 @@
 #define SNAP_PAD0_AT 168u
 #define SNAP_PAD1_AT 172u
 #define SNAP_EXT_AT SUPERFRIENDO_SYS_STATE_BYTES
-/* offsets inside the extension: enabled word 0; input reserved words 328..347; DMA reserved words 181572..181579;
- * audio reserved word 181648; PPU2 mosaic word, the $2133 SETINI word and the $210A BG4SC word (the 175-word PPU2
+/* offsets inside the extension: enabled word 0; input reserved words 328..347; two former DMA reserved words, the
+ * inverted $4201 latch at 181572 and the VRAM read buffer at 181576; audio reserved word 181648; PPU2 mosaic word, the $2133 SETINI word and the $210A BG4SC word (the 175-word PPU2
  * block starts at 181668, the mosaic word at +688, SETINI at +692); the $2180-$2183 WRAM port address, the
  * snes_ppu_beam word and the snes_ppu_stat word (+736) */
 #define SNAP_EXT_INPUT_RESERVED_AT (SNAP_EXT_AT + 328u)

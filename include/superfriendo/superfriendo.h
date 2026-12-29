@@ -163,7 +163,9 @@
  * so a battery file is restored with superfriendo_sram_import and never with a snapshot. CRC-32C detects accidental damage only:
  * it is forgeable and is not an identity or integrity guarantee, and the content CRC is not a binding to a cartridge.
  *
- * Snapshot (experimental; the format id is superfriendo-save-v1 and there is no cross-version promise). superfriendo_snapshot serializes
+ * Snapshot (experimental; the format id is superfriendo-save-v1 and there is no cross-version promise). The header carries a version
+ * byte, currently 2; superfriendo_restore refuses any other value as `snapshot.version`, including the 1 written by earlier builds,
+ * whose saved audio CPU state belongs to a different boot routine. superfriendo_snapshot serializes
  * a loaded S0 machine into a caller-supplied buffer of SUPERFRIENDO_S0_SNAPSHOT_BYTES bytes (a 64-byte header, the machine
  * state payload, a 4-byte CRC-32C trailer; the layout is documented in c/core/sys.h). `m` and `needed` must be non-NULL.
  * `buf == NULL` with `capacity == 0` is a size query: OK, `*needed` set, nothing else touched. `buf == NULL` with

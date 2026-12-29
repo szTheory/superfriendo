@@ -558,7 +558,7 @@ uint32_t superfriendo_core_sys_write_state(const superfriendo_core_sys *s, uint8
 /* Plan 11-01: the S0 snapshot (format id superfriendo-save-v1, docs/identifiers.tsv). Experimental: no cross-version promise.
  *
  * File layout, little endian, no pointers, no padding other than the named zero bytes:
- *   header 64 bytes: magic "XKQS" (4), version byte 0x01, three zero bytes, u32 header_len (64), profile id (24 bytes,
+ *   header 64 bytes: magic "XKQS" (4), version byte 0x02 (SUPERFRIENDO_SNAPSHOT_VERSION), three zero bytes, u32 header_len (64), profile id (24 bytes,
  *   NUL padded "s0-ntsc-lorom"), u32 content_size, u32 content CRC-32C (of the loaded cartridge bytes), u32 advanced,
  *   u32 last_audio_samples, u64 last_master_delta (the three facade-only scalars), u32 payload_len;
  *   payload: exactly the bytes of superfriendo_core_sys_write_state (SUPERFRIENDO_SNES_STATE_BYTES for an S0 machine);
@@ -580,8 +580,14 @@ uint32_t superfriendo_core_sys_write_state(const superfriendo_core_sys *s, uint8
  * Plan 11-02 completes the validation: every serialized field whose consumer indexes memory, loops, divides or gates a decision is
  * range checked (table: docs/checks.md "Per-field range table"), the scheduler conditions of snes_events_preflight are replayed at
  * the payload clock with the boundary invariants, the facade-only scalars are validated against the payload, and a snapshot of
- * a machine with fault != 0 is refused on both sides (snapshot.fault). A snapshot is taken and restored at an advance boundary only. */
-#define SUPERFRIENDO_SNAPSHOT_VERSION 1u
+ * a machine with fault != 0 is refused on both sides (snapshot.fault). A snapshot is taken and restored at an advance boundary only.
+ *
+ * Version byte: a restore refuses every other value (snapshot.version). A snapshot holds the SPC700 PC and registers but not the
+ * boot ROM they index, so a change to the bytes of spc_boot_rom (c/apu/spc700.c), or to the meaning of a serialized word, needs a
+ * new version even when the size does not change. Version 1: every build before the Phase 80 boot routine. Version 2: that
+ * routine (its instructions moved and it keeps the last echo in X), and two former DMA reserved words hold the $4201 latch and
+ * the VRAM read buffer. */
+#define SUPERFRIENDO_SNAPSHOT_VERSION 2u
 #define SUPERFRIENDO_SNAPSHOT_HEADER_BYTES 64u
 #define SUPERFRIENDO_SNAPSHOT_TRAILER_BYTES 4u
 #define SUPERFRIENDO_SNAPSHOT_PROFILE_BYTES 24u

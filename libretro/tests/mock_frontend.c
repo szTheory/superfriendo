@@ -5327,14 +5327,14 @@ static size_t mock_save_state_audio_batch(const int16_t *data, size_t frames) {
   return frames;
 }
 
-/* Header fields asserted from c/core/snap.inc: magic "XKQS", version 1, three zero bytes, header length
+/* Header fields asserted from c/core/snap.inc: magic "XKQS", version 2, three zero bytes, header length
  * 64, the NUL-padded profile id, the loaded content size, and the payload length. */
 static int save_state_header_ok(const uint8_t *bytes) {
   static const uint8_t magic[4] = {0x58u, 0x4Bu, 0x51u, 0x53u};
   static const char profile[] = "s0-ntsc-lorom";
   uint32_t i;
   if (memcmp(bytes, magic, sizeof magic) != 0) return 0;
-  if (bytes[4] != 1u || bytes[5] != 0u || bytes[6] != 0u || bytes[7] != 0u) return 0;
+  if (bytes[4] != 2u || bytes[5] != 0u || bytes[6] != 0u || bytes[7] != 0u) return 0;
   if (read_u32le(&bytes[8]) != SAVE_STATE_HEADER_BYTES) return 0;
   for (i = 0u; i < SAVE_STATE_PROFILE_BYTES; ++i) {
     uint8_t want = i < (uint32_t)(sizeof profile - 1u) ? (uint8_t)profile[i] : 0u;

@@ -310,7 +310,7 @@ static void t_rom_overlay(void) {
   put(0x0200, read_rom, sizeof read_rom);
   core.pc = 0x0200;
   superfriendo_core_spc700_step(&core);
-  check("rom-overlay", core.a == 0xCD, "$FFC0 reads the boot ROM while enabled", core.a, 0xCD);
+  check("rom-overlay", core.a == 0xE8, "$FFC0 reads the boot ROM while enabled", core.a, 0xE8);
   put(0x0210, write_ram, sizeof write_ram);
   core.pc = 0x0210;
   superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);
@@ -318,7 +318,7 @@ static void t_rom_overlay(void) {
   put(0x0200, read_rom, sizeof read_rom);
   core.pc = 0x0200;
   superfriendo_core_spc700_step(&core);
-  check("rom-overlay", core.a == 0xCD, "the ROM still reads after the write", core.a, 0xCD);
+  check("rom-overlay", core.a == 0xE8, "the ROM still reads after the write", core.a, 0xE8);
   put(0x0220, off, sizeof off);
   core.pc = 0x0220;
   superfriendo_core_spc700_step(&core); superfriendo_core_spc700_step(&core);

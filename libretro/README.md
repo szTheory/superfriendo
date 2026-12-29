@@ -142,6 +142,11 @@ after unload and for a battery-profile machine. Serialization writes exactly
 a short buffer, a different content, a short, long or corrupted snapshot, and a
 refusal from the facade all return false and leave the machine untouched.
 
+The snapshot header carries version byte 2. A state saved by an earlier build,
+including every released preview up to `v0.1.0-preview.12`, carries version 1
+and is refused (`snapshot.version`): `retro_unserialize` returns false and the
+running session is unchanged. There is no conversion.
+
 A snapshot is taken and restored only at an advance boundary. `retro_run`
 advances the machine once per call, so a frontend call between runs is a
 boundary; a reentrant call is refused by the adapter's operation guard. The

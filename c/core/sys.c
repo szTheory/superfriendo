@@ -1192,10 +1192,10 @@ static void snes_ppu_write(superfriendo_core_sys *s, uint32_t reg, uint32_t data
   } else if (reg == 0x2122u) {
     uint32_t byte_addr = (s->snes_ppu_cgram_addr & 0xFFu) * 2u;
     if (s->snes_ppu_cgram_write_high == 0u) {
-      s->snes_ppu_cgram_latch = d;
-      s->snes_cgram[byte_addr] = (uint8_t)d;
+      s->snes_ppu_cgram_latch = d; /* the low byte waits: the word reaches CGRAM with the high byte */
       s->snes_ppu_cgram_write_high = 1u;
     } else {
+      s->snes_cgram[byte_addr] = (uint8_t)s->snes_ppu_cgram_latch;
       s->snes_cgram[byte_addr + 1u] = (uint8_t)(d & 0x7Fu);
       s->snes_ppu_cgram_write_high = 0u;
       s->snes_ppu_cgram_addr = (s->snes_ppu_cgram_addr + 1u) & 0xFFu;

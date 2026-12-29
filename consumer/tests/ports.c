@@ -36,6 +36,8 @@
  *   vram_first_read_control        the first word read after setting the address is the addressed word.
  *   upload_first_byte_at_once      a $00 first data byte sent as soon as the audio CPU echoes $CC is uploaded.
  *   upload_first_byte_late_control the same upload with the byte sent after a delay.
+ *   cgram_low_byte_waits           a low byte written to $2122 with no high byte leaves the colour unchanged.
+ *   cgram_word_lands_control       a colour written low byte then high byte reads back.
  *
  * Exit: 0 the case passed (prints PORTS-OK <case>); 1 an assertion failed (prints PORTS-FAIL <case>
  * detail); 2 usage, an unknown case or a setup failure.
@@ -213,8 +215,10 @@ static void unload_guest(void) {
   if (superfriendo_destroy(&g_machine) != SUPERFRIENDO_OK) setup_failure("destroy failed");
 }
 
-/* Counts timer IRQs over three whole frames, HTIME = 40 and VTIME = 100, with the given $4200 value. */
-static int timer_case(const char *name, uint32_t enable, uint32_t least, uint32_t most) {
+/* Counts timer IRQs over three whole frames, HTIME = 40 and VTIME = 100, with the given $4200 value. The window is three
+ * frames of 262 lines and both of its edges are far from a match, so the count is exact: 786 with one match per line,
+ * 3 with one per frame. */
+static int timer_case(const char *name, uint32_t enable, uint32_t expected) {
   uint8_t w[PORTS_WRAM_BYTES];
   uint32_t first;
   uint32_t count;
@@ -241,9 +245,8 @@ static int timer_case(const char *name, uint32_t enable, uint32_t least, uint32_
     printf("PORTS-FAIL %s the guest did not finish its setup\n", name);
     return 1;
   }
-  if (count < least || count > most) {
-    printf("PORTS-FAIL %s timer IRQs in 3 frames=%u, expected %u..%u\n", name, (unsigned)count, (unsigned)least,
-           (unsigned)most);
+  if (count != expected) {
+    printf("PORTS-FAIL %s timer IRQs in 3 frames=%u, expected %u\n", name, (unsigned)count, (unsigned)expected);
     return 1;
   }
   printf("PORTS-OK %s\n", name);
@@ -803,6 +806,31 @@ static int upload_first_byte_case(const char *name, int late) {
   return passed(name);
 }
 
+/* CG data is written low byte then high byte, and the word reaches CGRAM with the second byte. Colour $10 is set
+ * to $1234; with `lone` one more low byte is then written at the same address, and the colour is read back. */
+static int cgram_case(const char *name, int lone) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  store(&g_guest, 0x2100u, 0x80u); /* forced blank */
+  store(&g_guest, 0x2121u, 0x10u);
+  store(&g_guest, 0x2122u, 0x34u); /* low */
+  store(&g_guest, 0x2122u, 0x12u); /* high */
+  if (lone) {
+    store(&g_guest, 0x2121u, 0x10u);
+    store(&g_guest, 0x2122u, 0x56u); /* low, no high */
+  }
+  store(&g_guest, 0x2121u, 0x10u); /* back to the low byte of colour $10 */
+  copy(&g_guest, 0x213Bu, 0x30u);
+  copy(&g_guest, 0x213Bu, 0x31u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (w[0x30u] != 0x34u || (w[0x31u] & 0x7Fu) != 0x12u) { /* bit 7 of the high byte is open bus */
+    printf("PORTS-FAIL %s colour=%02x%02x, expected 1234\n", name, (unsigned)(w[0x31u] & 0x7Fu), (unsigned)w[0x30u]);
+    return 1;
+  }
+  return passed(name);
+}
+
 int main(int argc, char **argv) {
   const char *name;
   if (argc != 2) {
@@ -810,9 +838,9 @@ int main(int argc, char **argv) {
     return 2;
   }
   name = argv[1];
-  if (strcmp(name, "irq_v_only") == 0) return timer_case(name, 0x20u, 2u, 4u);
-  if (strcmp(name, "irq_h_only") == 0) return timer_case(name, 0x10u, 701u, 0xFFFFu);
-  if (strcmp(name, "irq_hv_control") == 0) return timer_case(name, 0x30u, 2u, 4u);
+  if (strcmp(name, "irq_v_only") == 0) return timer_case(name, 0x20u, 3u);
+  if (strcmp(name, "irq_h_only") == 0) return timer_case(name, 0x10u, 786u);
+  if (strcmp(name, "irq_hv_control") == 0) return timer_case(name, 0x30u, 3u);
   if (strcmp(name, "nmi_late_enable") == 0) return late_enable_case(name, 0x4212u, 1u, 2u);
   if (strcmp(name, "nmi_late_enable_acked_control") == 0) return late_enable_case(name, 0x4210u, 0u, 1u);
   if (strcmp(name, "rdnmi_clears_at_vblank_end") == 0) return rdnmi_clears_case(name);
@@ -837,6 +865,8 @@ int main(int argc, char **argv) {
   if (strcmp(name, "vram_first_read_control") == 0) return vram_first_read_case(name);
   if (strcmp(name, "upload_first_byte_at_once") == 0) return upload_first_byte_case(name, 0);
   if (strcmp(name, "upload_first_byte_late_control") == 0) return upload_first_byte_case(name, 1);
+  if (strcmp(name, "cgram_low_byte_waits") == 0) return cgram_case(name, 1);
+  if (strcmp(name, "cgram_word_lands_control") == 0) return cgram_case(name, 0);
   fprintf(stderr, "superfriendo-ports: unknown case %s\n", name);
   return 2;
 }

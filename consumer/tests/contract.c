@@ -1691,7 +1691,7 @@ static void s0_case_successful_reload(const uint8_t *good, uint32_t good_size, c
 
 /* Plan 11-01 tracer through the installed header: the facade pair superfriendo_snapshot / superfriendo_restore. Machine A (seed 1) advances 100
  * chunks of 1364 master clocks and is snapshotted; the size query reports the hand-derived 528476 bytes (64 header + 528408
- * payload + 4 trailer) and the buffer begins 58 4B 51 53 01 00 00 00. Machine B (a different seed) restores it: the returned
+ * payload + 4 trailer) and the buffer begins 58 4B 51 53 02 00 00 00. Machine B (a different seed) restores it: the returned
  * progress equals A's last progress, B's snapshot equals A's byte for byte, and the three allocator counters do not move
  * during snapshot and restore. Negative control: one flipped payload bit is UNSUPPORTED with snapshot.crc, every output but
  * the refusal id is untouched, and B's snapshot is unchanged. Three further equal advances keep progress, video and audio
@@ -1729,9 +1729,9 @@ static void s0_case_snapshot_roundtrip(const uint8_t *good, uint32_t size) {
   needed = 0u;
   st = superfriendo_snapshot(a, snap_a, (uint32_t)SNAP_BYTES, &needed);
   if (st != SUPERFRIENDO_OK || needed != (uint32_t)SNAP_BYTES) fail_exit("s0.assertions", "snapshot returned %s", superfriendo_status_name(st));
-  if (snap_a[0] != 0x58u || snap_a[1] != 0x4Bu || snap_a[2] != 0x51u || snap_a[3] != 0x53u || snap_a[4] != 1u ||
+  if (snap_a[0] != 0x58u || snap_a[1] != 0x4Bu || snap_a[2] != 0x51u || snap_a[3] != 0x53u || snap_a[4] != 2u ||
       snap_a[5] != 0u || snap_a[6] != 0u || snap_a[7] != 0u) {
-    fail_exit("s0.assertions", "snapshot header does not begin 58 4B 51 53 01 00 00 00");
+    fail_exit("s0.assertions", "snapshot header does not begin 58 4B 51 53 02 00 00 00");
   }
   memset(&pr, 0xAB, sizeof pr);
   st = superfriendo_restore(b, snap_a, (uint32_t)SNAP_BYTES, &refusal, &pr);
@@ -2414,7 +2414,8 @@ static void s0_case_restore_wrong_content(const uint8_t *good, uint32_t size, co
 
 /* One flipped byte per region. Predicted ids, written before the run: without recomputing the trailer CRC the CRC gate runs first, so a
  * flip in the header (byte 44), WRAM (payload 224 + 100), VRAM (246420 + 7), ARAM (429120 + 1000) or the trailer (last byte) is
- * snapshot.crc. With the CRC recomputed: byte 0 snapshot.magic, byte 4 snapshot.version, byte 5 snapshot.reserved, byte 8
+ * snapshot.crc. With the CRC recomputed: byte 0 snapshot.magic, byte 4 (set to 1, what earlier builds wrote, or to 3)
+ * snapshot.version, byte 5 snapshot.reserved, byte 8
  * snapshot.length, byte 12 snapshot.profile, byte 40 snapshot.content, byte 44 set to 2 snapshot.facade, payload 108 (CPU fault) set to 1
  * snapshot.fault, the snes_line word set to 272 snapshot.field. A WRAM, VRAM or ARAM flip with the CRC recomputed is data and is
  * ACCEPTED (control: the harness can accept; the restored machine's snapshot then shows exactly that flipped byte). */
@@ -2434,9 +2435,9 @@ static void s0_case_restore_flip_regions(const uint8_t *good, uint32_t size) {
     uint32_t at;
     uint8_t value;
     const char *id;
-  } edits[] = {{0u, 0x59u, "snapshot.magic"},      {4u, 2u, "snapshot.version"},    {5u, 1u, "snapshot.reserved"},
-               {8u, 65u, "snapshot.length"},       {12u, 'x', "snapshot.profile"},  {40u, 0xFFu, "snapshot.content"},
-               {44u, 2u, "snapshot.facade"},       {(uint32_t)HDR + 108u, 1u, "snapshot.fault"}};
+  } edits[] = {{0u, 0x59u, "snapshot.magic"},      {4u, 1u, "snapshot.version"},    {4u, 3u, "snapshot.version"},
+               {5u, 1u, "snapshot.reserved"},      {8u, 65u, "snapshot.length"},    {12u, 'x', "snapshot.profile"},
+               {40u, 0xFFu, "snapshot.content"},   {44u, 2u, "snapshot.facade"},    {(uint32_t)HDR + 108u, 1u, "snapshot.fault"}};
   if (edited == NULL) fail_exit("s0.assertions", "buffer");
   hook_init(&h, HOOK_COUNTING);
   hook_init(&h2, HOOK_COUNTING);

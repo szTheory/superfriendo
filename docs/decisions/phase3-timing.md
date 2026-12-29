@@ -250,6 +250,12 @@ the selected model and runner contract, not physical hardware edge timing.
 
 ### Interrupts and DMA
 
+> Superseded in part by ADR 0003, "Phase 3 interrupt integration" (the Phase 80
+> flag rules). A `$4200` write that takes bit 7 from 0 to 1 while the RDNMI flag
+> is set and no edge is pending now schedules one NMI. The flag also clears at
+> the end of V-Blank, and a `$4200` write with bits 4 and 5 both clear
+> acknowledges the timer IRQ. The text below is the Phase 3 candidate as written.
+
 - V-Blank start at line 224/horizontal 0 sets the candidate blank flag. If the
   NMI enable bit is set at that edge, queue one NMI assertion; enabling NMI later
   while the flag is already set does not synthesize a new edge. Reading `$4210`
