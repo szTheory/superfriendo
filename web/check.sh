@@ -67,6 +67,7 @@ LF=$(cd "$LIBFUTURO_SOURCE" && pwd -P) || exit 2
 # make_images writes every generated input into $WORK/img. Recipes:
 #   diag-s0-*.sfc       scripts/gen-s0.sh (original spec fixtures/s0/diag-s0.spec)
 #   diag-hirom-*.sfc    scripts/gen-cart.sh (original spec fixtures/s0/diag-cart.spec), also diag-sram-*.sfc
+#   diag-s0-tone.sfc    scripts/gen-s0-tone.sh (original spec fixtures/s0/diag-s0-tone.spec), not silent
 #   big-4m.sfc          diag-s0-pass.sfc, then 0xFF up to 4194304 bytes, ROM size byte 0x7FD7 set to 0x0C (4 MiB)
 #   big-4m-copier.sfc   512 zero bytes, then big-4m.sfc (4 MiB + 512)
 #   big-4m-1024.sfc     1024 zero bytes, then big-4m.sfc (4 MiB + 1024)
@@ -75,7 +76,8 @@ LF=$(cd "$LIBFUTURO_SOURCE" && pwd -P) || exit 2
 make_images() {
   local img=$WORK/img
   mkdir -p "$img" || exit 2
-  { /bin/bash "$ROOT/scripts/gen-s0.sh" "$img" && /bin/bash "$ROOT/scripts/gen-cart.sh" "$img"; } \
+  { /bin/bash "$ROOT/scripts/gen-s0.sh" "$img" && /bin/bash "$ROOT/scripts/gen-cart.sh" "$img" &&
+    /bin/bash "$ROOT/scripts/gen-s0-tone.sh" "$img"; } \
     > "$WORK/images.log" 2>&1 || { show "$WORK/images.log"; fail web.images; }
   { cat "$img/diag-s0-pass.sfc" && head -c $((4194304 - 32768)) /dev/zero | tr '\0' '\377'; } > "$img/big-4m.sfc" ||
     fail web.images

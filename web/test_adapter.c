@@ -28,7 +28,10 @@ enum {
   VIDEO_BYTES = STRIDE * HEIGHT,
   AUDIO_SAMPLES = 3072,
   /* The cartridge RAM of diag-sram-pass. */
-  SRAM_BYTES = 2048
+  SRAM_BYTES = 2048,
+  /* A save state: a 32-byte header, then the facade snapshot. */
+  STATE_HEADER = 32,
+  STATE_BYTES = STATE_HEADER + SUPERFRIENDO_S0_SNAPSHOT_BYTES
 };
 
 /* ---------------------------------------------------------------- the test doubles */
@@ -508,6 +511,176 @@ static void case_media(void) {
   passed();
 }
 
+/* ---------------------------------------------------------------- save states */
+static uint8_t g_state[STATE_BYTES + 1];
+static uint8_t g_damaged[STATE_BYTES + 1];
+
+static void run_frames(lf_instance *instance, uint32_t frames) {
+  lf_run_request request = frame_request();
+  lf_run_result result;
+  uint32_t k;
+  for (k = 0u; k < frames; k++) CHECK(advance(instance, &request, &result) == LF_OK);
+}
+
+/* Both instances advance and must produce the same frame count, picture and sound, and some of the sound is not
+   silent. */
+static void same_frames(lf_instance *left, lf_instance *right, uint32_t frames) {
+  static uint8_t video[VIDEO_BYTES];
+  static int16_t audio[AUDIO_SAMPLES];
+  lf_run_request request = frame_request();
+  lf_run_result one;
+  lf_run_result two;
+  int heard = 0;
+  uint32_t k;
+  size_t i;
+  for (k = 0u; k < frames; k++) {
+    CHECK(advance(left, &request, &one) == LF_OK);
+    CHECK(one.audio_produced_samples <= AUDIO_SAMPLES);
+    memcpy(video, g_video, sizeof(video));
+    memcpy(audio, g_audio, one.audio_produced_samples * sizeof(audio[0]));
+    CHECK(advance(right, &request, &two) == LF_OK);
+    CHECK(two.cumulative_units == one.cumulative_units);
+    CHECK(two.audio_produced_samples == one.audio_produced_samples);
+    CHECK(memcmp(g_audio, audio, one.audio_produced_samples * sizeof(audio[0])) == 0);
+    CHECK(memcmp(g_video, video, sizeof(video)) == 0);
+    for (i = 0u; i < one.audio_produced_samples; i++) heard |= audio[i] != 0;
+  }
+  CHECK(heard);
+}
+
+static void case_state_size(void) {
+  lf_instance *instance;
+  size_t size = 0u;
+  begin("state-size");
+  instance = loaded("diag-s0-pass.sfc");
+  CHECK(lf_get_snapshot_size(instance, &size) == LF_OK);
+  CHECK(size == 528508u && size == STATE_BYTES);
+  CHECK(lf_get_snapshot_size(instance, NULL) == LF_INVALID_ARGUMENT);
+  CHECK(lf_get_snapshot_size(NULL, &size) == LF_INVALID_ARGUMENT);
+  /* A refused capture writes nothing, and an accepted one writes only its extent. */
+  memset(g_state, 0x3C, sizeof(g_state));
+  CHECK(lf_capture_snapshot(instance, g_state, STATE_BYTES - 1u) == LF_BUFFER_TOO_SMALL);
+  CHECK(lf_capture_snapshot(instance, NULL, STATE_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(all_bytes(g_state, sizeof(g_state), 0x3C));
+  CHECK(lf_capture_snapshot(instance, g_state, sizeof(g_state)) == LF_OK);
+  CHECK(memcmp(g_state, "SFWSNAP1", 8u) == 0);
+  CHECK(g_state[8] == 1u && all_bytes(g_state + 9, 3u, 0u) && all_bytes(g_state + 20, 12u, 0u));
+  CHECK(g_state[STATE_BYTES] == 0x3C);
+  destroy(&instance);
+
+  /* Before a load there is no state. */
+  instance = create();
+  CHECK(lf_get_snapshot_size(instance, &size) == LF_INVALID_ARGUMENT);
+  CHECK(lf_capture_snapshot(instance, g_state, STATE_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(lf_restore_snapshot(instance, g_state, STATE_BYTES) == LF_INVALID_ARGUMENT);
+  destroy(&instance);
+  passed();
+}
+
+/* The battery profile has no save state, even for a state that is valid elsewhere. */
+static void case_state_battery(void) {
+  lf_instance *instance;
+  size_t size = 1u;
+  begin("state-battery");
+  instance = loaded("diag-s0-pass.sfc");
+  CHECK(lf_capture_snapshot(instance, g_state, STATE_BYTES) == LF_OK);
+  destroy(&instance);
+  instance = loaded("diag-sram-pass.sfc");
+  run_frames(instance, 1u);
+  CHECK(lf_get_snapshot_size(instance, &size) == LF_UNSUPPORTED && size == 1u);
+  CHECK(lf_capture_snapshot(instance, g_damaged, STATE_BYTES) == LF_UNSUPPORTED);
+  CHECK(lf_capture_snapshot(instance, g_damaged, 1u) == LF_UNSUPPORTED);
+  CHECK(lf_restore_snapshot(instance, g_state, STATE_BYTES) == LF_UNSUPPORTED);
+  CHECK(lf_restore_snapshot(instance, g_state, 1u) == LF_UNSUPPORTED);
+  destroy(&instance);
+  passed();
+}
+
+/* A restore of g_state with one byte changed is refused. */
+static void refused_byte(lf_instance *instance, size_t at, uint8_t value) {
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  CHECK(g_damaged[at] != value);
+  g_damaged[at] = value;
+  CHECK(lf_restore_snapshot(instance, g_damaged, STATE_BYTES) == LF_INVALID_ARGUMENT);
+}
+
+/* Every refused restore leaves the machine and the resampler as they were: the target then produces the same frames
+   as an untouched twin. */
+static void case_state_refused(void) {
+  lf_instance *source;
+  lf_instance *target;
+  lf_instance *twin;
+  lf_instance *other;
+  begin("state-refused");
+  source = loaded("diag-s0-tone.sfc");
+  run_frames(source, 7u);
+  CHECK(lf_capture_snapshot(source, g_state, STATE_BYTES) == LF_OK);
+  target = loaded("diag-s0-tone.sfc");
+  twin = loaded("diag-s0-tone.sfc");
+  run_frames(target, 2u);
+  run_frames(twin, 2u);
+
+  CHECK(lf_restore_snapshot(target, NULL, STATE_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(lf_restore_snapshot(target, g_state, 0u) == LF_INVALID_ARGUMENT);
+  CHECK(lf_restore_snapshot(target, g_state, STATE_BYTES - 1u) == LF_INVALID_ARGUMENT);
+  g_state[STATE_BYTES] = 0u;
+  CHECK(lf_restore_snapshot(target, g_state, STATE_BYTES + 1u) == LF_INVALID_ARGUMENT);
+  refused_byte(target, 0u, 's');                  /* magic */
+  refused_byte(target, 7u, '2');                  /* magic */
+  refused_byte(target, 8u, 2u);                   /* version */
+  refused_byte(target, 11u, 1u);                  /* version */
+  refused_byte(target, 12u, 2u);                  /* resampler position */
+  refused_byte(target, 13u, 1u);                  /* resampler position */
+  refused_byte(target, 20u, 1u);                  /* reserved */
+  refused_byte(target, STATE_HEADER - 1u, 1u);    /* reserved */
+  refused_byte(target, STATE_HEADER, (uint8_t)(g_state[STATE_HEADER] ^ 1u));       /* facade magic */
+  refused_byte(target, STATE_HEADER + 1000u, (uint8_t)(g_state[STATE_HEADER + 1000u] ^ 1u)); /* payload */
+  refused_byte(target, STATE_BYTES - 1u, (uint8_t)(g_state[STATE_BYTES - 1u] ^ 1u));         /* trailer */
+
+  /* A state of other content is refused too. */
+  other = loaded("diag-s0-pass.sfc");
+  CHECK(lf_restore_snapshot(other, g_state, STATE_BYTES) == LF_INVALID_ARGUMENT);
+  destroy(&other);
+
+  same_frames(target, twin, 4u);
+  destroy(&twin);
+  destroy(&target);
+  destroy(&source);
+  passed();
+}
+
+/* A state restored into another instance continues with the same picture and sound, resampler included. The capture
+   frame is chosen so that the resampler holds both a position and a sample that a load does not give. */
+static void case_state_continuation(void) {
+  lf_instance *source;
+  lf_instance *restored;
+  lf_instance *reference;
+  uint32_t frames = 0u;
+  begin("state-continuation");
+  source = loaded("diag-s0-tone.sfc");
+  do {
+    run_frames(source, 1u);
+    frames++;
+    CHECK(lf_capture_snapshot(source, g_state, STATE_BYTES) == LF_OK);
+  } while (frames < 60u && (g_state[12] == 0u || (g_state[16] == 0u && g_state[17] == 0u)));
+  CHECK(g_state[12] == 1u);
+  CHECK(g_state[16] != 0u || g_state[17] != 0u);
+
+  restored = loaded("diag-s0-tone.sfc");
+  CHECK(lf_restore_snapshot(restored, g_state, STATE_BYTES) == LF_OK);
+  same_frames(source, restored, 4u);
+
+  /* Against an instance that never captured, restoring into one that has run on. */
+  reference = loaded("diag-s0-tone.sfc");
+  run_frames(reference, frames);
+  CHECK(lf_restore_snapshot(restored, g_state, STATE_BYTES) == LF_OK);
+  same_frames(reference, restored, 4u);
+  destroy(&reference);
+  destroy(&restored);
+  destroy(&source);
+  passed();
+}
+
 int main(int argc, char **argv) {
   int control = 0;
   if (argc == 3 && strcmp(argv[2], "--control") == 0) control = 1;
@@ -526,6 +699,10 @@ int main(int argc, char **argv) {
   case_fault_control();
   case_media_absent();
   case_media();
+  case_state_size();
+  case_state_battery();
+  case_state_refused();
+  case_state_continuation();
   printf("1..%d\n", g_case);
   return 0;
 }
