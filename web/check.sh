@@ -22,7 +22,8 @@ PIN=$(sed -n 's/^PIN=//p' "$BUILD_SH")
 NATIVE_CASES="native-adapter native-adapter-control"
 SCENARIOS="boot-live frog-hop-idle frog-hop-right sram-pass save-view-blank save-view-loaded"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
-  source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag bash32-web tracer-boot-live
+  source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag bash32-web readme notices
+  tracer-boot-live
   $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view state-pass
   state-drop-control native-altered-control baseline-altered-control"
 for name in $SCENARIOS; do
@@ -258,15 +259,45 @@ grep -q '^FAIL-REASON: bash32.construct .*planted.sh' "$WORK/b32-control.log" ||
   { show "$WORK/b32-control.log"; fail web.bash32-control; }
 ok bash32-web
 
+# ---------------------------------------------------------------- the README
+# readme_missing FILE: prints the first value or known gap FILE does not state; nothing when it states them all.
+readme_missing() {
+  local want gaps
+  for want in superfriendo-snes-ntsc-v1 superfriendo-snes-default superfriendo-snes-sram-v1 236250000/3931048 \
+    4194816 48000 256x224 'B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R' 'may not load' "$PIN"; do
+    grep -qF -e "$want" "$1" || { echo "$want"; return; }
+  done
+  gaps=$(awk '/^## / { on = ($0 == "## Known gaps") } on' "$1")
+  [ -n "$gaps" ] || { echo "the Known gaps heading"; return; }
+  for want in 'NTSC LoROM only' 'no HiROM' 'no coprocessors' 'no save states with battery SRAM' 'one controller' \
+    'some games show a black screen' 'old states and saves may not load'; do
+    printf '%s\n' "$gaps" | grep -qiF -e "$want" || { echo "$want"; return; }
+  done
+}
+
+missing=$(readme_missing "$ROOT/web/README.md")
+[ -z "$missing" ] || fail "web.readme: web/README.md does not state: $missing"
+# control: without one gap line the same function reports it.
+grep -v 'no HiROM' "$ROOT/web/README.md" > "$WORK/readme-control.md" || fail web.readme-control
+[ "$(readme_missing "$WORK/readme-control.md")" = 'no HiROM' ] || fail web.readme-control
+ok readme
+
 make_images
 run_native
 
 # ---------------------------------------------------------------- the module under libfuturo's fp run
 /bin/bash "$BUILD_SH" > "$WORK/build.log" 2>&1 || { show "$WORK/build.log"; fail web.build; }
 grep '^web-build:' "$WORK/build.log"
-for name in libfuturo-snes.mjs libfuturo-snes.wasm NOTICE-palette.md LICENSE NOTICE LICENSE-libfuturo; do
+for name in libfuturo-snes.mjs libfuturo-snes.wasm; do
   [ -s "$ROOT/build/web-snes/$name" ] || fail "web.build-output: $name is missing"
 done
+# The notice and licence files travel with the module; the palette notice is the checkout's own.
+for name in NOTICE-palette.md LICENSE NOTICE LICENSE-libfuturo; do
+  [ -s "$ROOT/build/web-snes/$name" ] || fail "web.notices: $name is missing beside the module"
+done
+cmp -s "$ROOT/build/web-snes/NOTICE-palette.md" "$LF/examples/browser-player/NOTICE-palette.md" ||
+  fail "web.notices: NOTICE-palette.md differs from the libfuturo checkout"
+ok notices
 
 # fp_run REPORT ARGS...: one fp run of the module FP_MODULE. Sets FP_RC.
 FP_MODULE=$MODULE
