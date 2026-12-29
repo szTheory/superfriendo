@@ -524,6 +524,18 @@ ok state-pass
 # state-drop-control: a module whose restore forgets the resampler state must fail that check, in the sound. Silent
 # content could pass without any resampler state, so the control uses the audible guest.
 DROP_OUT=$ROOT/build/web-snes-drop
+# The broken module has the names of the real one, so it is not left behind, also when this script stops early. Every
+# file a build writes there is removed; each target is a fixed path below the repository root.
+remove_drop() {
+  (cd "$ROOT" || exit 1
+    rm -f build/web-snes-drop/libfuturo-snes.mjs build/web-snes-drop/libfuturo-snes.wasm \
+      build/web-snes-drop/NOTICE-palette.md build/web-snes-drop/LICENSE build/web-snes-drop/NOTICE \
+      build/web-snes-drop/LICENSE-libfuturo build/web-snes-drop/.superfriendo-web-build
+    [ ! -d build/web-snes-drop ] || rmdir build/web-snes-drop)
+}
+# An earlier run may have left the directory without the marker build.sh asks for.
+remove_drop || fail "web.build-drop: cannot clear $DROP_OUT"
+trap 'remove_drop; rm -rf "$WORK"' EXIT
 /bin/bash "$BUILD_SH" --test-drop-resampler-state --out "$DROP_OUT" > "$WORK/build-drop.log" 2>&1 ||
   { show "$WORK/build-drop.log"; fail web.build-drop; }
 FP_MODULE=$DROP_OUT/libfuturo-snes.mjs
@@ -534,6 +546,7 @@ case $(json_get "$WORK/state-drop.json" state.detail) in
   'audio differs after restore'*) ;;
   *) show "$WORK/state-drop.json"; fail "web.state-drop-control: the failure is not in the sound" ;;
 esac
+{ remove_drop && [ ! -e "$DROP_OUT" ]; } || fail "web.state-drop-control: the broken module is still in $DROP_OUT"
 ok state-drop-control
 
 # ---------------------------------------------------------------- the native reference and the baselines
