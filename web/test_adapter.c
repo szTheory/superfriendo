@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * web/test_adapter.c - native contract test of web/adapter.c.
+ * Usage: test_adapter IMAGE_DIR [--control]
+ * IMAGE_DIR holds the generated images of web/check.sh (the recipes are stated there). Prints TAP, one line per case,
+ * and exits non-zero at the first failed assertion; the plan line follows the last result. --control asserts one
+ * deliberately wrong profile value and therefore must exit non-zero.
+ *
+ * web/adapter.c is compiled for this test with superfriendo_advance and superfriendo_read_fault renamed to the test
+ * doubles below. No guest content can raise a core fault, so this seam is what proves the fault mapping.
+ */
+#include <libfuturo/libfuturo.h>
+#include <superfriendo/superfriendo.h>
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define PROFILE "superfriendo-snes-ntsc-v1"
+#define CONFIGURATION "superfriendo-snes-default"
+
+enum {
+  WIDTH = 256,
+  HEIGHT = 224,
+  STRIDE = WIDTH * 3,
+  VIDEO_BYTES = STRIDE * HEIGHT,
+  AUDIO_SAMPLES = 3072
+};
+
+/* ---------------------------------------------------------------- the test doubles */
+static struct {
+  int armed;                   /* the advance fails with BAD_STATE and read_fault reports fault_code */
+  uint32_t fault_code;
+  unsigned long advance_calls; /* every call the adapter makes, armed or not */
+} g_double;
+
+superfriendo_status superfriendo_web_test_advance(superfriendo_machine *m, uint64_t units, superfriendo_progress *out);
+superfriendo_status superfriendo_web_test_read_fault(const superfriendo_machine *m, superfriendo_fault_info *out);
+
+superfriendo_status superfriendo_web_test_advance(superfriendo_machine *m, uint64_t units, superfriendo_progress *out) {
+  g_double.advance_calls++;
+  if (g_double.armed) return SUPERFRIENDO_BAD_STATE;
+  return superfriendo_advance(m, units, out);
+}
+
+superfriendo_status superfriendo_web_test_read_fault(const superfriendo_machine *m, superfriendo_fault_info *out) {
+  if (g_double.armed) {
+    memset(out, 0, sizeof(*out));
+    out->code = g_double.fault_code;
+    return SUPERFRIENDO_OK;
+  }
+  return superfriendo_read_fault(m, out);
+}
+
+/* ---------------------------------------------------------------- reporting */
+static int g_case;
+static const char *g_name = "setup";
+static const char *g_directory;
+
+static void fail_at(int line, const char *what) {
+  printf("not ok %d - %s\n# line %d: %s\n1..%d\n", g_case, g_name, line, what, g_case);
+  exit(1);
+}
+
+#define CHECK(condition) \
+  do { \
+    if (!(condition)) fail_at(__LINE__, #condition); \
+  } while (0)
+
+static void begin(const char *name) {
+  g_case++;
+  g_name = name;
+}
+
+static void passed(void) {
+  printf("ok %d - %s\n", g_case, g_name);
+}
+
+/* ---------------------------------------------------------------- helpers */
+static uint8_t *read_image(const char *name, size_t *size) {
+  char path[4096];
+  FILE *file;
+  long length;
+  uint8_t *bytes;
+  CHECK(snprintf(path, sizeof(path), "%s/%s", g_directory, name) < (int)sizeof(path));
+  file = fopen(path, "rb");
+  CHECK(file != NULL);
+  CHECK(fseek(file, 0L, SEEK_END) == 0);
+  length = ftell(file);
+  CHECK(length > 0L);
+  CHECK(fseek(file, 0L, SEEK_SET) == 0);
+  bytes = malloc((size_t)length);
+  CHECK(bytes != NULL);
+  CHECK(fread(bytes, 1u, (size_t)length, file) == (size_t)length);
+  CHECK(fclose(file) == 0);
+  *size = (size_t)length;
+  return bytes;
+}
+
+static lf_instance *create(void) {
+  lf_instance *instance = NULL;
+  CHECK(lf_create(PROFILE, NULL, &instance) == LF_OK);
+  CHECK(instance != NULL);
+  return instance;
+}
+
+static void destroy(lf_instance **instance) {
+  CHECK(lf_destroy(instance) == LF_OK);
+  CHECK(*instance == NULL);
+}
+
+static lf_status load_bytes(lf_instance *instance, const uint8_t *bytes, size_t size, const char *configuration) {
+  lf_load_request request = {
+      .struct_size = sizeof(request), .content_data = bytes, .content_size_bytes = size,
+      .configuration_id = configuration};
+  lf_load_result result = {.struct_size = sizeof(result)};
+  const lf_status status = lf_load(instance, &request, &result);
+  CHECK(result.loaded == (status == LF_OK ? 1u : 0u));
+  if (status == LF_OK) {
+    CHECK(result.content_size_bytes == size);
+    CHECK(strcmp(result.effective_configuration_id, CONFIGURATION) == 0);
+  }
+  return status;
+}
+
+/* One image on a fresh instance: the load status. */
+static lf_status load_image(const char *name) {
+  size_t size = 0u;
+  uint8_t *bytes = read_image(name, &size);
+  lf_instance *instance = create();
+  const lf_status status = load_bytes(instance, bytes, size, NULL);
+  destroy(&instance);
+  free(bytes);
+  return status;
+}
+
+static lf_instance *loaded(const char *name) {
+  size_t size = 0u;
+  uint8_t *bytes = read_image(name, &size);
+  lf_instance *instance = create();
+  CHECK(load_bytes(instance, bytes, size, NULL) == LF_OK);
+  free(bytes);
+  return instance;
+}
+
+static uint8_t g_video[VIDEO_BYTES];
+static int16_t g_audio[AUDIO_SAMPLES];
+
+static lf_run_request frame_request(void) {
+  lf_run_request request = {
+      .struct_size = sizeof(request), .work_units = 1u, .video_data = g_video, .video_capacity_bytes = sizeof(g_video),
+      .video_stride_bytes = STRIDE, .audio_data = g_audio, .audio_capacity_samples = AUDIO_SAMPLES};
+  return request;
+}
+
+static lf_status advance(lf_instance *instance, const lf_run_request *request, lf_run_result *result) {
+  memset(result, 0, sizeof(*result));
+  result->struct_size = sizeof(*result);
+  return lf_advance(instance, request, result);
+}
+
+static void paint(void) {
+  memset(g_video, 0xA5, sizeof(g_video));
+  memset(g_audio, 0xA5, sizeof(g_audio));
+}
+
+static int untouched(void) {
+  size_t k;
+  const uint8_t *audio = (const uint8_t *)g_audio;
+  for (k = 0u; k < sizeof(g_video); k++) {
+    if (g_video[k] != 0xA5u) return 0;
+  }
+  for (k = 0u; k < sizeof(g_audio); k++) {
+    if (audio[k] != 0xA5u) return 0;
+  }
+  return 1;
+}
+
+/* ---------------------------------------------------------------- cases */
+static void case_profile(int control) {
+  lf_profile p = {.struct_size = sizeof(p)};
+  begin("profile");
+  CHECK(lf_get_profile(PROFILE, CONFIGURATION, &p) == LF_OK);
+  CHECK(strcmp(p.profile_id, PROFILE) == 0);
+  CHECK(strcmp(p.core_id, "superfriendo") == 0);
+  CHECK(p.build_id != NULL && strlen(p.build_id) < 48u);
+  CHECK(strcmp(p.effective_configuration_id, CONFIGURATION) == 0);
+  CHECK(p.api_revision == 1u && p.behavior_revision == 1u);
+  CHECK(p.input_mask == 0xFFFu);
+  CHECK(p.max_work_units == 1u && p.max_guest_units == 1u && p.atomic_quantum_units == 1u);
+  CHECK(p.max_overshoot_units == 0u);
+  CHECK(p.time_unit == LF_TIME_FRAME && p.input_sampling == LF_INPUT_AT_ADVANCE_START);
+  CHECK(p.video_format == LF_VIDEO_RGB24 && p.video_bytes_per_pixel == 3u);
+  CHECK(p.video_width == 256u);
+  CHECK(p.video_height == (control ? 225u : 224u)); /* the control asks for a wrong value */
+  CHECK(p.min_video_stride_bytes == 768u);
+  CHECK(p.audio_encoding == LF_AUDIO_S16_NATIVE && p.audio_layout == LF_AUDIO_INTERLEAVED);
+  CHECK(p.audio_channels == 2u && p.audio_rate_numerator == 48000u && p.audio_rate_denominator == 1u);
+  CHECK(p.max_audio_samples_per_call == 3072u);
+  CHECK(p.media_extent_bytes == 0u);
+  CHECK(p.max_content_bytes == 4194816u);
+  CHECK(p.frame_rate_numerator == 236250000u && p.frame_rate_denominator == 3931048u);
+  CHECK(p.pixel_aspect_numerator == 8u && p.pixel_aspect_denominator == 7u);
+  CHECK(lf_get_profile(PROFILE, NULL, &p) == LF_OK);
+  CHECK(lf_get_profile("superfriendo-snes-pal-v1", NULL, &p) == LF_UNSUPPORTED);
+  CHECK(lf_get_profile(PROFILE, "other-configuration", &p) == LF_UNSUPPORTED);
+  CHECK(lf_get_profile(NULL, NULL, &p) == LF_INVALID_ARGUMENT);
+  CHECK(lf_get_profile(PROFILE, NULL, NULL) == LF_INVALID_ARGUMENT);
+  p.struct_size = 1u;
+  CHECK(lf_get_profile(PROFILE, NULL, &p) == LF_INVALID_ARGUMENT);
+  passed();
+}
+
+static void case_create_destroy(void) {
+  const lf_create_options options = {.struct_size = sizeof(options)};
+  lf_instance *instance = NULL;
+  lf_instance *none = NULL;
+  begin("create-destroy");
+  CHECK(lf_create(PROFILE, &options, &instance) == LF_UNSUPPORTED && instance == NULL);
+  CHECK(lf_create("superfriendo-snes-pal-v1", NULL, &instance) == LF_UNSUPPORTED && instance == NULL);
+  CHECK(lf_create(NULL, NULL, &instance) == LF_INVALID_ARGUMENT);
+  CHECK(lf_create(PROFILE, NULL, NULL) == LF_INVALID_ARGUMENT);
+  instance = create();
+  destroy(&instance);
+  CHECK(lf_destroy(NULL) == LF_INVALID_ARGUMENT);
+  CHECK(lf_destroy(&none) == LF_OK); /* libfuturo's convention for a null owner handle */
+  passed();
+}
+
+static void case_load(void) {
+  static const char *const eligible[] = {"diag-s0-pass.sfc", "diag-s0-copier.sfc", "diag-sram-pass.sfc"};
+  static const char *const refused[] = {
+      "diag-hirom-pass.sfc", "diag-s0-region-ambiguous.sfc", "diag-s0-nonpow2.sfc", "short.sfc"};
+  lf_instance *instance;
+  uint8_t *bytes;
+  uint8_t *hirom;
+  size_t size = 0u;
+  size_t hirom_size = 0u;
+  size_t k;
+  begin("load");
+  for (k = 0u; k < sizeof(eligible) / sizeof(eligible[0]); k++) CHECK(load_image(eligible[k]) == LF_OK);
+  for (k = 0u; k < sizeof(refused) / sizeof(refused[0]); k++) CHECK(load_image(refused[k]) == LF_UNSUPPORTED);
+  CHECK(load_image("over.sfc") == LF_LIMIT_EXCEEDED);
+
+  /* A refusal leaves the instance unloaded; a second successful load is refused. */
+  bytes = read_image("diag-s0-pass.sfc", &size);
+  hirom = read_image("diag-hirom-pass.sfc", &hirom_size);
+  instance = create();
+  CHECK(load_bytes(instance, hirom, hirom_size, NULL) == LF_UNSUPPORTED);
+  CHECK(load_bytes(instance, bytes, size, "other-configuration") == LF_UNSUPPORTED);
+  CHECK(load_bytes(instance, bytes, 0u, NULL) == LF_INVALID_ARGUMENT);
+  CHECK(load_bytes(instance, NULL, size, NULL) == LF_INVALID_ARGUMENT);
+  CHECK(load_bytes(instance, bytes, size, CONFIGURATION) == LF_OK);
+  CHECK(load_bytes(instance, bytes, size, NULL) == LF_INVALID_ARGUMENT);
+  destroy(&instance);
+  free(hirom);
+  free(bytes);
+  passed();
+}
+
+static void case_copier(void) {
+  begin("copier");
+  CHECK(load_image("big-4m.sfc") == LF_OK);
+  CHECK(load_image("big-4m-copier.sfc") == LF_OK); /* 4 MiB + 512: the prefix does not count against the cap */
+  CHECK(load_image("big-4m-1024.sfc") == LF_LIMIT_EXCEEDED);
+  passed();
+}
+
+static void case_set_input(void) {
+  lf_instance *instance;
+  lf_input input = {.struct_size = sizeof(input)};
+  begin("set-input");
+  instance = loaded("diag-s0-pass.sfc");
+  input.buttons = 0xFFFu;
+  CHECK(lf_set_input(instance, &input) == LF_OK);
+  input.buttons = 0x1000u;
+  CHECK(lf_set_input(instance, &input) == LF_INVALID_ARGUMENT);
+  input.buttons = 0x80000000u;
+  CHECK(lf_set_input(instance, &input) == LF_INVALID_ARGUMENT);
+  input.buttons = 0u;
+  CHECK(lf_set_input(NULL, &input) == LF_INVALID_ARGUMENT);
+  CHECK(lf_set_input(instance, NULL) == LF_INVALID_ARGUMENT);
+  input.struct_size = 1u;
+  CHECK(lf_set_input(instance, &input) == LF_INVALID_ARGUMENT);
+  destroy(&instance);
+  passed();
+}
+
+static void case_advance(void) {
+  lf_instance *instance;
+  lf_instance *empty;
+  lf_run_request request;
+  lf_run_result result;
+  unsigned long calls;
+  uint32_t frame;
+  begin("advance");
+  empty = create();
+  request = frame_request();
+  CHECK(advance(empty, &request, &result) == LF_INVALID_ARGUMENT);
+  destroy(&empty);
+
+  instance = loaded("diag-s0-pass.sfc");
+  for (frame = 1u; frame <= 4u; frame++) {
+    request = frame_request();
+    CHECK(advance(instance, &request, &result) == LF_OK);
+    CHECK(result.stop_reason == LF_STOP_BUDGET_REACHED);
+    CHECK(result.requested_units == 1u && result.actual_units == 1u && result.cumulative_units == frame);
+    CHECK(result.video_valid == 1u && result.audio_valid == 1u);
+    CHECK(result.video_width == 256u && result.video_height == 224u && result.video_stride_bytes == 768u);
+    CHECK(result.video_extent_bytes == VIDEO_BYTES);
+    CHECK(result.audio_produced_samples > 0u && result.audio_produced_samples <= AUDIO_SAMPLES);
+    CHECK(result.audio_produced_samples % 2u == 0u);
+    /* After the partial first frame: about 532 input pairs at 32 kHz, about 1597 scalars at 48 kHz. */
+    if (frame > 1u) CHECK(result.audio_produced_samples >= 1590u && result.audio_produced_samples <= 1610u);
+  }
+
+  /* Refused requests make no progress, do not reach the core and write nothing. */
+  calls = g_double.advance_calls;
+  paint();
+  request = frame_request();
+  request.work_units = 2u;
+  CHECK(advance(instance, &request, &result) == LF_LIMIT_EXCEEDED);
+  request = frame_request();
+  request.audio_capacity_samples = AUDIO_SAMPLES - 1u;
+  CHECK(advance(instance, &request, &result) == LF_BUFFER_TOO_SMALL);
+  request = frame_request();
+  request.video_capacity_bytes = VIDEO_BYTES - 1u;
+  CHECK(advance(instance, &request, &result) == LF_BUFFER_TOO_SMALL);
+  request = frame_request();
+  request.video_stride_bytes = STRIDE - 1u;
+  CHECK(advance(instance, &request, &result) == LF_INVALID_ARGUMENT);
+  request = frame_request();
+  request.audio_data = NULL;
+  CHECK(advance(instance, &request, &result) == LF_INVALID_ARGUMENT);
+  CHECK(result.stop_reason == LF_STOP_REJECTED);
+  CHECK(g_double.advance_calls == calls);
+  CHECK(untouched());
+  request = frame_request();
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  CHECK(result.cumulative_units == 5u);
+  destroy(&instance);
+  passed();
+}
+
+static void case_fault(void) {
+  lf_instance *instance;
+  lf_run_request request;
+  lf_run_result result;
+  uint8_t byte = 0u;
+  size_t size = 0u;
+  unsigned long calls;
+  begin("fault");
+  instance = loaded("diag-s0-pass.sfc");
+  request = frame_request();
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  g_double.armed = 1;
+  g_double.fault_code = SUPERFRIENDO_FAULT_INVARIANT;
+  paint();
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  CHECK(result.stop_reason == LF_STOP_CORE_HALTED);
+  CHECK(result.actual_units == 0u && result.video_valid == 0u && result.audio_valid == 0u);
+  CHECK(untouched());
+  /* Halted stays halted, and the core is not called again even though it would now succeed. */
+  g_double.armed = 0;
+  calls = g_double.advance_calls;
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  CHECK(result.stop_reason == LF_STOP_CORE_HALTED && result.cumulative_units == 1u);
+  CHECK(g_double.advance_calls == calls);
+  CHECK(lf_get_snapshot_size(instance, &size) == LF_UNSUPPORTED);
+  CHECK(lf_capture_snapshot(instance, &byte, 1u) == LF_UNSUPPORTED);
+  CHECK(lf_restore_snapshot(instance, &byte, 1u) == LF_UNSUPPORTED);
+  destroy(&instance);
+  passed();
+}
+
+static void case_fault_control(void) {
+  lf_instance *instance;
+  lf_run_request request;
+  lf_run_result result;
+  begin("fault-control");
+  instance = loaded("diag-s0-pass.sfc");
+  request = frame_request();
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  /* BAD_STATE without a fault code is an error status, not a halt. */
+  g_double.armed = 1;
+  g_double.fault_code = SUPERFRIENDO_FAULT_NONE;
+  CHECK(advance(instance, &request, &result) == LF_INVALID_ARGUMENT);
+  CHECK(result.stop_reason != LF_STOP_CORE_HALTED);
+  g_double.armed = 0;
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  CHECK(result.stop_reason == LF_STOP_BUDGET_REACHED);
+  destroy(&instance);
+  passed();
+}
+
+int main(int argc, char **argv) {
+  int control = 0;
+  if (argc == 3 && strcmp(argv[2], "--control") == 0) control = 1;
+  if (argc < 2 || argc > 3 || (argc == 3 && control == 0)) {
+    fprintf(stderr, "usage: test_adapter IMAGE_DIR [--control]\n");
+    return 2;
+  }
+  g_directory = argv[1];
+  case_profile(control);
+  case_create_destroy();
+  case_load();
+  case_copier();
+  case_set_input();
+  case_advance();
+  case_fault();
+  case_fault_control();
+  printf("1..%d\n", g_case);
+  return 0;
+}
