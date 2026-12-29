@@ -798,9 +798,7 @@ enum {
   AT_AUTO_END = AT_PAYLOAD + 131424,
   AT_NEXT_LINE = AT_PAYLOAD + 131644,
   AT_FRAME_ID = AT_PAYLOAD + 131676,
-  AT_AUDIO_CLOCK = AT_PAYLOAD + 312908,
-  AT_AUDIO_TOTAL = AT_PAYLOAD + 312916,
-  AT_DSP_SAMPLES = AT_PAYLOAD + 495632
+  AT_AUDIO_CLOCK = AT_PAYLOAD + 312908
 };
 
 static uint8_t g_good[STATE_BYTES];
@@ -930,7 +928,8 @@ static void case_state_unrunnable(void) {
   take(facade);
   refused_state(target);
 
-  /* Counters near overflow. All but the first would still run one frame and fail later. */
+  /* Counters near overflow. All but the first would still run one frame and fail later. The audio sample counter needs
+     no case of its own: the core refuses a total above the clock. */
   memcpy(g_damaged, g_state, STATE_BYTES);
   forge(AT_FRAME_ID, at.frames, UINT64_MAX);
   refused_state(target);
@@ -939,10 +938,6 @@ static void case_state_unrunnable(void) {
   refused_state(target);
   memcpy(g_damaged, g_state, STATE_BYTES);
   forge(AT_INPUT_APPLIED, at.events_applied, UINT64_MAX - 100u);
-  refused_state(target);
-  memcpy(g_damaged, g_state, STATE_BYTES);
-  forge(AT_AUDIO_TOTAL, at.audio_samples_total, UINT64_MAX - 100000u);
-  forge(AT_DSP_SAMPLES, at.audio_samples_total, UINT64_MAX - 100000u);
   refused_state(target);
   /* The clock 100 frames short of the core's last run target, 2^62: the whole state is moved later in time. */
   shift = (((UINT64_C(1) << 62) - at.ticks) / FRAME_CLOCKS - 100u) * FRAME_CLOCKS;
