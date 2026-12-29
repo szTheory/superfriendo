@@ -1,0 +1,11 @@
+{
+  "content": {
+    "sha256": "c1de745f0cff8fe96572b0f285ad398febe30ca6d58062396d30fcde59e0dc03"
+  },
+  "video": {
+    "hash": "b089c4ed5bae792512a12b7ab6afb16eed1354f8c897c16d314116fe503626f4"
+  },
+  "audio": {
+    "hash": "833209d6ea0f22484f846e5f64658fadae7d43384d24ccc5c1ab177a6fa7502d"
+  }
+}

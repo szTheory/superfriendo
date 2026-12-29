@@ -184,6 +184,8 @@ static int untouched(void) {
 }
 
 /* ---------------------------------------------------------------- cases */
+static void run_frames(lf_instance *instance, uint32_t frames);
+
 static void case_profile(int control) {
   lf_profile p = {.struct_size = sizeof(p)};
   begin("profile");
@@ -511,6 +513,36 @@ static void case_media(void) {
   passed();
 }
 
+/* A core halt does not take the save away (LC-HOST-01: a copy is the current persistent media span), and the advance
+   that halted counts as started, so no save is imported after it (libfuturo.h, lf_import_media). */
+static void case_media_halted(void) {
+  lf_instance *instance;
+  lf_run_request request;
+  lf_run_result result;
+  uint8_t media[SRAM_BYTES];
+  uint8_t save[SRAM_BYTES];
+  uint32_t first_advance;
+  begin("media-halted");
+  memset(save, 0x3C, sizeof(save));
+  /* The halt comes after the guest wrote its RAM and before anything was copied, then on the very first advance. */
+  for (first_advance = 0u; first_advance < 2u; first_advance++) {
+    instance = loaded("diag-sram-pass.sfc");
+    if (first_advance == 0u) run_frames(instance, 60u);
+    g_double.armed = 1;
+    g_double.fault_code = SUPERFRIENDO_FAULT_INVARIANT;
+    request = frame_request();
+    CHECK(advance(instance, &request, &result) == LF_OK);
+    CHECK(result.stop_reason == LF_STOP_CORE_HALTED);
+    g_double.armed = 0;
+    CHECK(lf_import_media(instance, MEDIA_IDENTITY, save, SRAM_BYTES) == LF_INVALID_ARGUMENT);
+    memset(media, 0x3C, sizeof(media));
+    CHECK(copy_media(instance, media).guest_generation == (first_advance == 0u ? 1u : 0u));
+    CHECK(first_advance == 0u ? holds_pattern(media) : all_bytes(media, sizeof(media), 0u));
+    destroy(&instance);
+  }
+  passed();
+}
+
 /* ---------------------------------------------------------------- save states */
 static uint8_t g_state[STATE_BYTES + 1];
 static uint8_t g_damaged[STATE_BYTES + 1];
@@ -699,6 +731,7 @@ int main(int argc, char **argv) {
   case_fault_control();
   case_media_absent();
   case_media();
+  case_media_halted();
   case_state_size();
   case_state_battery();
   case_state_refused();

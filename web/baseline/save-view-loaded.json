@@ -1,0 +1,14 @@
+{
+  "content": {
+    "sha256": "9261b9d024983a4902bfec02fae74e82e556676b102b2af2f11431b257a5e17a"
+  },
+  "video": {
+    "hash": "402d493417a136a0e8b74ad588f6cac5388e34166700a6b0703f04ed24076be8"
+  },
+  "audio": {
+    "hash": "833209d6ea0f22484f846e5f64658fadae7d43384d24ccc5c1ab177a6fa7502d"
+  },
+  "battery": {
+    "hash": "d9e07e7822842286be6050ae51cb1f0592fe8b445eb668e9102a60bf0430103c"
+  }
+}

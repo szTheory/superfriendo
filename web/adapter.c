@@ -7,6 +7,12 @@
 #include <libfuturo/libfuturo.h>
 #include <superfriendo/superfriendo.h>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#else
+#define EMSCRIPTEN_KEEPALIVE
+#endif
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -63,10 +69,24 @@ struct lf_instance {
   uint32_t pos;
   int32_t prev_left;
   int32_t prev_right;
+  uint32_t in_frames;                 /* sample frames in `in` from the last completed advance */
   uint8_t in[IN_FRAMES * 4];          /* one frame of S16LE stereo at 32 kHz */
   uint8_t video[WIDTH * HEIGHT * 2]; /* one frame of 15-bit little-endian pixels */
   uint8_t media_shadow[MAX_MEDIA_BYTES]; /* the cartridge RAM as of the load, import or last copy */
 };
+
+/* The instance of the last completed advance, for the two read-only exports web/check.mjs compares with the native
+   reference. The host serializes a single instance. */
+static const lf_instance *g_staged;
+
+/* The 32 kHz S16LE stereo bytes the last completed advance resampled from, and their count in sample frames. */
+EMSCRIPTEN_KEEPALIVE const uint8_t *superfriendo_web_native_audio(void) {
+  return g_staged != NULL ? g_staged->in : NULL;
+}
+
+EMSCRIPTEN_KEEPALIVE uint32_t superfriendo_web_native_audio_frames(void) {
+  return g_staged != NULL ? g_staged->in_frames : 0u;
+}
 
 /* Facade allocator hooks: the machine needs 16-byte aligned memory, which malloc does not give under emcc. */
 static void *hook_alloc(void *context, uint32_t bytes) {
@@ -150,6 +170,7 @@ lf_status lf_create(const char *profile_id, const lf_create_options *options, lf
 lf_status lf_destroy(lf_instance **owned) {
   if (owned == NULL) return LF_INVALID_ARGUMENT;
   if (*owned == NULL) return LF_OK;
+  if (g_staged == *owned) g_staged = NULL;
   (void)superfriendo_destroy(&(*owned)->machine);
   free(*owned);
   *owned = NULL;
@@ -305,6 +326,7 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
   if (status != SUPERFRIENDO_OK) return map_status(status);
   target_frames = instance->frames + 1u;
   instance->advanced = 1;
+  instance->in_frames = 0u; /* the staging buffer is being overwritten */
   do {
     superfriendo_audio_desc audio;
     if (calls++ == MAX_CALLS_PER_FRAME) return LF_LIMIT_EXCEEDED;
@@ -330,6 +352,8 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
     in_frames += audio.samples;
   } while (progress.frames < target_frames);
   instance->frames = progress.frames;
+  instance->in_frames = in_frames;
+  g_staged = instance;
 
   status = superfriendo_read_video(instance->machine, &video, instance->video, sizeof(instance->video), &needed);
   if (status != SUPERFRIENDO_OK) return map_status(status);
@@ -346,7 +370,8 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
   return LF_OK;
 }
 
-/* The player saves when the generation moves, so a copy compares the RAM with what it last saw. */
+/* The player saves when the generation moves, so a copy compares the RAM with what it last saw. A core halt does not
+   take the save away: the copy still returns the RAM (LC-HOST-01, the current persistent media span). */
 lf_status lf_copy_media(lf_instance *instance, uint8_t *destination, size_t capacity_bytes, lf_media_info *out) {
   uint8_t *ram;
   uint32_t size;
@@ -367,8 +392,8 @@ lf_status lf_copy_media(lf_instance *instance, uint8_t *destination, size_t capa
   return LF_OK;
 }
 
-/* A save is taken only before the first advance: the RAM view itself has no time gate. An import is not a guest
-   write, so the generation stays. Every refusal leaves the RAM unchanged. */
+/* A save is taken only before the first advance: the RAM view itself has no time gate. An advance that halted counts.
+   An import is not a guest write, so the generation stays. Every refusal leaves the RAM unchanged. */
 lf_status lf_import_media(lf_instance *instance, const char *identity, const uint8_t *source, size_t extent_bytes) {
   uint8_t *ram;
   uint32_t size;
