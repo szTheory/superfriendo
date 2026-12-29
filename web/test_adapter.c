@@ -783,6 +783,212 @@ static void case_state_continuation(void) {
   passed();
 }
 
+/* ---------------------------------------------------------------- states the adapter cannot run */
+enum {
+  FRAME_CLOCKS = 357368,
+  QUEUE_CAP = 16,
+  /* Offsets of 64-bit fields in a save state: the adapter header, the facade snapshot's 64-byte header, then the
+     payload offsets of c/core/snap.inc (SNAP_O_*). Test-only knowledge; each is checked against the value it must hold
+     before it is changed. */
+  AT_PAYLOAD = STATE_HEADER + 64,
+  AT_CLOCK = AT_PAYLOAD,
+  AT_EVENT_CURSOR = AT_PAYLOAD + 131348,
+  AT_INPUT_APPLIED = AT_PAYLOAD + 131408,
+  AT_AUTO_START = AT_PAYLOAD + 131416,
+  AT_AUTO_END = AT_PAYLOAD + 131424,
+  AT_NEXT_LINE = AT_PAYLOAD + 131644,
+  AT_FRAME_ID = AT_PAYLOAD + 131676,
+  AT_AUDIO_CLOCK = AT_PAYLOAD + 312908,
+  AT_AUDIO_TOTAL = AT_PAYLOAD + 312916,
+  AT_DSP_SAMPLES = AT_PAYLOAD + 495632
+};
+
+static uint8_t g_good[STATE_BYTES];
+static uint8_t g_before[STATE_BYTES];
+static uint8_t g_after[STATE_BYTES];
+
+static uint32_t crc32c(const uint8_t *bytes, size_t count) {
+  uint32_t crc = 0xFFFFFFFFu;
+  size_t k;
+  int bit;
+  for (k = 0u; k < count; k++) {
+    crc ^= bytes[k];
+    for (bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0x82F63B78u & (0u - (crc & 1u)));
+  }
+  return ~crc;
+}
+
+static uint64_t get_le(const uint8_t *bytes, int count) {
+  uint64_t value = 0u;
+  while (count > 0) value = (value << 8) | bytes[--count];
+  return value;
+}
+
+/* Recomputes the facade trailer of the state in g_damaged. */
+static void reseal(void) {
+  uint8_t *trailer = g_damaged + STATE_BYTES - 4;
+  const uint32_t crc = crc32c(g_damaged + STATE_HEADER, SUPERFRIENDO_S0_SNAPSHOT_BYTES - 4u);
+  int k;
+  for (k = 0; k < 4; k++) trailer[k] = (uint8_t)(crc >> (8 * k));
+}
+
+/* Replaces the 64-bit field of g_damaged at `at`, which must hold `old`. */
+static void forge(size_t at, uint64_t old, uint64_t value) {
+  int k;
+  CHECK(get_le(g_damaged + at, 8) == old);
+  for (k = 0; k < 8; k++) g_damaged[at + (size_t)k] = (uint8_t)(value >> (8 * k));
+}
+
+static void *test_alloc(void *context, uint32_t bytes) {
+  (void)context;
+  return aligned_alloc(16u, ((size_t)bytes + 15u) & ~(size_t)15u);
+}
+
+static void test_free(void *context, void *ptr, uint32_t bytes) {
+  (void)context;
+  (void)bytes;
+  free(ptr);
+}
+
+/* The facade alone, with the adapter's profile and the same content, holding the snapshot inside `state`. */
+static superfriendo_machine *facade_at(const uint8_t *state, superfriendo_progress *progress) {
+  const superfriendo_allocator allocator = {NULL, test_alloc, test_free};
+  superfriendo_machine *machine = NULL;
+  size_t size = 0u;
+  uint8_t *bytes = read_image("diag-s0-tone.sfc", &size);
+  CHECK(superfriendo_create("s0-ntsc-lorom", &allocator, &machine, NULL) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_load(machine, bytes, (uint32_t)size, UINT64_C(0x0123456789abcdef), NULL) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_restore(machine, state + STATE_HEADER, SUPERFRIENDO_S0_SNAPSHOT_BYTES, NULL, progress) ==
+        SUPERFRIENDO_OK);
+  free(bytes);
+  return machine;
+}
+
+/* g_damaged becomes g_state with the facade snapshot of `machine`, which is destroyed. */
+static void take(superfriendo_machine *machine) {
+  uint32_t needed = 0u;
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  CHECK(superfriendo_snapshot(machine, g_damaged + STATE_HEADER, SUPERFRIENDO_S0_SNAPSHOT_BYTES, &needed) ==
+        SUPERFRIENDO_OK);
+  CHECK(superfriendo_destroy(&machine) == SUPERFRIENDO_OK);
+}
+
+/* The facade accepts the state in g_damaged, so the refusal asserted here is the adapter's own. */
+static void refused_state(lf_instance *instance) {
+  superfriendo_progress progress;
+  superfriendo_machine *machine;
+  reseal();
+  machine = facade_at(g_damaged, &progress);
+  CHECK(superfriendo_destroy(&machine) == SUPERFRIENDO_OK);
+  CHECK(lf_restore_snapshot(instance, g_damaged, STATE_BYTES) == LF_INVALID_ARGUMENT);
+}
+
+/* A state the core accepts but the adapter could not run is refused, and the target stays exactly as it was. */
+static void case_state_unrunnable(void) {
+  lf_instance *source;
+  lf_instance *target;
+  lf_instance *twin;
+  superfriendo_machine *facade;
+  superfriendo_progress at;
+  uint64_t next_line;
+  uint64_t shift;
+  uint32_t k;
+  begin("state-unrunnable");
+  source = loaded("diag-s0-tone.sfc");
+  run_frames(source, 7u);
+  CHECK(lf_capture_snapshot(source, g_good, STATE_BYTES) == LF_OK);
+  /* As in state-refused: resampler values the target does not hold. */
+  memcpy(g_state, g_good, STATE_BYTES);
+  g_state[12] ^= 1u;
+  g_state[16] = 0x34u;
+  g_state[17] = 0x12u;
+  g_state[18] = 0xCDu;
+  g_state[19] = 0xABu;
+  target = loaded("diag-s0-tone.sfc");
+  twin = loaded("diag-s0-tone.sfc");
+  run_frames(target, 2u);
+  run_frames(twin, 2u);
+  CHECK(lf_capture_snapshot(target, g_before, STATE_BYTES) == LF_OK);
+
+  /* The offsets and the trailer are what this case takes them to be. */
+  facade = facade_at(g_state, &at);
+  CHECK(superfriendo_destroy(&facade) == SUPERFRIENDO_OK);
+  CHECK(crc32c(g_state + STATE_HEADER, SUPERFRIENDO_S0_SNAPSHOT_BYTES - 4u) == get_le(g_state + STATE_BYTES - 4, 4));
+  next_line = get_le(g_state + AT_NEXT_LINE, 8);
+  CHECK(next_line > at.ticks && next_line - at.ticks <= 1364u);
+
+  /* Input queued for the future, which no later input may precede. */
+  facade = facade_at(g_state, &at);
+  CHECK(superfriendo_set_input(facade, 0u, 0u, at.ticks + 100u * (uint64_t)FRAME_CLOCKS) == SUPERFRIENDO_OK);
+  take(facade);
+  refused_state(target);
+
+  /* A full input queue. */
+  facade = facade_at(g_state, &at);
+  for (k = 0u; k < QUEUE_CAP; k++) CHECK(superfriendo_set_input(facade, 0u, 0u, at.ticks) == SUPERFRIENDO_OK);
+  CHECK(superfriendo_set_input(facade, 0u, 0u, at.ticks) == SUPERFRIENDO_RESOURCE_EXHAUSTED);
+  take(facade);
+  refused_state(target);
+
+  /* Counters near overflow. All but the first would still run one frame and fail later. */
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  forge(AT_FRAME_ID, at.frames, UINT64_MAX);
+  refused_state(target);
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  forge(AT_FRAME_ID, at.frames, UINT64_MAX - 100u);
+  refused_state(target);
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  forge(AT_INPUT_APPLIED, at.events_applied, UINT64_MAX - 100u);
+  refused_state(target);
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  forge(AT_AUDIO_TOTAL, at.audio_samples_total, UINT64_MAX - 100000u);
+  forge(AT_DSP_SAMPLES, at.audio_samples_total, UINT64_MAX - 100000u);
+  refused_state(target);
+  /* The clock 100 frames short of the core's last run target, 2^62: the whole state is moved later in time. */
+  shift = (((UINT64_C(1) << 62) - at.ticks) / FRAME_CLOCKS - 100u) * FRAME_CLOCKS;
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  forge(AT_CLOCK, at.ticks, at.ticks + shift);
+  forge(AT_EVENT_CURSOR, at.ticks, at.ticks + shift);
+  forge(AT_AUDIO_CLOCK, at.ticks, at.ticks + shift);
+  forge(AT_NEXT_LINE, next_line, next_line + shift);
+  if (get_le(g_damaged + AT_AUTO_START, 8) != 0u) {
+    forge(AT_AUTO_START, get_le(g_damaged + AT_AUTO_START, 8), get_le(g_damaged + AT_AUTO_START, 8) + shift);
+  }
+  if (get_le(g_damaged + AT_AUTO_END, 8) != 0u) {
+    forge(AT_AUTO_END, get_le(g_damaged + AT_AUTO_END, 8), get_le(g_damaged + AT_AUTO_END, 8) + shift);
+  }
+  refused_state(target);
+
+  /* A frame that never ends: the next beam line is 100 frames away. Only running it shows this. */
+  memcpy(g_damaged, g_state, STATE_BYTES);
+  forge(AT_NEXT_LINE, next_line, next_line + 100u * (uint64_t)FRAME_CLOCKS);
+  refused_state(target);
+
+  /* A core fault in the trial run (the test double) refuses the state and does not halt the instance. */
+  g_double.armed = 1;
+  g_double.fault_code = SUPERFRIENDO_FAULT_INVARIANT;
+  CHECK(lf_restore_snapshot(target, g_state, STATE_BYTES) == LF_INVALID_ARGUMENT);
+  g_double.armed = 0;
+
+  CHECK(lf_capture_snapshot(target, g_after, STATE_BYTES) == LF_OK);
+  CHECK(memcmp(g_after, g_before, STATE_BYTES) == 0);
+  same_frames(target, twin, 4u);
+
+  /* Control: queued input that leaves room for the adapter's own is accepted, and the state runs. */
+  facade = facade_at(g_state, &at);
+  for (k = 0u; k < QUEUE_CAP - 1u; k++) CHECK(superfriendo_set_input(facade, 0u, 0u, at.ticks) == SUPERFRIENDO_OK);
+  take(facade);
+  CHECK(lf_restore_snapshot(target, g_damaged, STATE_BYTES) == LF_OK);
+  run_frames(target, 3u);
+  /* A good state still restores after all of the above. */
+  CHECK(lf_restore_snapshot(target, g_good, STATE_BYTES) == LF_OK);
+  same_frames(source, target, 4u);
+  destroy(&twin);
+  destroy(&target);
+  destroy(&source);
+  passed();
+}
+
 int main(int argc, char **argv) {
   int control = 0;
   if (argc == 3 && strcmp(argv[2], "--control") == 0) control = 1;
@@ -807,6 +1013,7 @@ int main(int argc, char **argv) {
   case_state_battery();
   case_state_refused();
   case_state_continuation();
+  case_state_unrunnable();
   printf("1..%d\n", g_case);
   return 0;
 }
