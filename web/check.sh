@@ -22,7 +22,8 @@ PIN=$(sed -n 's/^PIN=//p' "$BUILD_SH")
 NATIVE_CASES="native-adapter native-adapter-control"
 SCENARIOS="boot-live frog-hop-idle frog-hop-right sram-pass save-view-blank save-view-loaded"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
-  source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag bash32-web readme notices
+  source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag build-removes-old-outputs
+  bash32-web readme notices
   tracer-boot-live
   $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view state-pass
   state-drop-control native-altered-control baseline-altered-control"
@@ -237,6 +238,7 @@ refused source-refuse-core-dirty 1 'FAIL-REASON: web.core-dirty:' "$TREE" "$LF"
 cp "$ROOT/c/core/sys.c" "$TREE/c/core/sys.c" || exit 2
 : > "$TREE/include/superfriendo-untracked.h"
 refused source-refuse-core-dirty 1 'FAIL-REASON: web.core-dirty:' "$TREE" "$LF"
+rm -f "$TREE/include/superfriendo-untracked.h"
 ok source-refuse-core-dirty
 
 fake_build "$ROOT" "$LF" "$WORK/missing.log"
@@ -244,6 +246,25 @@ fake_build "$ROOT" "$LF" "$WORK/missing.log"
   grep -q '^FAIL-REASON: web.build-output-missing:' "$WORK/missing.log"; } ||
   { show "$WORK/missing.log"; fail web.build-refuse-output-missing; }
 ok build-refuse-output-missing
+
+# The six files a build writes are removed before it starts, so none of them can be left over from an earlier build.
+# TREE's own default output directory is used.
+OUTPUTS="libfuturo-snes.mjs libfuturo-snes.wasm NOTICE-palette.md LICENSE NOTICE LICENSE-libfuturo"
+mkdir -p "$TREE/build/web-snes" || exit 2
+for name in $OUTPUTS; do
+  printf 'left by an earlier build\n' > "$TREE/build/web-snes/$name"
+done
+rm -f "$WORK/docker.marker"
+BUILD_RC=0
+env LIBFUTURO_SOURCE="$LF" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
+  /bin/bash "$TREE/web/build.sh" > "$WORK/leftover.log" 2>&1 || BUILD_RC=$?
+{ [ "$BUILD_RC" = 1 ] && [ -e "$WORK/docker.marker" ] &&
+  grep -q '^FAIL-REASON: web.build-output-missing:' "$WORK/leftover.log"; } ||
+  { show "$WORK/leftover.log"; fail web.build-removes-old-outputs; }
+for name in $OUTPUTS; do
+  [ ! -e "$TREE/build/web-snes/$name" ] || fail "web.build-removes-old-outputs: $name is left over"
+done
+ok build-removes-old-outputs
 
 # ---------------------------------------------------------------- the stock-bash construct scan over web/*.sh
 # A copy of checks/bash32-compat.sh scans copies of web/*.sh under its own root; checks/ is not edited.
@@ -291,12 +312,14 @@ grep '^web-build:' "$WORK/build.log"
 for name in libfuturo-snes.mjs libfuturo-snes.wasm; do
   [ -s "$ROOT/build/web-snes/$name" ] || fail "web.build-output: $name is missing"
 done
-# The notice and licence files travel with the module; the palette notice is the checkout's own.
-for name in NOTICE-palette.md LICENSE NOTICE LICENSE-libfuturo; do
-  [ -s "$ROOT/build/web-snes/$name" ] || fail "web.notices: $name is missing beside the module"
+# The notice and licence files travel with the module. build.sh removed any earlier copy, and each must equal its
+# source: the palette notice is the checkout's own.
+for pair in "NOTICE-palette.md $LF/examples/browser-player/NOTICE-palette.md" "LICENSE $ROOT/LICENSE" \
+  "NOTICE $ROOT/NOTICE" "LICENSE-libfuturo $LF/LICENSE"; do
+  name=${pair%% *}
+  cmp -s "$ROOT/build/web-snes/$name" "${pair#* }" ||
+    fail "web.notices: $name is missing beside the module or differs from its source"
 done
-cmp -s "$ROOT/build/web-snes/NOTICE-palette.md" "$LF/examples/browser-player/NOTICE-palette.md" ||
-  fail "web.notices: NOTICE-palette.md differs from the libfuturo checkout"
 ok notices
 
 # fp_run REPORT ARGS...: one fp run of the module FP_MODULE. Sets FP_RC.
