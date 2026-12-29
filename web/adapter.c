@@ -36,7 +36,9 @@ enum {
   IN_FRAMES = 1024,
   /* Scalar output bound: ceil(IN_FRAMES * 3 / 2) stereo frames. */
   MAX_OUT_SAMPLES = 3072,
-  MAX_CONTENT_BYTES = 4194816
+  /* A copier prefix, and the content cap: a full-size image with one. */
+  COPIER_BYTES = 512,
+  MAX_CONTENT_BYTES = SUPERFRIENDO_S0_MAX_CONTENT_BYTES + COPIER_BYTES
 };
 
 struct lf_instance {
@@ -44,6 +46,7 @@ struct lf_instance {
   uint64_t ticks;                /* master clocks at the last advance: the next input timestamp */
   uint64_t frames;               /* completed frames */
   uint32_t buttons;              /* pending logical input */
+  int halted;                    /* the core recorded a fault; it is not called again */
   /* 32000 -> 48000 resampler: the next output position after prev in thirds of an input sample, and prev. */
   uint32_t pos;
   int32_t prev_left;
@@ -136,6 +139,8 @@ lf_status lf_load(lf_instance *instance, const lf_load_request *request, lf_load
      profile has no save state. */
   static const char *const profiles[] = {"s0-ntsc-lorom", "s0-ntsc-lorom-sram"};
   const superfriendo_allocator allocator = {NULL, hook_alloc, hook_free};
+  const uint8_t *content;
+  size_t size;
   size_t k;
   if (instance == NULL || request == NULL || out == NULL || request->struct_size != sizeof(*request) ||
       out->struct_size != sizeof(*out) || request->content_data == NULL || request->content_size_bytes == 0u) {
@@ -147,11 +152,19 @@ lf_status lf_load(lf_instance *instance, const lf_load_request *request, lf_load
   }
   if (request->content_size_bytes > MAX_CONTENT_BYTES) return LF_LIMIT_EXCEEDED;
   if (instance->machine != NULL) return LF_INVALID_ARGUMENT;
+  /* The core applies its 4 MiB cap before it strips a copier prefix, so a full-size image with one is stripped here.
+     Smaller prefixed files go through unchanged. The result reports the original size. */
+  content = request->content_data;
+  size = request->content_size_bytes;
+  if (size > SUPERFRIENDO_S0_MAX_CONTENT_BYTES && (size & 0x7FFFu) == COPIER_BYTES) {
+    content += COPIER_BYTES;
+    size -= COPIER_BYTES;
+  }
   for (k = 0u; k < sizeof(profiles) / sizeof(profiles[0]); k++) {
     superfriendo_machine *machine = NULL;
     superfriendo_status status = superfriendo_create(profiles[k], &allocator, &machine, NULL);
     if (status != SUPERFRIENDO_OK) return map_status(status);
-    status = superfriendo_load(machine, request->content_data, (uint32_t)request->content_size_bytes, SEED, NULL);
+    status = superfriendo_load(machine, content, (uint32_t)size, SEED, NULL);
     if (status == SUPERFRIENDO_OK) {
       instance->machine = machine;
       out->loaded = 1u;
@@ -247,7 +260,11 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
   out->video_stride_bytes = request->video_stride_bytes;
   out->cumulative_units = instance->frames;
   if (request->work_units == 0u) {
-    out->stop_reason = LF_STOP_BUDGET_REACHED;
+    out->stop_reason = instance->halted ? LF_STOP_CORE_HALTED : LF_STOP_BUDGET_REACHED;
+    return LF_OK;
+  }
+  if (instance->halted) {
+    out->stop_reason = LF_STOP_CORE_HALTED;
     return LF_OK;
   }
   if (request->work_units > 1u) return LF_LIMIT_EXCEEDED;
@@ -266,7 +283,18 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
     superfriendo_audio_desc audio;
     if (calls++ == MAX_CALLS_PER_FRAME) return LF_LIMIT_EXCEEDED;
     status = superfriendo_advance(instance->machine, FRAME_CLOCKS, &progress);
-    if (status != SUPERFRIENDO_OK) return map_status(status);
+    if (status != SUPERFRIENDO_OK) {
+      /* BAD_STATE alone is not a halt: only a recorded fault code is. */
+      superfriendo_fault_info fault;
+      if (status == SUPERFRIENDO_BAD_STATE &&
+          superfriendo_read_fault(instance->machine, &fault) == SUPERFRIENDO_OK &&
+          fault.code != SUPERFRIENDO_FAULT_NONE) {
+        instance->halted = 1;
+        out->stop_reason = LF_STOP_CORE_HALTED;
+        return LF_OK;
+      }
+      return map_status(status);
+    }
     instance->ticks = progress.ticks;
     /* The audio read covers only the last advance, so it follows every call. A full staging buffer fails. */
     status = superfriendo_read_audio(instance->machine, &audio, instance->in + 4u * in_frames,

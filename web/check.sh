@@ -18,7 +18,8 @@ MODULE=$ROOT/build/web-snes/libfuturo-snes.mjs
 PIN=$(sed -n 's/^PIN=//p' "$BUILD_SH")
 NATIVE_CASES="native-adapter native-adapter-control"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
-  source-refuse-core-dirty build-refuse-output-missing bash32-web tracer-boot-live"
+  source-refuse-core-dirty build-refuse-output-missing bash32-web tracer-boot-live
+  $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit"
 RAN=" "
 
 fail() {
@@ -218,6 +219,9 @@ grep -q '^FAIL-REASON: bash32.construct .*planted.sh' "$WORK/b32-control.log" ||
   { show "$WORK/b32-control.log"; fail web.bash32-control; }
 ok bash32-web
 
+make_images
+run_native
+
 # ---------------------------------------------------------------- the module under libfuturo's fp run
 /bin/bash "$BUILD_SH" > "$WORK/build.log" 2>&1 || { show "$WORK/build.log"; fail web.build; }
 grep '^web-build:' "$WORK/build.log"
@@ -267,6 +271,51 @@ fs.writeFileSync(process.argv[2], JSON.stringify({ video: { hash: wrong } }));' 
 fp_run "$WORK/live-wrong.json" "${LIVE[@]}" --expect "$WORK/wrong-expect.json"
 expect_report tracer-boot-live "$WORK/live-wrong.json" 1 result mismatch expect.mismatches.0.field video.hash
 ok tracer-boot-live
+
+# content_refused NAME FILE STATUS: fp run exits 3 and names the module's load status.
+content_refused() {
+  fp_run "$WORK/refused.json" --content "$WORK/img/$2" --frames 2 --no-state
+  expect_report "$1" "$WORK/refused.json" 3 result refused error "the module refused the content: $3"
+}
+
+for name in diag-hirom-pass diag-s0-region-ambiguous diag-s0-nonpow2 short; do
+  content_refused refuse-content "$name.sfc" 'LF_UNSUPPORTED (2)'
+done
+content_refused refuse-content over.sfc 'LF_LIMIT_EXCEEDED (3)'
+ok refuse-content
+
+# A copier prefix is accepted, also on a full-size image (4 MiB + 512); 4 MiB + 1024 is over the cap.
+for name in diag-s0-copier big-4m-copier; do
+  fp_run "$WORK/copier.json" --content "$WORK/img/$name.sfc" --frames 2 --no-state
+  expect_report copier-strip "$WORK/copier.json" 0 result pass
+done
+content_refused copier-strip big-4m-1024.sfc 'LF_LIMIT_EXCEEDED (3)'
+ok copier-strip
+
+# One pad on port 0: right held changes the picture of frog-hop (original repository guest).
+# Input recipe: right.txt is the single line `10-239 right`, with right = 0x80.
+/bin/bash "$ROOT/scripts/build-scenario.sh" --out "$WORK/scenario" > "$WORK/scenario.log" 2>&1 ||
+  { show "$WORK/scenario.log"; fail web.fixture-frog-hop; }
+printf '10-239 right\n' > "$WORK/right.txt"
+FROG=(--content "$WORK/scenario/frog-hop.sfc" --frames 240 --repeat 3)
+fp_run "$WORK/idle.json" "${FROG[@]}"
+expect_report input-port0 "$WORK/idle.json" 0 result pass determinism.status pass
+fp_run "$WORK/right.json" "${FROG[@]}" --input "$WORK/right.txt" --buttons right=0x80
+expect_report input-port0 "$WORK/right.json" 0 result pass determinism.status pass
+[ "$(json_get "$WORK/idle.json" video.hash)" != "$(json_get "$WORK/right.json" video.hash)" ] ||
+  fail "web.input-port0: holding right did not change the picture"
+ok input-port0
+
+# Bit 12 is outside the input mask: the run fails at the frame that holds it. Control: bit 11 is accepted.
+# Input recipes: bit12.txt is the line `1 0x1000`, bit11.txt is the line `1 0x800`.
+printf '1 0x1000\n' > "$WORK/bit12.txt"
+printf '1 0x800\n' > "$WORK/bit11.txt"
+fp_run "$WORK/bit12.json" --content "$WORK/scenario/frog-hop.sfc" --frames 4 --no-state --input "$WORK/bit12.txt"
+expect_report input-reserved-bit "$WORK/bit12.json" 4 result failed error 'the core halted or trapped at frame 1'
+fp_run "$WORK/bit11.json" --content "$WORK/scenario/frog-hop.sfc" --frames 4 --no-state --repeat 3 \
+  --input "$WORK/bit11.txt"
+expect_report input-reserved-bit "$WORK/bit11.json" 0 result pass determinism.status pass
+ok input-reserved-bit
 
 /bin/bash "$BUILD_SH" --verify-source > "$WORK/verify.log" 2>&1 ||
   { show "$WORK/verify.log"; fail "web.source: the checkout changed during the run"; }
