@@ -26,6 +26,9 @@ node "$LIBFUTURO_SOURCE/scripts/fp" run --module build/web-snes/libfuturo-snes.m
 `build.sh` refuses a checkout that is not clean and at that commit, and uncommitted files under `c/` or
 `include/`. It compiles libfuturo's header and browser bridge where they are and writes nothing there.
 
+`--out DIR` names another output directory. It may not be inside the libfuturo checkout, and if it has files it must
+be one an earlier build marked (`.superfriendo-web-build`). A build first removes the six files it writes from there.
+
 | Command | What it does |
 | --- | --- |
 | `web/check.sh` | Builds the module, tests the adapter, and compares the module with a native run of the core and with the files in `web/baseline/`. |
