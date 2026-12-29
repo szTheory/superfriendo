@@ -320,7 +320,10 @@ typedef struct superfriendo_core_sys {
   uint32_t snes_dma_active;
   uint32_t snes_dma_channel;
   uint32_t snes_dma_pattern_index;
-  uint32_t snes_dma_reserved0;
+  /* WRIO, the $4201 output latch (plan 80-03), stored inverted in bits 7-0 so that a zero word means $FF, its power-on
+   * value. $4213 reads the latch; bit 7 gates the $2137 H/V latch. It consumes a former DMA reserved word, so the state
+   * size is unchanged. */
+  uint32_t snes_wrio_inv;
   uint32_t snes_dma_reserved1;
   uint64_t snes_dma_last_start;
   uint64_t snes_dma_last_end;

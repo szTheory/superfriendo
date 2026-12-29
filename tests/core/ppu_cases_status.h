@@ -6,8 +6,8 @@
  * Beam arithmetic (master clocks; SUPERFRIENDO_SNES_LINE_CLOCKS = 1364):
  *   A PPU register read (bus row 2) takes 6 master clocks. snes_read_effect settles the beam to start + 6 BEFORE
  *   the latch runs, so a $2137 read started at horizontal h latches OPHCT = (h + 6) >> 2.
- *   $2137 latches H = snes_horizontal >> 2 (9 bits) and V = snes_line (9 bits) only when counter_latch (bit 18)
- *   is 0; a second $2137 read while latched does not overwrite the pair (the 0-to-1 transition rule).
+ *   $2137 latches H = snes_horizontal >> 2 (9 bits) and V = snes_line (9 bits) on every read while $4201 bit 7 is
+ *   set, which it is at power-on; a second $2137 read overwrites the pair (development manual, fullsnes, anomie).
  *   $213C/$213D return the selected byte of the latched counter: low byte first (selector 0), then the high byte
  *   as bit 8 in bit 0 of the byte; each read toggles its selector (bit 19 for OPHCT, bit 20 for OPVCT).
  *   $213F clears the latch and both selectors after its value is sampled (read-side reset).
@@ -72,20 +72,20 @@ static void case_ppu_slhv_latch(void) {
   CHECK(s->clock == t5 + 406u);
   CHECK(STATUS_BEAM_LATCH(s) == 1u && STATUS_BEAM_H(s) == 101u && STATUS_BEAM_V(s) == 5u);
 
-  /* Advance 200 clocks to horizontal 606; the second $2137 read settles to 612 but must NOT overwrite the latched
-   * pair (bit 18 already 1), so OPHCT stays 101 even though the live H is now 153. */
+  /* Advance 200 clocks to horizontal 606; the second $2137 read settles to 612 and latches again with no $213F in
+   * between, so OPHCT = 612 >> 2 = 153. */
   status_run_to(s, s->clock + 200u);
   CHECK(s->snes_horizontal == 606u);
   (void)rd(s, 0x002137u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == t5 + 612u);
-  CHECK(STATUS_BEAM_LATCH(s) == 1u && STATUS_BEAM_H(s) == 101u);
+  CHECK(STATUS_BEAM_LATCH(s) == 1u && STATUS_BEAM_H(s) == 153u && STATUS_BEAM_V(s) == 5u);
 
   /* $213F clears the latch and both selectors after its value is sampled (settles to horizontal 618). */
   (void)rd(s, 0x00213Fu, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == t5 + 618u);
   CHECK(STATUS_BEAM_RESET(s) == 0u);
 
-  /* The guard is clear again: the next $2137 read settles to horizontal 624 and re-latches H = 624 >> 2 = 156. */
+  /* After the clear the next $2137 read settles to horizontal 624 and latches H = 624 >> 2 = 156. */
   (void)rd(s, 0x002137u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == t5 + 624u);
   CHECK(STATUS_BEAM_LATCH(s) == 1u && STATUS_BEAM_H(s) == 156u && STATUS_BEAM_V(s) == 5u);
@@ -135,8 +135,7 @@ static void case_ppu_ophct_opvct(void) {
 
   /* Control: the reset clears bits 18/19/20 but not the latched counter bits, so a $213C read right after the
    * reset returns the last latched H low byte 0x65 with selector 0. It toggles bit 19; the following $213F puts
-   * the selectors back to 0 for the re-latch below (each re-latch is preceded by a $213F because the 0-to-1 guard
-   * would otherwise suppress it). */
+   * the selectors back to 0 for the re-latch below (a $2137 read does not reset them). */
   read = rd(s, 0x00213Cu, SUPERFRIENDO_PIN_VDA);
   CHECK(SUPERFRIENDO_BUS_BYTE(read) == 0x65u);
   (void)rd(s, 0x00213Fu, SUPERFRIENDO_PIN_VDA);

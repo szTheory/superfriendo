@@ -274,7 +274,7 @@ void superfriendo_core_sys_init(superfriendo_core_sys *s) {
   s->snes_dma_active = 0u;
   s->snes_dma_channel = 0u;
   s->snes_dma_pattern_index = 0u;
-  s->snes_dma_reserved0 = 0u;
+  s->snes_wrio_inv = 0u; /* $4201 = $FF (SNESdev MMIO registers) */
   s->snes_dma_reserved1 = 0u;
   s->snes_dma_last_start = 0u;
   s->snes_dma_last_end = 0u;
@@ -2461,6 +2461,13 @@ static void snes_hdma_line(superfriendo_core_sys *s) {
   }
 }
 
+/* Latches the current H/V pair into OPHCT/OPVCT and sets the counter-latch flag; the byte selectors are kept. */
+static void snes_latch_hv(superfriendo_core_sys *s) {
+  uint32_t h = (s->snes_horizontal >> 2) & 0x1FFu;
+  uint32_t v = (uint32_t)s->snes_line & 0x1FFu;
+  s->snes_ppu_beam = (s->snes_ppu_beam & ~0x3FFFFu) | (h | (v << 9) | (1u << 18));
+}
+
 static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t start, uint32_t cost) {
   uint32_t reg = addr24 & 0xFFFFu;
   /* Apply candidate beam events through t_eff before the addressed device effect is observed. */
@@ -2484,12 +2491,11 @@ static void snes_read_effect(superfriendo_core_sys *s, uint32_t addr24, uint64_t
     if (reg == 0x213Bu) s->snes_ppu_read_pending = s->snes_ppu_cgram_read_high == 0u ? 3u : 4u;
     else if (reg == 0x2138u) s->snes_ppu_read_pending = 5u;
     else if (reg == 0x2180u) s->snes_ppu_read_pending = 6u; /* WRAM data port: post-increment after the read (plan 49-01) */
-    else if (reg == 0x2137u) { /* $2137: latch the current H/V pair once on the 0-to-1 transition (plan 61-01) */
-      if (((s->snes_ppu_beam >> 18) & 1u) == 0u) {
-        uint32_t h = (s->snes_horizontal >> 2) & 0x1FFu;
-        uint32_t v = (uint32_t)s->snes_line & 0x1FFu;
-        s->snes_ppu_beam = (s->snes_ppu_beam & ~0x3FFFFu) | (h | (v << 9) | (1u << 18));
-      }
+    else if (reg == 0x2137u) {
+      /* $2137: every read latches while $4201 bit 7 is set (development manual, SLHV; fullsnes, anomie). SNESdev's PPU
+       * registers page instead describes a latch only when the counter-latch flag goes from 0 to 1, and says that
+       * behaviour has not been fully confirmed. */
+      if ((s->snes_wrio_inv & 0x80u) == 0u) snes_latch_hv(s);
     } else if (reg == 0x213Cu) s->snes_ppu_read_pending = 8u; /* $213C: OPHCT byte selected by bit 19 */
     else if (reg == 0x213Du) s->snes_ppu_read_pending = 9u; /* $213D: OPVCT byte selected by bit 20 */
     else if (reg == 0x213Fu) s->snes_ppu_read_pending = 7u; /* $213F: clear the latch and selectors after sampling */
@@ -2594,6 +2600,12 @@ static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data,
       if ((before & 0x80u) == 0u && (s->snes_nmitimen & 0x80u) != 0u && s->snes_nmi_status != 0u &&
           s->nmi_edge_at == ~(uint64_t)0u)
         superfriendo_core_sched_nmi(s, start + (uint64_t)cost);
+    }
+    else if (reg == 0x4201u) {
+      /* WRIO: taking bit 7 from 1 to 0 latches the H/V counters (development manual, I/O port; fullsnes, anomie). */
+      uint32_t before = s->snes_wrio_inv;
+      s->snes_wrio_inv = ~data & 0xFFu;
+      if ((before & 0x80u) == 0u && (s->snes_wrio_inv & 0x80u) != 0u) snes_latch_hv(s);
     }
     else if (reg == 0x4207u) s->snes_h_timer = (s->snes_h_timer & 0x100u) | data;
     else if (reg == 0x4208u) s->snes_h_timer = (s->snes_h_timer & 0xFFu) | ((data & 1u) << 8);
@@ -2872,6 +2884,8 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
       uint32_t hblank = s->snes_horizontal >= (SUPERFRIENDO_SNES_VISIBLE_WIDTH * 4u) ? 1u : 0u;
       return ((s->snes_vblank & 1u) << 7) | (hblank << 6) | ((s->snes_auto_busy & 1u) << 0) | 0xC100u;
     }
+    /* $4213: the $4201 latch as read back; no external device pulls a pin low in this model. */
+    if (reg == 0x4213u) return (~s->snes_wrio_inv & 0xFFu) | 0xFF00u;
     if (reg == 0x4214u) return (s->snes_rddiv & 0xFFu) | 0xFF00u;
     if (reg == 0x4215u) return ((s->snes_rddiv >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x4216u) return (s->snes_rdmpy & 0xFFu) | 0xFF00u;
@@ -3034,7 +3048,7 @@ static uint32_t snes_write_state(const superfriendo_core_sys *s, uint8_t *dst, u
   at = sched_put32(dst, at, s->snes_dma_active);
   at = sched_put32(dst, at, s->snes_dma_channel);
   at = sched_put32(dst, at, s->snes_dma_pattern_index);
-  at = sched_put32(dst, at, s->snes_dma_reserved0);
+  at = sched_put32(dst, at, s->snes_wrio_inv);
   at = sched_put32(dst, at, s->snes_dma_reserved1);
   at = sched_put64(dst, at, s->snes_dma_last_start);
   at = sched_put64(dst, at, s->snes_dma_last_end);

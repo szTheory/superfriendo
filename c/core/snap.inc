@@ -531,8 +531,9 @@ static const char *snap_payload_check(const uint8_t *src) {
   if (snap_get32(src, SNAP_EXT_HDMA_RESERVED_AT + 8u) > 0x3FFu) return "snapshot.field"; /* STAT77 flags and base */
   if (snap_get32(src, SNAP_EXT_PPU2_RESERVED_AT + 8u) > 0xFFu) return "snapshot.field";
   if (snap_words_le(src, SNAP_EXT_PPU2_RESERVED_AT, 2u, 0xFFu) == 0u) return "snapshot.field";
+  if (snap_get32(src, SNAP_EXT_DMA_RESERVED_AT) > 0xFFu) return "snapshot.field"; /* snes_wrio_inv: the inverted $4201 latch */
   if (snap_zero_bytes(src, SNAP_PAD1_AT, 28u) == 0u || snap_zero_bytes(src, SNAP_EXT_INPUT_RESERVED_AT, 20u) == 0u ||
-      snap_zero_bytes(src, SNAP_EXT_DMA_RESERVED_AT, 8u) == 0u ||
+      snap_zero_bytes(src, SNAP_EXT_DMA_RESERVED_AT + 4u, 4u) == 0u ||
       snap_zero_bytes(src, SNAP_EXT_AUDIO_RESERVED_AT, 4u) == 0u ||
       snap_zero_bytes(src, SNAP_O_snes_spc_pad0, 3u) == 0u || snap_zero_bytes(src, SNAP_O_snes_dsp_pad0, 8u) == 0u) return "snapshot.reserved";
   if (snap_scheduler_ok(src) == 0u || snap_device_words_ok(src) == 0u || snap_dma_ok(src) == 0u ||
@@ -655,7 +656,7 @@ static void snap_commit(superfriendo_core_sys *s, const uint8_t *src) {
   s->snes_dma_active = snap_get32(src, at); at += 4u;
   s->snes_dma_channel = snap_get32(src, at); at += 4u;
   s->snes_dma_pattern_index = snap_get32(src, at); at += 4u;
-  s->snes_dma_reserved0 = snap_get32(src, at); at += 4u;
+  s->snes_wrio_inv = snap_get32(src, at); at += 4u;
   s->snes_dma_reserved1 = snap_get32(src, at); at += 4u;
   s->snes_dma_last_start = snap_get64(src, at); at += 8u;
   s->snes_dma_last_end = snap_get64(src, at); at += 8u;
