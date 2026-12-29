@@ -532,6 +532,12 @@ static void break_stage(wb *w, rng_t *r, uint32_t stage) {
       if (w->n >= 0x10000u) repair_header(w, r, base + 0xFFC0u);
       break;
     case 13: wb_resize(w, 0xE000u); break; /* 0x8000 + 0x4000 + 0x2000: the shape gate refuses before any header read */
+    case 14: /* HEADER-02: no LoROM map mode at 0x7FD5 and a HiROM header at 0xFFC0 (64 KiB, so no prefix) */
+      wb_resize(w, 0x10000u);
+      put8(w, 0x7FD5u, 0x00u);
+      repair_header(w, r, 0xFFC0u);
+      put8(w, 0xFFD5u, rnd(r, 2u) ? 0x21u : 0x31u);
+      break;
     default: break;
   }
 }
@@ -566,7 +572,7 @@ static void mut_bin(wb *w, rng_t *r) {
       break;
     case 8:
       repair_header(w, r, hdr_base(w) + 0x7FC0u);
-      break_stage(w, r, rnd(r, 14u));
+      break_stage(w, r, rnd(r, 15u));
       break;
     default: { /* splice two corpus entries */
       int bi = (int)rnd(r, (uint32_t)g_corpus.count);
