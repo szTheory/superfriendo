@@ -7,22 +7,27 @@ IPL fidelity: original clean-room boot routine implementing the documented uploa
 The 64-byte routine in `spc_boot_rom` (`c/apu/spc700.c`) was written for this project from the publicly
 documented upload protocol alone, and hand-assembled with the SPC700 opcode set this repository's core
 implements. No Nintendo IPL byte was consulted, compared or embedded, and none may be (`docs/decisions/
-phase6-7-owner-batch-2026-12-02.md`, G9 (a)). Behaviour that a documented protocol does not require, such as
-clearing of RAM, the exact cycle count of the boot, or the register values after boot, is not reproduced and not
-claimed. Any claim that touches audio must carry the line above (`checks/audio-claim-ipl.sh` enforces it).
+phase6-7-owner-batch-2026-12-02.md`, G9 (a)). No disassembly or listing of the boot ROM was consulted either:
+the statements below come from prose descriptions of the protocol. Behaviour that the statements do not give,
+such as the exact cycle count of the boot or the register values after boot, is not reproduced and not claimed.
+Any claim that touches audio must carry the line above (`checks/audio-claim-ipl.sh` enforces it).
 
 ## The protocol it implements
 
-1. After reset the routine writes `$AA` to port 0 and `$BB` to port 1 (what the main CPU reads at `$2140`/`$2141`).
-2. The main CPU writes the destination address to ports 2 and 3, a non-zero value to port 1 (transfer) or 0
+1. On entry at `$FFC0`, after reset or by a jump, the routine sets the stack pointer to `$EF` and zeroes zero
+   page up to `$EF` before it signals ready. `$00-$01` hold the entry pointer, which every header writes, and
+   the routine keeps nothing else in zero page, so a block may be uploaded from `$0002` up. RAM above `$EF` is
+   kept. (SNESdev "S-SMP" and fullsnes prose; secondary sources only.)
+2. It then writes `$AA` to port 0 and `$BB` to port 1 (what the main CPU reads at `$2140`/`$2141`).
+3. The main CPU writes the destination address to ports 2 and 3, a non-zero value to port 1 (transfer) or 0
    (execute at that address), then a command byte to port 0 (first `$CC`). The routine echoes the command byte on
    port 0 and stores the address.
-3. For each data byte the main CPU writes the byte to port 1 and then the running index (0, 1, ...) to port 0. The
+4. With port 1 equal to 0 the routine jumps to the stored address.
+5. For each data byte the main CPU writes the byte to port 1 and then the running index (0, 1, ...) to port 0. The
    routine stores the byte at destination+index and echoes the index on port 0. The destination high byte advances
    when the index wraps at 256.
-4. A port 0 value that is neither the expected index nor the last echoed value is a new header (the main CPU must
+6. A port 0 value that is neither the expected index nor the last echoed value is a new header (the main CPU must
    pick a command byte different from the next expected index and from the last echo, for example last index + 2).
-   With port 1 equal to 0 the routine jumps to the stored address.
 
 ## Listing (SPC700, ROM at `$FFC0`; zero page `$00/$01` destination, `$02` last echo)
 

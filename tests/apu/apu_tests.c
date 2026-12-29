@@ -80,6 +80,9 @@ static int host_exec(uint16_t addr, uint8_t cmd) {
   if (step_until_out(0, cmd, 200) < 0) return 0;
   return 1;
 }
+/* The boot routine zeroes zero page before it signals ready, so the wait is several hundred instructions. */
+#define READY_STEPS 1000
+
 static void boot(void) {
   superfriendo_core_spc700_init(&core);
   superfriendo_core_spc700_reset(&core);
@@ -94,7 +97,7 @@ static void t_boot_signature(void) {
   boot();
   check("boot-signature", core.pc == 0xFFC0u, "reset PC from the ROM vector", core.pc, 0xFFC0);
   check("boot-signature", core.sp == 0 && core.psw == 0 && (core.ctl & 0x80), "reset state: SP 0, PSW 0, boot ROM enabled", core.sp, 0);
-  n = step_until_out(1, 0xBB, 100);
+  n = step_until_out(1, 0xBB, READY_STEPS);
   check("boot-signature", core.sp == 0xEF, "the boot routine sets SP $EF", core.sp, 0xEF);
   check("boot-signature", n >= 0, "port 1 shows $BB", n, 0);
   check("boot-signature", core.out[0] == 0xAA, "port 0 shows $AA", core.out[0], 0xAA);
@@ -105,7 +108,7 @@ static void t_upload_and_execute(void) {
   uint32_t i;
   begin();
   boot();
-  check("upload-and-execute", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
+  check("upload-and-execute", step_until_out(1, 0xBB, READY_STEPS) >= 0, "ready signature", 0, 0);
   check("upload-and-execute", host_block(0x0200, prog_marker, sizeof prog_marker, 0xCC), "block transfer", 0, 0);
   check("upload-and-execute", host_exec(0x0200, (uint8_t)(sizeof prog_marker + 1u)), "execute command acknowledged", 0, 0);
   for (i = 0; i < 40u; i++) superfriendo_core_spc700_step(&core);
@@ -122,7 +125,7 @@ static void t_upload_two_blocks(void) {
   uint32_t i;
   begin();
   boot();
-  check("upload-two-blocks", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
+  check("upload-two-blocks", step_until_out(1, 0xBB, READY_STEPS) >= 0, "ready signature", 0, 0);
   check("upload-two-blocks", host_block(0x0300, b1, 3, 0xCC), "block 1", 0, 0);
   check("upload-two-blocks", host_block(0x0400, b2, 4, 4), "block 2 (new header after 3 bytes)", 0, 0);
   check("upload-two-blocks", host_block(0x0200, prog_marker, sizeof prog_marker, 6), "block 3 (program)", 0, 0);
@@ -140,12 +143,44 @@ static void t_upload_index_wrap(void) {
   begin();
   boot();
   for (i = 0; i < 300u; i++) big[i] = (uint8_t)(i * 7u + 3u);
-  check("upload-index-wrap", step_until_out(1, 0xBB, 100) >= 0, "ready signature", 0, 0);
+  check("upload-index-wrap", step_until_out(1, 0xBB, READY_STEPS) >= 0, "ready signature", 0, 0);
   check("upload-index-wrap", host_block(0x1000, big, 300, 0xCC), "300-byte block (index wraps past 255)", 0, 0);
   for (i = 0; i < 300u; i++) check("upload-index-wrap", core.ram[0x1000u + i] == big[i], "block byte", core.ram[0x1000u + i], big[i]);
   check("upload-index-wrap", core.ram[0x1000u + 300u] == 0, "no byte past the block", core.ram[0x1000u + 300u], 0);
   check("upload-index-wrap", core.ram[0x0FFFu] == 0, "no byte before the block", core.ram[0x0FFFu], 0);
   end("upload-index-wrap");
+}
+
+/* $02-$EF belong to the upload, not to the boot routine: only $00-$01 hold its entry pointer. */
+static void t_upload_to_page_zero(void) {
+  static const uint8_t block[] = { 0x11, 0x22, 0x33 };
+  uint32_t i;
+  begin();
+  boot();
+  check("upload-to-page-zero", step_until_out(1, 0xBB, READY_STEPS) >= 0, "ready signature", 0, 0);
+  check("upload-to-page-zero", host_block(0x0002, block, 3, 0xCC), "block transfer", 0, 0);
+  for (i = 0; i < 40u; i++) superfriendo_core_spc700_step(&core);
+  for (i = 0; i < 3u; i++) check("upload-to-page-zero", core.ram[0x02u + i] == block[i], "uploaded byte", core.ram[0x02u + i], block[i]);
+  end("upload-to-page-zero");
+}
+
+/* A jump to $FFC0 runs the whole boot routine again: zero page up to $EF is cleared, RAM above it is kept. The
+ * uploaded program dirties $02, $10 and $EF (MOV dp,#$77, immediate first) and jumps to $FFC0 (JMP !abs). The execute
+ * command is not $CC, so the re-entered routine waits for the main CPU instead of taking the same header again. */
+static void t_reentry_clears_page_zero(void) {
+  static const uint8_t prog[] = { 0x8F, 0x77, 0x02, 0x8F, 0x77, 0x10, 0x8F, 0x77, 0xEF, 0x5F, 0xC0, 0xFF };
+  uint32_t i;
+  begin();
+  boot();
+  check("reentry-clears-page-zero", step_until_out(1, 0xBB, READY_STEPS) >= 0, "ready signature", 0, 0);
+  check("reentry-clears-page-zero", host_block(0x0200, prog, sizeof prog, 0xCC), "block transfer", 0, 0);
+  check("reentry-clears-page-zero", host_exec(0x0200, (uint8_t)(sizeof prog + 1u)), "execute command acknowledged", 0, 0);
+  check("reentry-clears-page-zero", step_until_out(0, 0xAA, READY_STEPS) >= 0, "ready signature again", core.out[0], 0xAA);
+  check("reentry-clears-page-zero", core.ram[0x02] == 0, "$02 cleared", core.ram[0x02], 0);
+  check("reentry-clears-page-zero", core.ram[0x10] == 0, "$10 cleared", core.ram[0x10], 0);
+  check("reentry-clears-page-zero", core.ram[0xEF] == 0, "$EF cleared", core.ram[0xEF], 0);
+  for (i = 0; i < sizeof prog; i++) check("reentry-clears-page-zero", core.ram[0x0200u + i] == prog[i], "RAM above page zero kept", core.ram[0x0200u + i], prog[i]);
+  end("reentry-clears-page-zero");
 }
 
 static void t_ports_directions(void) {
@@ -466,6 +501,8 @@ int main(void) {
   t_upload_and_execute();
   t_upload_two_blocks();
   t_upload_index_wrap();
+  t_upload_to_page_zero();
+  t_reentry_clears_page_zero();
   t_ports_directions();
   t_ports_clear();
   t_timers();

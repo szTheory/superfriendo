@@ -3,6 +3,8 @@ boot-signature
 upload-and-execute
 upload-two-blocks
 upload-index-wrap
+upload-to-page-zero
+reentry-clears-page-zero
 ports-directions
 ports-clear
 timers
