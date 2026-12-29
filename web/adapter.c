@@ -20,6 +20,8 @@
 #define PROFILE_ID "superfriendo-snes-ntsc-v1"
 #define CONFIGURATION_ID "superfriendo-snes-default"
 #define CORE_ID "superfriendo"
+/* The save of a battery cartridge: its raw RAM, not the facade's framed file. */
+#define MEDIA_IDENTITY "superfriendo-snes-sram-v1"
 /* The power-on seed of the speed probe: results repeat from run to run. */
 #define SEED UINT64_C(0x0123456789abcdef)
 
@@ -38,7 +40,9 @@ enum {
   MAX_OUT_SAMPLES = 3072,
   /* A copier prefix, and the content cap: a full-size image with one. */
   COPIER_BYTES = 512,
-  MAX_CONTENT_BYTES = SUPERFRIENDO_S0_MAX_CONTENT_BYTES + COPIER_BYTES
+  MAX_CONTENT_BYTES = SUPERFRIENDO_S0_MAX_CONTENT_BYTES + COPIER_BYTES,
+  /* The largest cartridge RAM the battery profile loads. */
+  MAX_MEDIA_BYTES = 32768
 };
 
 struct lf_instance {
@@ -47,12 +51,15 @@ struct lf_instance {
   uint64_t frames;               /* completed frames */
   uint32_t buttons;              /* pending logical input */
   int halted;                    /* the core recorded a fault; it is not called again */
+  int advanced;                  /* guest time has passed: a save is no longer imported */
+  uint64_t media_generation;     /* counts the copies that found the guest had changed the RAM */
   /* 32000 -> 48000 resampler: the next output position after prev in thirds of an input sample, and prev. */
   uint32_t pos;
   int32_t prev_left;
   int32_t prev_right;
   uint8_t in[IN_FRAMES * 4];          /* one frame of S16LE stereo at 32 kHz */
   uint8_t video[WIDTH * HEIGHT * 2]; /* one frame of 15-bit little-endian pixels */
+  uint8_t media_shadow[MAX_MEDIA_BYTES]; /* the cartridge RAM as of the load, import or last copy */
 };
 
 /* Facade allocator hooks: the machine needs 16-byte aligned memory, which malloc does not give under emcc. */
@@ -75,6 +82,15 @@ static lf_status map_status(superfriendo_status status) {
     case SUPERFRIENDO_RESOURCE_EXHAUSTED: return LF_RESOURCE_EXHAUSTED;
     default: return LF_INVALID_ARGUMENT;
   }
+}
+
+/* The loaded cartridge RAM. LF_INVALID_ARGUMENT before a load, LF_UNSUPPORTED without battery RAM. */
+static lf_status cartridge_ram(lf_instance *instance, uint8_t **bytes, uint32_t *size) {
+  superfriendo_status status;
+  if (instance == NULL || instance->machine == NULL) return LF_INVALID_ARGUMENT;
+  status = superfriendo_sram_view(instance->machine, bytes, size);
+  if (status != SUPERFRIENDO_OK) return map_status(status);
+  return *size <= MAX_MEDIA_BYTES ? LF_OK : LF_UNSUPPORTED;
 }
 
 lf_status lf_get_profile(const char *profile_id, const char *configuration_id, lf_profile *out) {
@@ -166,7 +182,10 @@ lf_status lf_load(lf_instance *instance, const lf_load_request *request, lf_load
     if (status != SUPERFRIENDO_OK) return map_status(status);
     status = superfriendo_load(machine, content, (uint32_t)size, SEED, NULL);
     if (status == SUPERFRIENDO_OK) {
+      uint8_t *ram;
+      uint32_t ram_bytes;
       instance->machine = machine;
+      if (cartridge_ram(instance, &ram, &ram_bytes) == LF_OK) memcpy(instance->media_shadow, ram, ram_bytes);
       out->loaded = 1u;
       out->content_size_bytes = request->content_size_bytes;
       out->effective_configuration_id = CONFIGURATION_ID;
@@ -279,6 +298,7 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
   status = superfriendo_set_input(instance->machine, 0u, instance->buttons, instance->ticks);
   if (status != SUPERFRIENDO_OK) return map_status(status);
   target_frames = instance->frames + 1u;
+  instance->advanced = 1;
   do {
     superfriendo_audio_desc audio;
     if (calls++ == MAX_CALLS_PER_FRAME) return LF_LIMIT_EXCEEDED;
@@ -320,23 +340,44 @@ lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_ru
   return LF_OK;
 }
 
-/* Media and save states are not provided yet. */
-
+/* The player saves when the generation moves, so a copy compares the RAM with what it last saw. */
 lf_status lf_copy_media(lf_instance *instance, uint8_t *destination, size_t capacity_bytes, lf_media_info *out) {
-  (void)instance;
-  (void)destination;
-  (void)capacity_bytes;
-  (void)out;
-  return LF_UNSUPPORTED;
+  uint8_t *ram;
+  uint32_t size;
+  lf_status status;
+  if (destination == NULL || out == NULL || out->struct_size != sizeof(*out)) return LF_INVALID_ARGUMENT;
+  status = cartridge_ram(instance, &ram, &size);
+  if (status != LF_OK) return status;
+  if (capacity_bytes < size) return LF_BUFFER_TOO_SMALL;
+  if (memcmp(instance->media_shadow, ram, size) != 0) {
+    memcpy(instance->media_shadow, ram, size);
+    instance->media_generation++;
+  }
+  memcpy(destination, ram, size);
+  *out = (lf_media_info){.struct_size = sizeof(*out),
+                         .identity = MEDIA_IDENTITY,
+                         .extent_bytes = size,
+                         .guest_generation = instance->media_generation};
+  return LF_OK;
 }
 
+/* A save is taken only before the first advance: the RAM view itself has no time gate. An import is not a guest
+   write, so the generation stays. Every refusal leaves the RAM unchanged. */
 lf_status lf_import_media(lf_instance *instance, const char *identity, const uint8_t *source, size_t extent_bytes) {
-  (void)instance;
-  (void)identity;
-  (void)source;
-  (void)extent_bytes;
-  return LF_UNSUPPORTED;
+  uint8_t *ram;
+  uint32_t size;
+  lf_status status;
+  if (instance == NULL || identity == NULL || source == NULL || instance->advanced) return LF_INVALID_ARGUMENT;
+  status = cartridge_ram(instance, &ram, &size);
+  if (status != LF_OK) return status;
+  if (strcmp(identity, MEDIA_IDENTITY) != 0) return LF_UNSUPPORTED;
+  if (extent_bytes != size) return LF_INVALID_ARGUMENT;
+  memcpy(ram, source, size);
+  memcpy(instance->media_shadow, source, size);
+  return LF_OK;
 }
+
+/* Save states are not provided yet. */
 
 lf_status lf_get_snapshot_size(lf_instance *instance, size_t *required_bytes) {
   (void)instance;

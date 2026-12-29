@@ -19,7 +19,7 @@ PIN=$(sed -n 's/^PIN=//p' "$BUILD_SH")
 NATIVE_CASES="native-adapter native-adapter-control"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
   source-refuse-core-dirty build-refuse-output-missing bash32-web tracer-boot-live
-  $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit"
+  $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view"
 RAN=" "
 
 fail() {
@@ -316,6 +316,67 @@ fp_run "$WORK/bit11.json" --content "$WORK/scenario/frog-hop.sfc" --frames 4 --n
   --input "$WORK/bit11.txt"
 expect_report input-reserved-bit "$WORK/bit11.json" 0 result pass determinism.status pass
 ok input-reserved-bit
+
+# ---------------------------------------------------------------- battery RAM
+# save_refused NAME CONTENT SAVE: fp run exits 3 because the module refused the import of SAVE.
+save_refused() {
+  fp_run "$WORK/save-refused.json" --content "$2" --frames 2 --no-state --save-in "$3"
+  expect_report "$1" "$WORK/save-refused.json" 3 result refused \
+    error 'the battery save was refused: the media import was refused'
+}
+
+# sram-media: the RAM diag-sram-pass wrote comes back as the save, byte i = (i & 0xFF) ^ 0xA5
+# (fixtures/s0/diag-cart.spec), and a fresh instance imports it unchanged. That cartridge has no save state.
+fp_run "$WORK/sram.json" --content "$WORK/img/diag-sram-pass.sfc" --frames 60 --repeat 3 --save-out "$WORK/sram.sav"
+expect_report sram-media "$WORK/sram.json" 0 result pass determinism.status pass battery.status pass \
+  battery.bytes 2048 battery.identity superfriendo-snes-sram-v1 state.status unsupported
+node -e 'const bytes = require("fs").readFileSync(process.argv[1]);
+process.exit(bytes.length === 2048 && bytes.every((value, i) => value === ((i & 0xff) ^ 0xa5)) ? 0 : 1);' \
+  "$WORK/sram.sav" || fail "web.sram-media: the save is not the pattern the guest wrote"
+# A save of the wrong length is refused, and so is any save for a cartridge without battery RAM.
+printf 'x' > "$WORK/one-byte.sav"
+save_refused sram-media "$WORK/img/diag-sram-pass.sfc" "$WORK/one-byte.sav"
+save_refused sram-media "$WORK/scenario/frog-hop.sfc" "$WORK/sram.sav"
+ok sram-media
+
+# png_pixel FILE: the red, green and blue of the top-left pixel of an fp run screenshot (unfiltered rows).
+png_pixel() {
+  node -e 'const png = require("fs").readFileSync(process.argv[1]);
+const data = [];
+for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+  if (png.toString("latin1", at + 4, at + 8) === "IDAT") data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+}
+console.log([...require("zlib").inflateSync(Buffer.concat(data)).subarray(1, 4)].join(","));' "$1"
+}
+
+# save-view: a guest (original, fixtures/web-save) that paints blue when it boots on a blank save and green otherwise.
+# 10 frames: the guest reads its RAM and turns the display on once, within the first frame after power-on; the frames
+# after it are steady. The picture checked is the last one.
+/bin/bash "$ROOT/scripts/build-web-save.sh" --out "$WORK/web-save" > "$WORK/web-save.log" 2>&1 ||
+  { show "$WORK/web-save.log"; fail web.fixture-save-view; }
+head -c 2048 /dev/zero > "$WORK/zero.sav"
+
+# save_view RUN COLOUR ARGS...: one run of the guest, its battery and state report, and the colour of the last frame.
+save_view() {
+  local run=$1 colour=$2 got
+  shift 2
+  fp_run "$WORK/view-$run.json" --content "$WORK/web-save/save-view.sfc" --frames 10 --screenshot 9 \
+    --out "$WORK/shot-$run" "$@"
+  expect_report save-view "$WORK/view-$run.json" 0 result pass battery.status pass battery.bytes 2048 \
+    state.status unsupported
+  got=$(png_pixel "$WORK/shot-$run/frame-9.png") || fail "web.save-view: unreadable screenshot"
+  [ "$got" = "$colour" ] || fail "web.save-view: run $run shows $got, expected $colour"
+}
+
+save_view blank 0,0,255 --save-out "$WORK/view.sav"
+save_view loaded 0,255,0 --save-in "$WORK/view.sav"
+save_view zero 0,0,255 --save-in "$WORK/zero.sav"
+BLANK_HASH=$(json_get "$WORK/view-blank.json" video.hash)
+[ "$(json_get "$WORK/view-loaded.json" video.hash)" != "$BLANK_HASH" ] ||
+  fail "web.save-view: a loaded save did not change the picture"
+[ "$(json_get "$WORK/view-zero.json" video.hash)" = "$BLANK_HASH" ] ||
+  fail "web.save-view: a zero-filled save differs from no save"
+ok save-view
 
 /bin/bash "$BUILD_SH" --verify-source > "$WORK/verify.log" 2>&1 ||
   { show "$WORK/verify.log"; fail "web.source: the checkout changed during the run"; }

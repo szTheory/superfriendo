@@ -19,13 +19,16 @@
 
 #define PROFILE "superfriendo-snes-ntsc-v1"
 #define CONFIGURATION "superfriendo-snes-default"
+#define MEDIA_IDENTITY "superfriendo-snes-sram-v1"
 
 enum {
   WIDTH = 256,
   HEIGHT = 224,
   STRIDE = WIDTH * 3,
   VIDEO_BYTES = STRIDE * HEIGHT,
-  AUDIO_SAMPLES = 3072
+  AUDIO_SAMPLES = 3072,
+  /* The cartridge RAM of diag-sram-pass. */
+  SRAM_BYTES = 2048
 };
 
 /* ---------------------------------------------------------------- the test doubles */
@@ -394,6 +397,117 @@ static void case_fault_control(void) {
   passed();
 }
 
+static int all_bytes(const uint8_t *bytes, size_t count, uint8_t value) {
+  size_t k;
+  for (k = 0u; k < count; k++) {
+    if (bytes[k] != value) return 0;
+  }
+  return 1;
+}
+
+/* What diag-sram-pass writes into its RAM (fixtures/s0/diag-cart.spec): cell i holds (i & 0xFF) ^ 0xA5. */
+static int holds_pattern(const uint8_t *bytes) {
+  size_t k;
+  for (k = 0u; k < SRAM_BYTES; k++) {
+    if (bytes[k] != (uint8_t)((k & 0xFFu) ^ 0xA5u)) return 0;
+  }
+  return 1;
+}
+
+static lf_media_info copy_media(lf_instance *instance, uint8_t *destination) {
+  lf_media_info info = {.struct_size = sizeof(info)};
+  CHECK(lf_copy_media(instance, destination, SRAM_BYTES, &info) == LF_OK);
+  CHECK(info.struct_size == sizeof(info));
+  CHECK(strcmp(info.identity, MEDIA_IDENTITY) == 0);
+  CHECK(info.extent_bytes == SRAM_BYTES);
+  return info;
+}
+
+/* No battery RAM: both calls are unsupported. Before a load both are invalid. */
+static void case_media_absent(void) {
+  lf_instance *instance;
+  lf_media_info info = {.struct_size = sizeof(info)};
+  uint8_t media[SRAM_BYTES];
+  begin("media-absent");
+  memset(media, 0x3C, sizeof(media));
+  instance = create();
+  CHECK(lf_copy_media(instance, media, sizeof(media), &info) == LF_INVALID_ARGUMENT);
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, media, sizeof(media)) == LF_INVALID_ARGUMENT);
+  destroy(&instance);
+  instance = loaded("diag-s0-pass.sfc");
+  CHECK(lf_copy_media(instance, media, sizeof(media), &info) == LF_UNSUPPORTED);
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, media, sizeof(media)) == LF_UNSUPPORTED);
+  CHECK(all_bytes(media, sizeof(media), 0x3C));
+  destroy(&instance);
+  passed();
+}
+
+static void case_media(void) {
+  lf_instance *instance;
+  lf_run_request request;
+  lf_run_result result;
+  lf_media_info info = {.struct_size = sizeof(info)};
+  uint8_t media[SRAM_BYTES];
+  uint8_t save[SRAM_BYTES + 1];
+  uint64_t generation;
+  uint32_t frame;
+  uint32_t k;
+  begin("media");
+  instance = loaded("diag-sram-pass.sfc");
+
+  /* Refused copies write nothing. */
+  memset(media, 0x3C, sizeof(media));
+  CHECK(lf_copy_media(instance, media, SRAM_BYTES - 1u, &info) == LF_BUFFER_TOO_SMALL);
+  CHECK(lf_copy_media(instance, NULL, sizeof(media), &info) == LF_INVALID_ARGUMENT);
+  CHECK(lf_copy_media(instance, media, sizeof(media), NULL) == LF_INVALID_ARGUMENT);
+  CHECK(lf_copy_media(NULL, media, sizeof(media), &info) == LF_INVALID_ARGUMENT);
+  info.struct_size = 1u;
+  CHECK(lf_copy_media(instance, media, sizeof(media), &info) == LF_INVALID_ARGUMENT);
+  CHECK(all_bytes(media, sizeof(media), 0x3C));
+
+  /* Refused imports, before the first advance, leave the blank RAM as it was. */
+  memset(save, 0x3C, sizeof(save));
+  CHECK(lf_import_media(NULL, MEDIA_IDENTITY, save, SRAM_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(lf_import_media(instance, NULL, save, SRAM_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, NULL, SRAM_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(lf_import_media(instance, "superfriendo-snes-sram-v2", save, SRAM_BYTES) == LF_UNSUPPORTED);
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, save, SRAM_BYTES - 1u) == LF_INVALID_ARGUMENT);
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, save, SRAM_BYTES + 1u) == LF_INVALID_ARGUMENT);
+  CHECK(copy_media(instance, media).guest_generation == 0u);
+  CHECK(all_bytes(media, sizeof(media), 0u));
+
+  /* The generation moves when the guest writes, and only then. */
+  generation = 0u;
+  for (frame = 0u; frame < 30u && generation == 0u; frame++) {
+    request = frame_request();
+    CHECK(advance(instance, &request, &result) == LF_OK);
+    generation = copy_media(instance, media).guest_generation;
+  }
+  CHECK(generation > 0u);
+  for (frame = 0u; frame < 3u; frame++) {
+    request = frame_request();
+    CHECK(advance(instance, &request, &result) == LF_OK);
+  }
+  generation = copy_media(instance, media).guest_generation;
+  CHECK(holds_pattern(media));
+  CHECK(copy_media(instance, media).guest_generation == generation);
+
+  /* Time has passed: no import, and the RAM stays. */
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, save, SRAM_BYTES) == LF_INVALID_ARGUMENT);
+  CHECK(copy_media(instance, media).guest_generation == generation);
+  CHECK(holds_pattern(media));
+  destroy(&instance);
+
+  /* An accepted save is what the next copy returns, and it is not a guest write. */
+  for (k = 0u; k < SRAM_BYTES; k++) save[k] = (uint8_t)(k * 7u + 1u);
+  instance = loaded("diag-sram-pass.sfc");
+  CHECK(lf_import_media(instance, MEDIA_IDENTITY, save, SRAM_BYTES) == LF_OK);
+  CHECK(copy_media(instance, media).guest_generation == 0u);
+  CHECK(memcmp(media, save, SRAM_BYTES) == 0);
+  destroy(&instance);
+  passed();
+}
+
 int main(int argc, char **argv) {
   int control = 0;
   if (argc == 3 && strcmp(argv[2], "--control") == 0) control = 1;
@@ -410,6 +524,8 @@ int main(int argc, char **argv) {
   case_advance();
   case_fault();
   case_fault_control();
+  case_media_absent();
+  case_media();
   printf("1..%d\n", g_case);
   return 0;
 }
