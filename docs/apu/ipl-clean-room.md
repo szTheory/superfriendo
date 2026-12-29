@@ -85,8 +85,9 @@ compared with any vendor byte or listing, so this file claims nothing about rese
 
 `checks/apu-tests.sh` (row `apu-tests`) drives the routine from a model main-CPU side in
 `tests/apu/apu_tests.c`: ready signature, upload and execute, two blocks, a 300-byte block (index wrap), a block at
-`$0002`, a re-entry at `$FFC0`, and the ports, timers (hand-derived periods and targets), ROM overlay, ARAM map and
-DSP register passthrough. The installed-package cases `ports_upload_first_byte_at_once` and
+`$0002`, a re-entry at `$FFC0`, a first data byte written on the instruction that shows the command echo (with a
+delayed control), and the ports, timers (hand-derived periods and targets), ROM overlay, ARAM map and DSP register
+passthrough. The installed-package cases `ports_upload_first_byte_at_once` and
 `ports_upload_first_byte_late_control` run one upload from a 65816 guest, with the first data byte sent at once and
 after a delay. This shows that the routine and the model main-CPU side agree with each other and with the protocol
 text above. It shows nothing about a real main-CPU upload routine's timing, about boot cycle counts, or about any

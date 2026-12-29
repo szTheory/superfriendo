@@ -5,6 +5,8 @@ upload-two-blocks
 upload-index-wrap
 upload-to-page-zero
 reentry-clears-page-zero
+upload-first-byte-at-echo
+upload-first-byte-late-control
 ports-directions
 ports-clear
 timers

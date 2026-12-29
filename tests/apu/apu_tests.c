@@ -183,6 +183,32 @@ static void t_reentry_clears_page_zero(void) {
   end("reentry-clears-page-zero");
 }
 
+/* The main CPU may write port 1 as soon as it sees the command echo, because its first data byte goes there
+ * (development manual, data transfer procedure D.2, steps 7 and 8), so the routine must take port 1 before it echoes.
+ * `delay` counts the SMP instructions run after the one that made the echo visible before the main CPU writes; 0 is the
+ * tightest timing there is. The first byte is 0, which a late read of port 1 takes as "execute". The delayed control
+ * sends the same block and passes whichever side of the echo port 1 is read on. */
+static void upload_first_byte(const char *name, uint32_t delay) {
+  static const uint8_t block[] = { 0x00, 0x5A, 0xA5 };
+  uint32_t i;
+  begin();
+  boot();
+  check(name, step_until_out(1, 0xBB, READY_STEPS) >= 0, "ready signature", 0, 0);
+  superfriendo_core_spc700_port_write(&core, 2, 0x00);
+  superfriendo_core_spc700_port_write(&core, 3, 0x03);
+  superfriendo_core_spc700_port_write(&core, 1, 1);
+  superfriendo_core_spc700_port_write(&core, 0, 0xCC);
+  check(name, step_until_out(0, 0xCC, 200) >= 0, "command echo", core.out[0], 0xCC);
+  for (i = 0; i < delay; i++) superfriendo_core_spc700_step(&core);
+  for (i = 0; i < sizeof block; i++) {
+    superfriendo_core_spc700_port_write(&core, 1, block[i]);
+    superfriendo_core_spc700_port_write(&core, 0, (uint8_t)i);
+    check(name, step_until_out(0, (uint8_t)i, 200) >= 0, "index echo", core.out[0], (long)i);
+  }
+  for (i = 0; i < sizeof block; i++) check(name, core.ram[0x300u + i] == block[i], "uploaded byte", core.ram[0x300u + i], block[i]);
+  end(name);
+}
+
 static void t_ports_directions(void) {
   /* MOV A,$F4; MOV $F5,A; MOV A,$F6; MOV $F7,A */
   static const uint8_t code[] = { 0xE4, 0xF4, 0xC4, 0xF5, 0xE4, 0xF6, 0xC4, 0xF7 };
@@ -503,6 +529,8 @@ int main(void) {
   t_upload_index_wrap();
   t_upload_to_page_zero();
   t_reentry_clears_page_zero();
+  upload_first_byte("upload-first-byte-at-echo", 0);
+  upload_first_byte("upload-first-byte-late-control", 20);
   t_ports_directions();
   t_ports_clear();
   t_timers();
