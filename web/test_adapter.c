@@ -276,7 +276,7 @@ static void case_create_destroy(void) {
 static void case_load(void) {
   static const char *const eligible[] = {"diag-s0-pass.sfc", "diag-s0-copier.sfc", "diag-sram-pass.sfc"};
   static const char *const refused[] = {
-      "diag-hirom-pass.sfc", "diag-s0-region-ambiguous.sfc", "diag-s0-nonpow2.sfc", "short.sfc"};
+      "diag-hirom-pass.sfc", "diag-s0-region-ambiguous.sfc", "diag-s0-nonpow2.sfc", "short.sfc", "chip-sa1.sfc"};
   lf_instance *instance;
   uint8_t *bytes;
   uint8_t *hirom;

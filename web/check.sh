@@ -105,6 +105,8 @@ LF=$(cd "$LIBFUTURO_SOURCE" && pwd -P) || exit 2
 #   big-4m-1024.sfc     1024 zero bytes, then big-4m.sfc (4 MiB + 1024)
 #   short.sfc           100 zero bytes
 #   over.sfc            4194817 zero bytes (one byte over the content cap)
+#   chip-sa1.sfc        diag-s0-pass.sfc with an SA-1 chip header: map mode 0x7FD5 set to 0x23, chipset 0x7FD6 to
+#                       0x35, SRAM size 0x7FD8 to 0x03; the image's complement/checksum pair stays consistent
 make_images() {
   local img=$WORK/img
   mkdir -p "$img" || exit 2
@@ -118,6 +120,9 @@ make_images() {
   { head -c 1024 /dev/zero && cat "$img/big-4m.sfc"; } > "$img/big-4m-1024.sfc" || fail web.images
   head -c 100 /dev/zero > "$img/short.sfc" || fail web.images
   head -c 4194817 /dev/zero > "$img/over.sfc" || fail web.images
+  cp "$img/diag-s0-pass.sfc" "$img/chip-sa1.sfc" || fail web.images
+  printf '\043\065' | dd of="$img/chip-sa1.sfc" bs=1 seek=$((0x7FD5)) conv=notrunc 2>/dev/null || fail web.images
+  printf '\003' | dd of="$img/chip-sa1.sfc" bs=1 seek=$((0x7FD8)) conv=notrunc 2>/dev/null || fail web.images
   [ "$(wc -c < "$img/big-4m-copier.sfc" | tr -d '[:space:]')" = 4194816 ] || fail "web.images: big-4m-copier size"
 }
 
@@ -434,7 +439,7 @@ content_refused() {
   expect_report "$1" "$WORK/refused.json" 3 result refused error "the module refused the content: $3"
 }
 
-for name in diag-hirom-pass diag-s0-region-ambiguous diag-s0-nonpow2 short; do
+for name in diag-hirom-pass diag-s0-region-ambiguous diag-s0-nonpow2 short chip-sa1; do
   content_refused refuse-content "$name.sfc" 'LF_UNSUPPORTED (2)'
 done
 content_refused refuse-content over.sfc 'LF_LIMIT_EXCEEDED (3)'
