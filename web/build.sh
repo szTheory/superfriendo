@@ -96,7 +96,8 @@ absolute() {
     [ -n "$dir" ] || dir=/
   done
   dir=$(cd -P "$dir" && pwd -P)
-  printf '%s\n' "${dir%/}$rest"
+  rest=${dir%/}$rest
+  printf '%s\n' "${rest:-/}" # the root itself: an empty result would never reach / in the parent walk below
 }
 OUT=$(absolute "$OUT")
 # Never inside the libfuturo checkout: -ef compares each parent with it, however either is spelled.
