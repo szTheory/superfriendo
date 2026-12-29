@@ -23,7 +23,7 @@ NATIVE_CASES="native-adapter native-adapter-control"
 SCENARIOS="boot-live frog-hop-idle frog-hop-right sram-pass save-view-blank save-view-loaded"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
   source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag build-removes-old-outputs
-  build-refuse-out-libfuturo build-refuse-out-not-empty
+  build-refuse-out-libfuturo build-refuse-out-not-empty build-refuse-out-root
   bash32-web readme notices
   tracer-boot-live
   $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view state-pass
@@ -332,6 +332,21 @@ for run in first again; do
   printf 'a file\n' > "$WORK/empty-out/other"
 done
 ok build-refuse-out-not-empty
+
+# The filesystem root, however it is spelled, is a directory with files of its own: refused like any other, and the run
+# ends. Each run is ended by SIGALRM after 30 s, so a resolution that loops fails the case instead of hanging the check;
+# stock macOS has no timeout command.
+for out in / // /usr/..; do
+  rm -f "$WORK/docker.marker"
+  BUILD_RC=0
+  env LIBFUTURO_SOURCE="$LF" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
+    perl -e 'alarm shift; exec @ARGV' 30 /bin/bash "$ROOT/web/build.sh" --out "$out" > "$WORK/out-root.log" 2>&1 ||
+    BUILD_RC=$?
+  { [ "$BUILD_RC" = 1 ] && [ ! -e "$WORK/docker.marker" ] &&
+    grep -q '^FAIL-REASON: web.out-not-empty:' "$WORK/out-root.log"; } ||
+    { show "$WORK/out-root.log"; fail "web.build-refuse-out-root: --out $out, exit $BUILD_RC"; }
+done
+ok build-refuse-out-root
 
 # ---------------------------------------------------------------- the stock-bash construct scan over web/*.sh
 # A copy of checks/bash32-compat.sh scans copies of web/*.sh under its own root; checks/ is not edited.
