@@ -589,8 +589,8 @@ EXPECTED_COUNT=$(grep -c '^assert ' "$EXPECTATION")
 [ "$ASSERTION_COUNT" -eq "$EXPECTED_COUNT" ] || { echo 'FAIL-REASON: libretro.contract-headless-assertions' >&2; exit 1; }
 if ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'video.frame.0 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=98801 bytes=114688' ||
    ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'video.frame.1 width=256 height=224 stride=512 format=1 field=0 region=1 time_consumed=357368 bytes=114688' ||
-   ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'audio.frame.0 observed=147 expected=147 observed_cumulative=147 expected_cumulative=147 interval_clocks=98801 boundary_clock=98801 progress_ticks=98816 progress_samples=147 after_boundary_samples=0 overshoot_clocks=15' ||
-   ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'audio.frame.1 observed=532 expected=532 observed_cumulative=679 expected_cumulative=679 interval_clocks=357368 boundary_clock=456169 progress_ticks=456184 progress_samples=679 after_boundary_samples=0 overshoot_clocks=15' ||
+   ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'audio.frame.0 observed=147 expected=147 observed_cumulative=147 expected_cumulative=147 interval_clocks=98801 boundary_clock=98801 progress_ticks=98810 progress_samples=147 after_boundary_samples=0 overshoot_clocks=9' ||
+   ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'audio.frame.1 observed=532 expected=532 observed_cumulative=679 expected_cumulative=679 interval_clocks=357368 boundary_clock=456169 progress_ticks=456178 progress_samples=679 after_boundary_samples=0 overshoot_clocks=9' ||
    ! printf '%s\n' "$HEADLESS_RESULT" | grep -Fqx 'audio.bytes_total=2976'; then
   echo 'FAIL-REASON: libretro.contract-headless-boundary-metadata' >&2
   exit 1

@@ -83,7 +83,7 @@ source-built `s0-diag-pass` fixture. The frontend's first controller
 Input is sampled once per `retro_run` and submitted at the machine's current
 progress clock. The adapter requests 357,368 model clocks per call and uses
 the returned progress and output descriptors. The first completed video
-interval is 98,801 clocks; the mock observes 98,816 progress ticks because the
+interval is 98,801 clocks; the mock observes 98,810 progress ticks because the
 core may finish an instruction after that boundary. The next full interval is
 357,368 clocks. These are software-model observations for this profile.
 

@@ -210,7 +210,7 @@ run_headless_guest() {  # run_headless_guest NAME CONTENT EXPECTATION EXPECTED(p
 run_headless_frame_intervals() {
   # Independent candidate arithmetic: phase0=258567, field=1364*262=357368;
   # frame boundaries are 98801 and 456169. floor(t*4000/2684659) gives cumulative
-  # 147 and 679 at those boundaries and 744 at the observed progress clock 500008.
+  # 147 and 679 at those boundaries and 744 at the observed progress clock 500002.
   local rec="$S0_DIR/frame-intervals.xkqr" exp="$S0_DIR/frame-intervals.expect" out rc
   write_s0_pad_recording "$PASS" frame-intervals 500000 "$((S0_AUTO_START - 1))" 0x0a52
   printf 'assert guest-verdict guest.report.verdict == 0x600d\nassert dma-completion guest.report.ppu_tile_result == 1\nassert guest-manual guest.report.manual_input == 0x0a52\nassert guest-auto guest.report.auto_input == 0x0a52\nassert input-events progress.events_applied == 1\nassert frame-count progress.frames == 2\nassert video-count video.frames == 2\nassert frame0-width video.f0.w == 256\nassert frame0-height video.f0.h == 224\nassert frame1-width video.f1.w == 256\nassert frame1-height video.f1.h == 224\nassert cumulative-progress-audio progress.audio_samples_total == 744\nassert cumulative-audio-chunks audio.samples_total == 744\n' > "$exp" || exit 2
@@ -231,9 +231,9 @@ run_headless_frame_intervals() {
     return 1
   fi
   if ! printf '%s\n' "$out" | grep -Fqx \
-      'audio.frame.0 observed=147 expected=147 observed_cumulative=147 expected_cumulative=147 interval_clocks=98801 boundary_clock=98801 progress_ticks=98816 progress_samples=147 after_boundary_samples=0 overshoot_clocks=15' || \
+      'audio.frame.0 observed=147 expected=147 observed_cumulative=147 expected_cumulative=147 interval_clocks=98801 boundary_clock=98801 progress_ticks=98810 progress_samples=147 after_boundary_samples=0 overshoot_clocks=9' || \
      ! printf '%s\n' "$out" | grep -Fqx \
-      'audio.frame.1 observed=532 expected=532 observed_cumulative=679 expected_cumulative=679 interval_clocks=357368 boundary_clock=456169 progress_ticks=456184 progress_samples=679 after_boundary_samples=0 overshoot_clocks=15' || \
+      'audio.frame.1 observed=532 expected=532 observed_cumulative=679 expected_cumulative=679 interval_clocks=357368 boundary_clock=456169 progress_ticks=456178 progress_samples=679 after_boundary_samples=0 overshoot_clocks=9' || \
      ! printf '%s\n' "$out" | grep -Fqx 'audio.bytes_total=2976'; then
     echo "FAIL-REASON: s0.audio-count frame-boundary, cumulative byte or exact-silence evidence differed"
     return 1
@@ -244,7 +244,7 @@ run_headless_frame_intervals() {
 run_zero_audio_chunk() {
   local exp="$S0_DIR/zero-audio.expect" out rc marker marker_count
   # Request one clock beyond the passing 500,000-clock replay. Instruction-atomic
-  # progress ends at 500,008, before the independent 745th-sample boundary at 500,018.
+  # progress ends at 500,002, before the independent 745th-sample boundary at 500,018.
   write_s0_pad_recording "$PASS" zero-audio 500001 "$((S0_AUTO_START - 1))" 0x0a52
   printf 'assert zero-guest guest.report.verdict == 0x600d\nassert zero-progress progress.audio_samples_total == 744\nassert zero-total audio.samples_total == 744\nassert zero-chunks audio.chunks >= 1\n' \
     > "$exp" || return 2

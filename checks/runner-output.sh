@@ -268,6 +268,8 @@ AUDIO_BYTES=$(wc -c < "$OUT/audio.s16le" | tr -d '[:space:]')
 PROGRESS_ROWS=$(awk 'NR > 1 { n++ } END { print n + 0 }' "$OUT/progress.tsv")
 AUDIO_FORMAT=$(awk '$1 == "#define" && $2 == "SUPERFRIENDO_AUDIO_FORMAT_S16LE_STEREO" { value = $3; n++ }
   END { if (n != 1) exit 1; print value }' include/superfriendo/superfriendo.h) || fail 'public S16LE stereo format constant is missing or duplicated'
+# Audio row 72 is the frame-boundary advance, clock 98678 to 98810, and the only advance without a sample:
+# floor(t*4000/2684659) is 147 at both clocks. Every other audio row carries samples.
 STREAM_ROWS=$(awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
   NR == 1 {
     expected = "stream\tindex\toffset\tbytes\tmaster_clock\twidth\theight\tstride\tformat\tfield\tregion\trate\tchannels\tsamples\tprogress_frames\tevents_applied\tlatch_xor\tscratch_lo\tscratch_hi\taudio_samples_total\ttime_consumed"
@@ -286,7 +288,8 @@ STREAM_ROWS=$(awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
     else if (stream == "audio") {
       a++
       if ($(column["format"]) != expected_audio_format || $(column["rate"]) != 32000 ||
-          $(column["channels"]) != 2 || $(column["samples"]) <= 0) schema_bad = 1
+          $(column["channels"]) != 2 || $(column["samples"]) < 0 ||
+          ($(column["index"]) == 72) != ($(column["samples"]) == 0)) schema_bad = 1
     } else bad++
   }
   END { printf "%d %d %d %d %d %d %d %d\n", p + 0, v + 0, a + 0, bad + 0,
@@ -297,13 +300,13 @@ STREAM_ROWS=$(awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
 [ "$PROGRESS_ROWS" = 74 ] || fail "progress.tsv does not contain the 74 ordered advance observations: $PROGRESS_ROWS"
 [ "$STREAM_ROWS" = '74 1 74 0 21 21 0 0' ] || fail "streams.tsv header, row widths, or descriptor row counts differ: $STREAM_ROWS"
 awk -F '\t' 'NR == 2 { if ($1 != 0 || $2 != 1400 || $3 != 0 || $4 != 0 || $8 != 2 || $9 != 1400) exit 1 }
-  NR == 75 { if ($1 != 73 || $2 != 100004 || $3 != 1 || $4 != 1 || $8 != 149 || $9 != 1188) exit 1 }
+  NR == 75 { if ($1 != 73 || $2 != 100020 || $3 != 1 || $4 != 1 || $8 != 149 || $9 != 1210) exit 1 }
   END { if (NR != 75) exit 1 }' "$OUT/progress.tsv" || fail 'progress.tsv first or final ordered machine-progress observation differs'
 awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
   NR == 1 { for (i = 1; i <= NF; i++) column[$i] = i; next }
   $(column["stream"]) == "video" {
     if ($(column["index"]) != 0 || $(column["offset"]) != 0 || $(column["bytes"]) != 114688 ||
-        $(column["master_clock"]) != 98816 || $(column["width"]) != 256 || $(column["height"]) != 224 ||
+        $(column["master_clock"]) != 98810 || $(column["width"]) != 256 || $(column["height"]) != 224 ||
         $(column["stride"]) != 512 || $(column["format"]) != 1 || $(column["field"]) != 0 ||
         $(column["region"]) != 1 || $(column["time_consumed"]) != 98801) exit 1
     n++
@@ -311,7 +314,8 @@ awk -F '\t' -v expected_audio_format="$AUDIO_FORMAT" '
   $(column["stream"]) == "audio" {
     samples += $(column["samples"])
     if ($(column["format"]) != expected_audio_format || $(column["rate"]) != 32000 ||
-        $(column["channels"]) != 2 || $(column["samples"]) <= 0) exit 1
+        $(column["channels"]) != 2 || $(column["samples"]) < 0 ||
+        ($(column["index"]) == 72) != ($(column["samples"]) == 0)) exit 1
   }
   END { if (n != 1 || samples != 149) exit 1 }
 ' "$OUT/streams.tsv" || \
