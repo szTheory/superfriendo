@@ -18,6 +18,13 @@
  *   rdnmi_version                  $4210 bits 3-0 read 2 (CPU version).
  *   irq_disable_ack                writing $00 to $4200 acknowledges a pending timer IRQ.
  *   irq_reenable_keeps_control     rewriting the same enables keeps it pending.
+ *   joy2_reads_zero                $421A-$421F read 0 with nothing connected.
+ *   joyser1_bits                   $4017 bits 4-2 read 1 and bits 1-0 read 0.
+ *   dma_regs_readback              $43x0-$43x6 read back what was written; $430C stays open bus.
+ *   muldiv_rddiv_multiply          a multiply leaves the multiplier in $4214 and 0 in $4215.
+ *   pad1_report_control            $4218/$4219 and $4016 report the pad 1 input.
+ *   muldiv_divide_control          quotient and remainder of a division.
+ *   dma_run_control                a channel 0 transfer started by $420B delivers its bytes to WRAM.
  *
  * Exit: 0 the case passed (prints PORTS-OK <case>); 1 an assertion failed (prints PORTS-FAIL <case>
  * detail); 2 usage, an unknown case or a setup failure.
@@ -68,6 +75,7 @@ static void setup_failure(const char *what) {
 }
 
 static void emit(guest *g, const uint8_t *code, size_t n) {
+  if ((size_t)g->at + n > PORTS_IRQ_AT) setup_failure("guest code runs into the handlers");
   memcpy(g->rom + g->at, code, n);
   g->at += (uint32_t)n;
 }
@@ -367,6 +375,176 @@ static int irq_disable_case(const char *name, uint32_t again, uint32_t flag, uin
   return passed(name);
 }
 
+/* Reads $421A-$421F, the auto-joypad registers of the pads that are not connected. */
+static int joy2_zero_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  uint32_t i;
+  guest_begin(&g_guest);
+  for (i = 0u; i < 6u; i++) copy(&g_guest, 0x421Au + i, 0x30u + i);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  for (i = 0u; i < 6u; i++) {
+    if (w[0x30u + i] != 0u) {
+      printf("PORTS-FAIL %s $%04x=%02x, expected 00\n", name, (unsigned)(0x421Au + i), (unsigned)w[0x30u + i]);
+      return 1;
+    }
+  }
+  return passed(name);
+}
+
+/* $4017 bits 4-2 read 1; bits 1-0 are the second port's data lines, 0 with no pad. Bits 7-5 are not asserted. */
+static int joyser1_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  copy(&g_guest, 0x4017u, 0x30u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x1Fu) != 0x1Cu) {
+    printf("PORTS-FAIL %s $4017 AND $1F=%02x, expected 1c\n", name, (unsigned)(w[0x30u] & 0x1Fu));
+    return 1;
+  }
+  return passed(name);
+}
+
+/* Channel 0 and channel 7 registers 0-6 are written and read back. $430C is in the unused region and reads as
+ * open bus, which after an absolute read of $43xx is the address high byte $43. */
+static int dma_regs_case(const char *name) {
+  static const uint8_t values[14] = {0x11u, 0x22u, 0x33u, 0x55u, 0x66u, 0x77u, 0x88u,
+                                     0x9Au, 0xABu, 0xBCu, 0xCDu, 0xDEu, 0xEFu, 0xF1u};
+  uint8_t w[PORTS_WRAM_BYTES];
+  uint32_t i;
+  guest_begin(&g_guest);
+  for (i = 0u; i < 14u; i++) store(&g_guest, (i < 7u ? 0x4300u : 0x4370u) + i % 7u, values[i]);
+  for (i = 0u; i < 14u; i++) copy(&g_guest, (i < 7u ? 0x4300u : 0x4370u) + i % 7u, 0x30u + i);
+  copy(&g_guest, 0x430Cu, 0x3Eu);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  for (i = 0u; i < 14u; i++) {
+    if (w[0x30u + i] != values[i]) {
+      printf("PORTS-FAIL %s $%04x=%02x, expected %02x\n", name, (unsigned)((i < 7u ? 0x4300u : 0x4370u) + i % 7u),
+             (unsigned)w[0x30u + i], (unsigned)values[i]);
+      return 1;
+    }
+  }
+  if (w[0x3Eu] != 0x43u) {
+    printf("PORTS-FAIL %s $430C=%02x, expected open bus 43\n", name, (unsigned)w[0x3Eu]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* Compares $4214-$4217, copied to $0030-$0033, with the expected four bytes. */
+static int muldiv_report(const char *name, const uint8_t *expected) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  if (!run_to_done(name, w)) return 1;
+  if (memcmp(w + 0x30u, expected, 4u) != 0) {
+    printf("PORTS-FAIL %s $4214-$4217=%02x %02x %02x %02x, expected %02x %02x %02x %02x\n", name, (unsigned)w[0x30u],
+           (unsigned)w[0x31u], (unsigned)w[0x32u], (unsigned)w[0x33u], (unsigned)expected[0], (unsigned)expected[1],
+           (unsigned)expected[2], (unsigned)expected[3]);
+    return 1;
+  }
+  return passed(name);
+}
+
+static void copy_results(guest *g) {
+  uint32_t i;
+  for (i = 0u; i < 4u; i++) copy(g, 0x4214u + i, 0x30u + i);
+}
+
+/* A division first leaves $FFFF in the quotient, so both bytes of $4214/$4215 must change: after 7 * 13 the
+ * quotient registers hold the multiplier and 0, and the product is $005B. */
+static int muldiv_multiply_case(const char *name) {
+  static const uint8_t expected[4] = {13u, 0u, 0x5Bu, 0u};
+  guest_begin(&g_guest);
+  store(&g_guest, 0x4204u, 0xFFu);
+  store(&g_guest, 0x4205u, 0xFFu);
+  store(&g_guest, 0x4206u, 1u);
+  store(&g_guest, 0x4202u, 7u);
+  store(&g_guest, 0x4203u, 13u);
+  copy_results(&g_guest);
+  guest_finish(&g_guest);
+  return muldiv_report(name, expected);
+}
+
+/* 1000 / 7 = 142 remainder 6. */
+static int muldiv_divide_case(const char *name) {
+  static const uint8_t expected[4] = {0x8Eu, 0u, 6u, 0u};
+  guest_begin(&g_guest);
+  store(&g_guest, 0x4204u, 0xE8u);
+  store(&g_guest, 0x4205u, 0x03u);
+  store(&g_guest, 0x4206u, 7u);
+  copy_results(&g_guest);
+  guest_finish(&g_guest);
+  return muldiv_report(name, expected);
+}
+
+/* Pad 1 holds B, Select, Up, A and R (host bits 0, 2, 4, 8, 11). The auto-read registers and sixteen serial
+ * reads of $4016, shifted in most significant bit first, both give $A8 (B..Right) and $90 (A, X, L, R, 0000). */
+static int pad1_report_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  uint32_t i;
+  guest_begin(&g_guest);
+  store(&g_guest, 0x4200u, 0x01u); /* auto-joypad read */
+  spin_while_vblank(&g_guest);
+  spin_until_vblank(&g_guest);
+  spin_while_vblank(&g_guest);     /* that V-blank's auto read has finished */
+  copy(&g_guest, 0x4219u, 0x30u);
+  copy(&g_guest, 0x4218u, 0x31u);
+  store(&g_guest, 0x4016u, 1u);
+  store(&g_guest, 0x4016u, 0u);
+  for (i = 0u; i < 16u; i++) {
+    const uint8_t shift[] = {
+        0xADu, 0x16u, 0x40u,                        /* LDA $4016 */
+        0x4Au,                                      /* LSR A        ; data bit into carry */
+        0x2Eu, (uint8_t)(0x32u + i / 8u), 0x00u     /* ROL $0032 or $0033 */
+    };
+    emit(&g_guest, shift, sizeof shift);
+  }
+  guest_finish(&g_guest);
+  load_guest();
+  if (superfriendo_set_input(g_machine, 0u, 0x0915u, 0u) != SUPERFRIENDO_OK) setup_failure("set_input failed");
+  advance_to(8u);
+  read_low_wram(w);
+  unload_guest();
+  if (w[PORTS_DONE] != PORTS_DONE_MARK) {
+    printf("PORTS-FAIL %s the guest did not finish\n", name);
+    return 1;
+  }
+  if (w[0x30u] != 0xA8u || w[0x31u] != 0x90u || w[0x32u] != 0xA8u || w[0x33u] != 0x90u) {
+    printf("PORTS-FAIL %s $4219 $4218=%02x %02x, $4016 serial=%02x %02x, expected a8 90 twice\n", name,
+           (unsigned)w[0x30u], (unsigned)w[0x31u], (unsigned)w[0x32u], (unsigned)w[0x33u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* Channel 0, A to B, one byte per unit: four ROM bytes through the WRAM port $2180 to $0030. */
+static int dma_run_case(const char *name) {
+  static const uint8_t source[4] = {0xC1u, 0x5Eu, 0x27u, 0x9Bu};
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  memcpy(g_guest.rom + 0x0200u, source, sizeof source); /* bank 0 address $8200 */
+  store(&g_guest, 0x2181u, 0x30u);
+  store(&g_guest, 0x2182u, 0x00u);
+  store(&g_guest, 0x2183u, 0x00u);
+  store(&g_guest, 0x4300u, 0x00u);
+  store(&g_guest, 0x4301u, 0x80u);
+  store(&g_guest, 0x4302u, 0x00u);
+  store(&g_guest, 0x4303u, 0x82u);
+  store(&g_guest, 0x4304u, 0x00u);
+  store(&g_guest, 0x4305u, 4u);
+  store(&g_guest, 0x4306u, 0x00u);
+  store(&g_guest, 0x420Bu, 0x01u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (memcmp(w + 0x30u, source, sizeof source) != 0) {
+    printf("PORTS-FAIL %s WRAM $30-$33=%02x %02x %02x %02x, expected c1 5e 27 9b\n", name, (unsigned)w[0x30u],
+           (unsigned)w[0x31u], (unsigned)w[0x32u], (unsigned)w[0x33u]);
+    return 1;
+  }
+  return passed(name);
+}
+
 int main(int argc, char **argv) {
   const char *name;
   if (argc != 2) {
@@ -384,6 +562,13 @@ int main(int argc, char **argv) {
   if (strcmp(name, "rdnmi_version") == 0) return rdnmi_version_case(name);
   if (strcmp(name, "irq_disable_ack") == 0) return irq_disable_case(name, 0x00u, 0x00u, 0u);
   if (strcmp(name, "irq_reenable_keeps_control") == 0) return irq_disable_case(name, 0x30u, 0x80u, 1u);
+  if (strcmp(name, "joy2_reads_zero") == 0) return joy2_zero_case(name);
+  if (strcmp(name, "joyser1_bits") == 0) return joyser1_case(name);
+  if (strcmp(name, "dma_regs_readback") == 0) return dma_regs_case(name);
+  if (strcmp(name, "muldiv_rddiv_multiply") == 0) return muldiv_multiply_case(name);
+  if (strcmp(name, "pad1_report_control") == 0) return pad1_report_case(name);
+  if (strcmp(name, "muldiv_divide_control") == 0) return muldiv_divide_case(name);
+  if (strcmp(name, "dma_run_control") == 0) return dma_run_case(name);
   fprintf(stderr, "superfriendo-ports: unknown case %s\n", name);
   return 2;
 }

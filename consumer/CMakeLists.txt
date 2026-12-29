@@ -214,7 +214,8 @@ if(SUPERFRIENDO_CONTENT)
   # One CPU-visible register behaviour per test, on the installed package (Phase 80; STALL-02).
   foreach(c irq_v_only irq_h_only irq_hv_control nmi_late_enable nmi_late_enable_acked_control
              rdnmi_clears_at_vblank_end rdnmi_read_in_vblank_control rdnmi_version irq_disable_ack
-             irq_reenable_keeps_control)
+             irq_reenable_keeps_control joy2_reads_zero joyser1_bits dma_regs_readback muldiv_rddiv_multiply
+             pad1_report_control muldiv_divide_control dma_run_control)
     add_test(NAME ports_${c} COMMAND superfriendo-ports ${c})
     list(APPEND SUPERFRIENDO_TEST_NAMES ports_${c})
   endforeach()
