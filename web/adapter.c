@@ -22,6 +22,10 @@
 #define CORE_ID "superfriendo"
 /* The save of a battery cartridge: its raw RAM, not the facade's framed file. */
 #define MEDIA_IDENTITY "superfriendo-snes-sram-v1"
+/* The save state envelope, little-endian: the magic; the version at 8; the resampler position at 12 and its previous
+   left and right samples at 16 and 18; zero from 20; the facade snapshot from 32. */
+#define STATE_MAGIC "SFWSNAP1"
+#define STATE_VERSION 1u
 /* The power-on seed of the speed probe: results repeat from run to run. */
 #define SEED UINT64_C(0x0123456789abcdef)
 
@@ -42,7 +46,9 @@ enum {
   COPIER_BYTES = 512,
   MAX_CONTENT_BYTES = SUPERFRIENDO_S0_MAX_CONTENT_BYTES + COPIER_BYTES,
   /* The largest cartridge RAM the battery profile loads. */
-  MAX_MEDIA_BYTES = 32768
+  MAX_MEDIA_BYTES = 32768,
+  STATE_HEADER_BYTES = 32,
+  STATE_BYTES = STATE_HEADER_BYTES + SUPERFRIENDO_S0_SNAPSHOT_BYTES
 };
 
 struct lf_instance {
@@ -377,24 +383,81 @@ lf_status lf_import_media(lf_instance *instance, const char *identity, const uin
   return LF_OK;
 }
 
-/* Save states are not provided yet. */
+static uint32_t read_le(const uint8_t *bytes, uint32_t count) {
+  uint32_t value = 0u;
+  while (count > 0u) value = (value << 8) | bytes[--count];
+  return value;
+}
 
+static void write_le(uint8_t *bytes, uint32_t value, uint32_t count) {
+  uint32_t k;
+  for (k = 0u; k < count; k++) bytes[k] = (uint8_t)(value >> (8u * k));
+}
+
+/* The facade is asked first: a battery-profile machine has no snapshot. A halted machine has no state either. */
 lf_status lf_get_snapshot_size(lf_instance *instance, size_t *required_bytes) {
-  (void)instance;
-  (void)required_bytes;
-  return LF_UNSUPPORTED;
+  superfriendo_status status;
+  uint32_t needed = 0u;
+  if (instance == NULL || required_bytes == NULL || instance->machine == NULL) return LF_INVALID_ARGUMENT;
+  if (instance->halted) return LF_UNSUPPORTED;
+  status = superfriendo_snapshot(instance->machine, NULL, 0u, &needed);
+  if (status != SUPERFRIENDO_OK) return map_status(status);
+  *required_bytes = STATE_BYTES;
+  return LF_OK;
 }
 
 lf_status lf_capture_snapshot(lf_instance *instance, uint8_t *destination, size_t capacity_bytes) {
-  (void)instance;
-  (void)destination;
-  (void)capacity_bytes;
-  return LF_UNSUPPORTED;
+  superfriendo_status status;
+  size_t required = 0u;
+  uint32_t needed = 0u;
+  const lf_status eligible = lf_get_snapshot_size(instance, &required);
+  if (eligible != LF_OK) return eligible;
+  if (destination == NULL) return LF_INVALID_ARGUMENT;
+  if (capacity_bytes < required) return LF_BUFFER_TOO_SMALL;
+  status = superfriendo_snapshot(instance->machine, destination + STATE_HEADER_BYTES, SUPERFRIENDO_S0_SNAPSHOT_BYTES,
+                                 &needed);
+  if (status != SUPERFRIENDO_OK) return map_status(status);
+  memset(destination, 0, STATE_HEADER_BYTES);
+  memcpy(destination, STATE_MAGIC, 8u);
+  write_le(destination + 8, STATE_VERSION, 4u);
+  write_le(destination + 12, instance->pos, 4u);
+  write_le(destination + 16, (uint32_t)instance->prev_left, 2u);
+  write_le(destination + 18, (uint32_t)instance->prev_right, 2u);
+  return LF_OK;
 }
 
+/* The envelope is checked first, then the facade restores all or nothing; the adapter's own state is committed only
+   after that. So every refusal leaves the machine and the resampler as they were. */
 lf_status lf_restore_snapshot(lf_instance *instance, const uint8_t *source, size_t extent_bytes) {
-  (void)instance;
-  (void)source;
-  (void)extent_bytes;
-  return LF_UNSUPPORTED;
+  static const uint8_t zero[STATE_HEADER_BYTES - 20];
+  superfriendo_progress progress;
+  size_t required = 0u;
+  uint32_t pos;
+  const lf_status eligible = lf_get_snapshot_size(instance, &required);
+  if (eligible != LF_OK) return eligible;
+  if (source == NULL || extent_bytes != required || memcmp(source, STATE_MAGIC, 8u) != 0 ||
+      read_le(source + 8, 4u) != STATE_VERSION || memcmp(source + 20, zero, sizeof(zero)) != 0) {
+    return LF_INVALID_ARGUMENT;
+  }
+  pos = read_le(source + 12, 4u);
+  if (pos > 1u) return LF_INVALID_ARGUMENT;
+  if (superfriendo_restore(instance->machine, source + STATE_HEADER_BYTES, SUPERFRIENDO_S0_SNAPSHOT_BYTES, NULL,
+                           &progress) != SUPERFRIENDO_OK) {
+    return LF_INVALID_ARGUMENT;
+  }
+#if defined(SUPERFRIENDO_WEB_TEST_DROP_RESAMPLER_STATE)
+  /* Test builds only (build.sh --test-drop-resampler-state): the resampler stays at its load state, so the state
+     check has something that must fail. */
+  instance->pos = 0u;
+  instance->prev_left = 0;
+  instance->prev_right = 0;
+#else
+  instance->pos = pos;
+  instance->prev_left = sample_le(source + 16);
+  instance->prev_right = sample_le(source + 18);
+#endif
+  instance->ticks = progress.ticks;
+  instance->frames = progress.frames;
+  instance->advanced = 1;
+  return LF_OK;
 }

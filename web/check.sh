@@ -18,8 +18,9 @@ MODULE=$ROOT/build/web-snes/libfuturo-snes.mjs
 PIN=$(sed -n 's/^PIN=//p' "$BUILD_SH")
 NATIVE_CASES="native-adapter native-adapter-control"
 FULL_CASES="source-refuse-commit source-refuse-dirty source-refuse-unset source-refuse-notice-drift
-  source-refuse-core-dirty build-refuse-output-missing bash32-web tracer-boot-live
-  $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view"
+  source-refuse-core-dirty build-refuse-output-missing build-refuse-test-flag bash32-web tracer-boot-live
+  $NATIVE_CASES refuse-content copier-strip input-port0 input-reserved-bit sram-media save-view state-pass
+  state-drop-control"
 RAN=" "
 
 fail() {
@@ -189,6 +190,34 @@ tree_git() {
 LIBFUTURO_SOURCE="$LF" /bin/bash "$TREE/web/build.sh" --verify-source > "$WORK/tree.log" 2>&1 ||
   { show "$WORK/tree.log"; fail web.tree-copy; }
 
+# The test-only build flag never writes the default output directory: refused with no --out and with --out naming
+# it, before anything is removed there. Control: with another directory the same flag reaches docker.
+mkdir -p "$TREE/build/web-snes" || exit 2
+printf 'normal module\n' > "$TREE/build/web-snes/libfuturo-snes.mjs"
+for out in - "$TREE/build/web-snes/" "$TREE/web/../build/web-snes"; do
+  BUILD_RC=0
+  rm -f "$WORK/docker.marker"
+  if [ "$out" = - ]; then
+    env LIBFUTURO_SOURCE="$LF" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
+      /bin/bash "$TREE/web/build.sh" --test-drop-resampler-state > "$WORK/flag.log" 2>&1 || BUILD_RC=$?
+  else
+    env LIBFUTURO_SOURCE="$LF" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
+      /bin/bash "$TREE/web/build.sh" --test-drop-resampler-state --out "$out" > "$WORK/flag.log" 2>&1 || BUILD_RC=$?
+  fi
+  { [ "$BUILD_RC" = 1 ] && [ ! -e "$WORK/docker.marker" ] &&
+    grep -q '^FAIL-REASON: web.test-flag-default-out:' "$WORK/flag.log" &&
+    [ "$(cat "$TREE/build/web-snes/libfuturo-snes.mjs")" = 'normal module' ]; } ||
+    { show "$WORK/flag.log"; fail "web.build-refuse-test-flag: out $out"; }
+done
+BUILD_RC=0
+rm -f "$WORK/docker.marker"
+env LIBFUTURO_SOURCE="$LF" PATH="$WORK/fake-bin:$PATH" WEB_CHECK_MARKER="$WORK/docker.marker" \
+  /bin/bash "$TREE/web/build.sh" --test-drop-resampler-state --out "$WORK/fake-out" > "$WORK/flag.log" 2>&1 ||
+  BUILD_RC=$?
+{ [ -e "$WORK/docker.marker" ] && grep -q '^FAIL-REASON: web.build-output-missing:' "$WORK/flag.log"; } ||
+  { show "$WORK/flag.log"; fail "web.build-refuse-test-flag: control"; }
+ok build-refuse-test-flag
+
 printf 'X' | dd of="$TREE/web/NOTICE-palette.md" bs=1 seek=0 conv=notrunc 2>/dev/null || exit 2
 refused source-refuse-notice-drift 1 'FAIL-REASON: web.palette-notice-drift:' "$TREE" "$LF"
 cp "$ROOT/web/NOTICE-palette.md" "$TREE/web/NOTICE-palette.md" || exit 2
@@ -231,12 +260,13 @@ for name in libfuturo-snes.mjs libfuturo-snes.wasm NOTICE-palette.md LICENSE NOT
   [ -s "$ROOT/build/web-snes/$name" ] || fail "web.build-output: $name is missing"
 done
 
-# fp_run REPORT ARGS...: one fp run of the built module. Sets FP_RC.
+# fp_run REPORT ARGS...: one fp run of the module FP_MODULE. Sets FP_RC.
+FP_MODULE=$MODULE
 fp_run() {
   local report=$1
   shift
   FP_RC=0
-  node "$LF/scripts/fp" run --module "$MODULE" "$@" > "$report" 2> "$report.err" || FP_RC=$?
+  node "$LF/scripts/fp" run --module "$FP_MODULE" "$@" > "$report" 2> "$report.err" || FP_RC=$?
 }
 
 # json_get FILE DOTTED.PATH
@@ -379,6 +409,30 @@ BLANK_HASH=$(json_get "$WORK/view-blank.json" video.hash)
 [ "$(json_get "$WORK/view-zero.json" video.hash)" = "$BLANK_HASH" ] ||
   fail "web.save-view: a zero-filled save differs from no save"
 ok save-view
+
+# ---------------------------------------------------------------- save states
+# state-pass: fp run captures at frame 120, restores into a fresh instance and replays the rest of the run with the
+# same picture and sound. boot-live is audible; frog-hop reads the pad.
+fp_run "$WORK/state-live.json" "${LIVE[@]}"
+expect_report state-pass "$WORK/state-live.json" 0 result pass audio.silent false state.status pass state.bytes 528508
+fp_run "$WORK/state-frog.json" "${FROG[@]}" --input "$WORK/right.txt" --buttons right=0x80
+expect_report state-pass "$WORK/state-frog.json" 0 result pass state.status pass state.bytes 528508
+ok state-pass
+
+# state-drop-control: a module whose restore forgets the resampler state must fail that check, in the sound. Silent
+# content could pass without any resampler state, so the control uses the audible guest.
+DROP_OUT=$ROOT/build/web-snes-drop
+/bin/bash "$BUILD_SH" --test-drop-resampler-state --out "$DROP_OUT" > "$WORK/build-drop.log" 2>&1 ||
+  { show "$WORK/build-drop.log"; fail web.build-drop; }
+FP_MODULE=$DROP_OUT/libfuturo-snes.mjs
+fp_run "$WORK/state-drop.json" "${LIVE[@]}"
+FP_MODULE=$MODULE
+expect_report state-drop-control "$WORK/state-drop.json" 1 result mismatch determinism.status pass state.status fail
+case $(json_get "$WORK/state-drop.json" state.detail) in
+  'audio differs after restore'*) ;;
+  *) show "$WORK/state-drop.json"; fail "web.state-drop-control: the failure is not in the sound" ;;
+esac
+ok state-drop-control
 
 /bin/bash "$BUILD_SH" --verify-source > "$WORK/verify.log" 2>&1 ||
   { show "$WORK/verify.log"; fail "web.source: the checkout changed during the run"; }

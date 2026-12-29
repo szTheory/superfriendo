@@ -1,7 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # web/build.sh - build the owner-local SNES web module (libfuturo-snes.mjs and .wasm).
-# Usage: build.sh [--verify-source] [--out DIR]      (default out: build/web-snes)
+# Usage: build.sh [--verify-source] [--out DIR] [--test-drop-resampler-state]      (default out: build/web-snes)
+# --test-drop-resampler-state builds a deliberately broken module whose restore forgets the resampler state, so that
+# web/check.sh can show its save state check fails. It is refused with the default output directory.
 # LIBFUTURO_SOURCE names a clean libfuturo checkout at the pinned commit; its header and browser bridge are compiled
 # in place and nothing there is written. --verify-source stops after the source checks. Nothing is built from the
 # source checkout until all of them pass, and Docker is not started before that.
@@ -10,6 +12,7 @@
 #   web.libfuturo-dirty         the checkout has uncommitted or untracked files
 #   web.palette-notice-drift    web/NOTICE-palette.md differs from the checkout's notice
 #   web.core-dirty              c/ or include/ has uncommitted or untracked files, so the module would match no commit
+#   web.test-flag-default-out   --test-drop-resampler-state with the default output directory
 #   web.build-output-missing    the build finished without writing both module files
 # Bash 3.2 compatible.
 set -euo pipefail
@@ -28,7 +31,7 @@ die() {
 }
 
 usage() {
-  echo "usage: build.sh [--verify-source] [--out DIR]" >&2
+  echo "usage: build.sh [--verify-source] [--out DIR] [--test-drop-resampler-state]" >&2
   exit 2
 }
 
@@ -43,14 +46,23 @@ no_source() {
 }
 
 VERIFY_ONLY=0
-OUT=$ROOT/build/web-snes
+DROP_STATE=0
+DEFAULT_OUT=$ROOT/build/web-snes
+OUT=$DEFAULT_OUT
 while [ $# -gt 0 ]; do
   case "$1" in
     --verify-source) VERIFY_ONLY=1; shift ;;
     --out) [ $# -ge 2 ] || usage; OUT=$2; shift 2 ;;
+    --test-drop-resampler-state) DROP_STATE=1; shift ;;
     *) usage ;;
   esac
 done
+
+# The broken test module must never replace the normal one. -ef compares the directories, however OUT is spelled.
+if [ "$DROP_STATE" = 1 ]; then
+  mkdir -p "$OUT"
+  [ ! "$OUT" -ef "$DEFAULT_OUT" ] || die "web.test-flag-default-out: give --out a directory other than $DEFAULT_OUT"
+fi
 
 # ---- source verification: read-only git commands; --no-optional-locks so no index is refreshed.
 [ -n "${LIBFUTURO_SOURCE:-}" ] || no_source
@@ -86,8 +98,9 @@ LINK_SETTINGS=('-sENVIRONMENT=web,node' -sMODULARIZE=1 -sEXPORT_ES6=1 -sALLOW_ME
   '-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16,UTF8ToString,stringToUTF8,lengthBytesUTF8')
 BUILD=(emcc -O3 -std=c17 -fwrapv -I/sf/include -I/lf/include -DLF_WEB_BUILD=1
   "-DLFWEB_CORE_VERSION=\"$VERSION\"" '-DLFWEB_PROFILE_ID="superfriendo-snes-ntsc-v1"'
-  '-DLFWEB_CONFIGURATION_ID="superfriendo-snes-default"' "-DLF_BUILD_ID=\"web-superfriendo-$VERSION\""
-  /sf/c/core/l0_core.c /sf/c/core/sys.c /sf/c/facade/facade.c /sf/web/adapter.c /lf/examples/browser-player/bridge.c
+  '-DLFWEB_CONFIGURATION_ID="superfriendo-snes-default"' "-DLF_BUILD_ID=\"web-superfriendo-$VERSION\"")
+[ "$DROP_STATE" = 0 ] || BUILD+=(-DSUPERFRIENDO_WEB_TEST_DROP_RESAMPLER_STATE)
+BUILD+=(/sf/c/core/l0_core.c /sf/c/core/sys.c /sf/c/facade/facade.c /sf/web/adapter.c /lf/examples/browser-player/bridge.c
   "${LINK_SETTINGS[@]}" -o /out/libfuturo-snes.mjs)
 docker run --rm --name "superfriendo-p78-web-$$" --platform linux/amd64 --network none \
   -v "$ROOT:/sf:ro" -v "$LF:/lf:ro" -v "$OUT:/out" "$IMAGE" "${BUILD[@]}"
