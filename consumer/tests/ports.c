@@ -31,6 +31,9 @@
  *   slhv_every_read_latches        a second $2137 read with no $213F between latches again.
  *   slhv_first_read_control        a $2137 read latches the current V.
  *   wrio_no_fall_control           $4201 writes that keep or raise bit 7 do not latch.
+ *   vram_read_prefetch             after setting the VRAM address the first word is read twice, and a $2118 write
+ *                                  does not refill the read buffer.
+ *   vram_first_read_control        the first word read after setting the address is the addressed word.
  *
  * Exit: 0 the case passed (prints PORTS-OK <case>); 1 an assertion failed (prints PORTS-FAIL <case>
  * detail); 2 usage, an unknown case or a setup failure.
@@ -681,6 +684,58 @@ static int wrio_no_fall_case(const char *name) {
   return passed(name);
 }
 
+/* ---- the VRAM read buffer ---- */
+
+/* Forced blank, VMAIN = $80 (one word after a $2119 write or a $213A read), three words at $1000, address back to $1000. */
+static void vram_three_words(guest *g) {
+  static const uint8_t bytes[6] = {0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u};
+  uint32_t i;
+  store(g, 0x2100u, 0x80u);
+  store(g, 0x2115u, 0x80u);
+  zero(g, 0x2116u);
+  store(g, 0x2117u, 0x10u);
+  for (i = 0u; i < 6u; i++) store(g, 0x2118u + (i & 1u), bytes[i]);
+  zero(g, 0x2116u);
+  store(g, 0x2117u, 0x10u);
+}
+
+static int vram_read_prefetch_case(const char *name) {
+  static const uint8_t expected[7] = {0x11u, 0x22u, 0x11u, 0x22u, 0x33u, 0x44u, 0x11u};
+  uint8_t w[PORTS_WRAM_BYTES];
+  uint32_t i;
+  guest_begin(&g_guest);
+  vram_three_words(&g_guest);
+  for (i = 0u; i < 6u; i++) copy(&g_guest, 0x2139u + (i & 1u), 0x30u + i);
+  zero(&g_guest, 0x2116u);
+  store(&g_guest, 0x2117u, 0x10u);
+  store(&g_guest, 0x2118u, 0x77u); /* the low byte only: no increment, and the buffered $11 stays */
+  copy(&g_guest, 0x2139u, 0x36u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (memcmp(&w[0x30u], expected, sizeof expected) != 0) {
+    printf("PORTS-FAIL %s reads=%02x%02x %02x%02x %02x%02x after-write=%02x, expected 1122 1122 3344 after-write=11\n",
+           name, (unsigned)w[0x30u], (unsigned)w[0x31u], (unsigned)w[0x32u], (unsigned)w[0x33u], (unsigned)w[0x34u],
+           (unsigned)w[0x35u], (unsigned)w[0x36u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+static int vram_first_read_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  vram_three_words(&g_guest);
+  copy(&g_guest, 0x2139u, 0x30u);
+  copy(&g_guest, 0x213Au, 0x31u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (w[0x30u] != 0x11u || w[0x31u] != 0x22u) {
+    printf("PORTS-FAIL %s first word=%02x%02x, expected 1122\n", name, (unsigned)w[0x30u], (unsigned)w[0x31u]);
+    return 1;
+  }
+  return passed(name);
+}
+
 int main(int argc, char **argv) {
   const char *name;
   if (argc != 2) {
@@ -711,6 +766,8 @@ int main(int argc, char **argv) {
   if (strcmp(name, "slhv_every_read_latches") == 0) return slhv_every_read_case(name);
   if (strcmp(name, "slhv_first_read_control") == 0) return slhv_first_read_case(name);
   if (strcmp(name, "wrio_no_fall_control") == 0) return wrio_no_fall_case(name);
+  if (strcmp(name, "vram_read_prefetch") == 0) return vram_read_prefetch_case(name);
+  if (strcmp(name, "vram_first_read_control") == 0) return vram_first_read_case(name);
   fprintf(stderr, "superfriendo-ports: unknown case %s\n", name);
   return 2;
 }

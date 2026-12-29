@@ -79,6 +79,8 @@ ports_rdnmi_read_in_vblank_control
 ports_rdnmi_version
 ports_slhv_every_read_latches
 ports_slhv_first_read_control
+ports_vram_first_read_control
+ports_vram_read_prefetch
 ports_wrio_gates_slhv
 ports_wrio_latch_on_fall
 ports_wrio_no_fall_control
