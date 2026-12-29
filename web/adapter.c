@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * web/adapter.c - the lf_* adapter over the public superfriendo facade. web/build.sh compiles it with libfuturo's
+ * browser bridge into libfuturo-snes.wasm. One lf_advance is one completed frame. Single instance, host serialized.
+ * This is an owner-local test module: no accuracy, compatibility or timing claim.
+ */
+#include <libfuturo/libfuturo.h>
+#include <superfriendo/superfriendo.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if !defined(LF_BUILD_ID)
+#define LF_BUILD_ID "unversioned"
+#endif
+
+/* The bridge copies ids into 48-byte buffers. */
+#define PROFILE_ID "superfriendo-snes-ntsc-v1"
+#define CONFIGURATION_ID "superfriendo-snes-default"
+#define CORE_ID "superfriendo"
+/* The power-on seed of the speed probe: results repeat from run to run. */
+#define SEED UINT64_C(0x0123456789abcdef)
+
+enum {
+  WIDTH = 256,
+  HEIGHT = 224,
+  STRIDE = WIDTH * 3,
+  INPUT_MASK = 0x0FFF,
+  /* One NTSC frame in master clocks (262 lines of 1364). 236250000 / 11 / 357368 gives the declared frame rate. */
+  FRAME_CLOCKS = 357368,
+  /* Advance calls allowed for one frame: one completes it, a second covers a target that falls just short. */
+  MAX_CALLS_PER_FRAME = 4,
+  /* 32 kHz sample frames staged for one video frame (about 534). */
+  IN_FRAMES = 1024,
+  /* Scalar output bound: ceil(IN_FRAMES * 3 / 2) stereo frames. */
+  MAX_OUT_SAMPLES = 3072,
+  MAX_CONTENT_BYTES = 4194816
+};
+
+struct lf_instance {
+  superfriendo_machine *machine; /* NULL until a successful load */
+  uint64_t ticks;                /* master clocks at the last advance: the next input timestamp */
+  uint64_t frames;               /* completed frames */
+  uint32_t buttons;              /* pending logical input */
+  /* 32000 -> 48000 resampler: the next output position after prev in thirds of an input sample, and prev. */
+  uint32_t pos;
+  int32_t prev_left;
+  int32_t prev_right;
+  uint8_t in[IN_FRAMES * 4];          /* one frame of S16LE stereo at 32 kHz */
+  uint8_t video[WIDTH * HEIGHT * 2]; /* one frame of 15-bit little-endian pixels */
+};
+
+/* Facade allocator hooks: the machine needs 16-byte aligned memory, which malloc does not give under emcc. */
+static void *hook_alloc(void *context, uint32_t bytes) {
+  (void)context;
+  return aligned_alloc(16u, ((size_t)bytes + 15u) & ~(size_t)15u);
+}
+
+static void hook_free(void *context, void *ptr, uint32_t bytes) {
+  (void)context;
+  (void)bytes;
+  free(ptr);
+}
+
+static lf_status map_status(superfriendo_status status) {
+  switch (status) {
+    case SUPERFRIENDO_OK: return LF_OK;
+    case SUPERFRIENDO_UNSUPPORTED: return LF_UNSUPPORTED;
+    case SUPERFRIENDO_BUFFER_TOO_SMALL: return LF_BUFFER_TOO_SMALL;
+    case SUPERFRIENDO_RESOURCE_EXHAUSTED: return LF_RESOURCE_EXHAUSTED;
+    default: return LF_INVALID_ARGUMENT;
+  }
+}
+
+lf_status lf_get_profile(const char *profile_id, const char *configuration_id, lf_profile *out) {
+  if (profile_id == NULL || out == NULL || out->struct_size != sizeof(*out)) return LF_INVALID_ARGUMENT;
+  if (strcmp(profile_id, PROFILE_ID) != 0 ||
+      (configuration_id != NULL && strcmp(configuration_id, CONFIGURATION_ID) != 0)) {
+    return LF_UNSUPPORTED;
+  }
+  *out = (lf_profile){
+      .struct_size = sizeof(*out),
+      .profile_id = PROFILE_ID,
+      .core_id = CORE_ID,
+      .build_id = LF_BUILD_ID,
+      .api_revision = 1u,
+      .behavior_revision = 1u,
+      .input_mask = INPUT_MASK,
+      .max_work_units = 1u,
+      .max_guest_units = 1u,
+      .atomic_quantum_units = 1u,
+      .time_unit = LF_TIME_FRAME,
+      .input_sampling = LF_INPUT_AT_ADVANCE_START,
+      .video_format = LF_VIDEO_RGB24,
+      .audio_encoding = LF_AUDIO_S16_NATIVE,
+      .audio_layout = LF_AUDIO_INTERLEAVED,
+      .video_width = WIDTH,
+      .video_height = HEIGHT,
+      .video_bytes_per_pixel = 3u,
+      .audio_rate_numerator = 48000u,
+      .audio_rate_denominator = 1u,
+      .audio_channels = 2u,
+      .min_video_stride_bytes = STRIDE,
+      .max_audio_samples_per_call = MAX_OUT_SAMPLES,
+      .max_content_bytes = MAX_CONTENT_BYTES,
+      .effective_configuration_id = CONFIGURATION_ID,
+      .frame_rate_numerator = 236250000u,
+      .frame_rate_denominator = 3931048u,
+      .pixel_aspect_numerator = 8u,
+      .pixel_aspect_denominator = 7u,
+  };
+  return LF_OK;
+}
+
+lf_status lf_create(const char *profile_id, const lf_create_options *options, lf_instance **out) {
+  if (profile_id == NULL || out == NULL) return LF_INVALID_ARGUMENT;
+  *out = NULL;
+  if (options != NULL || strcmp(profile_id, PROFILE_ID) != 0) return LF_UNSUPPORTED;
+  *out = calloc(1u, sizeof(**out));
+  return *out != NULL ? LF_OK : LF_RESOURCE_EXHAUSTED;
+}
+
+lf_status lf_destroy(lf_instance **owned) {
+  if (owned == NULL) return LF_INVALID_ARGUMENT;
+  if (*owned == NULL) return LF_OK;
+  (void)superfriendo_destroy(&(*owned)->machine);
+  free(*owned);
+  *owned = NULL;
+  return LF_OK;
+}
+
+lf_status lf_load(lf_instance *instance, const lf_load_request *request, lf_load_result *out) {
+  /* This order is required: the battery profile also accepts a cartridge without RAM, and a machine of that
+     profile has no save state. */
+  static const char *const profiles[] = {"s0-ntsc-lorom", "s0-ntsc-lorom-sram"};
+  const superfriendo_allocator allocator = {NULL, hook_alloc, hook_free};
+  size_t k;
+  if (instance == NULL || request == NULL || out == NULL || request->struct_size != sizeof(*request) ||
+      out->struct_size != sizeof(*out) || request->content_data == NULL || request->content_size_bytes == 0u) {
+    return LF_INVALID_ARGUMENT;
+  }
+  *out = (lf_load_result){.struct_size = sizeof(*out)};
+  if (request->configuration_id != NULL && strcmp(request->configuration_id, CONFIGURATION_ID) != 0) {
+    return LF_UNSUPPORTED;
+  }
+  if (request->content_size_bytes > MAX_CONTENT_BYTES) return LF_LIMIT_EXCEEDED;
+  if (instance->machine != NULL) return LF_INVALID_ARGUMENT;
+  for (k = 0u; k < sizeof(profiles) / sizeof(profiles[0]); k++) {
+    superfriendo_machine *machine = NULL;
+    superfriendo_status status = superfriendo_create(profiles[k], &allocator, &machine, NULL);
+    if (status != SUPERFRIENDO_OK) return map_status(status);
+    status = superfriendo_load(machine, request->content_data, (uint32_t)request->content_size_bytes, SEED, NULL);
+    if (status == SUPERFRIENDO_OK) {
+      instance->machine = machine;
+      out->loaded = 1u;
+      out->content_size_bytes = request->content_size_bytes;
+      out->effective_configuration_id = CONFIGURATION_ID;
+      return LF_OK;
+    }
+    (void)superfriendo_destroy(&machine);
+    if (status != SUPERFRIENDO_UNSUPPORTED) return map_status(status);
+  }
+  return LF_UNSUPPORTED;
+}
+
+lf_status lf_set_input(lf_instance *instance, const lf_input *input) {
+  if (instance == NULL || input == NULL || input->struct_size != sizeof(*input) ||
+      (input->buttons & ~(uint32_t)INPUT_MASK) != 0u) {
+    return LF_INVALID_ARGUMENT;
+  }
+  instance->buttons = input->buttons;
+  return LF_OK;
+}
+
+static int32_t sample_le(const uint8_t *bytes) {
+  const uint32_t value = (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8);
+  return value >= 0x8000u ? (int32_t)value - 0x10000 : (int32_t)value;
+}
+
+/* Integer linear interpolation 32000 -> 48000 over the staged input. Returns the scalar count written. */
+static size_t resample(lf_instance *instance, uint32_t in_frames, int16_t *out) {
+  size_t count = 0u;
+  uint32_t k;
+  for (k = 0u; k < in_frames; k++) {
+    const int32_t left = sample_le(instance->in + 4u * k);
+    const int32_t right = sample_le(instance->in + 4u * k + 2u);
+    while (instance->pos < 3u) {
+      out[count++] = (int16_t)(instance->prev_left + (left - instance->prev_left) * (int32_t)instance->pos / 3);
+      out[count++] = (int16_t)(instance->prev_right + (right - instance->prev_right) * (int32_t)instance->pos / 3);
+      instance->pos += 2u;
+    }
+    instance->pos -= 3u;
+    instance->prev_left = left;
+    instance->prev_right = right;
+  }
+  return count;
+}
+
+/* 15-bit r | g << 5 | b << 10 to RGB24, each component (v << 3) | (v >> 2). */
+static void expand_video(const uint8_t *in, uint8_t *out, size_t stride) {
+  uint32_t x;
+  uint32_t y;
+  for (y = 0u; y < HEIGHT; y++) {
+    uint8_t *row = out + y * stride;
+    for (x = 0u; x < WIDTH; x++) {
+      const uint8_t *pixel = in + 2u * (y * WIDTH + x);
+      const uint32_t value = (uint32_t)pixel[0] | ((uint32_t)pixel[1] << 8);
+      const uint32_t r = value & 31u;
+      const uint32_t g = (value >> 5) & 31u;
+      const uint32_t b = (value >> 10) & 31u;
+      row[3u * x] = (uint8_t)((r << 3) | (r >> 2));
+      row[3u * x + 1u] = (uint8_t)((g << 3) | (g >> 2));
+      row[3u * x + 2u] = (uint8_t)((b << 3) | (b >> 2));
+    }
+  }
+}
+
+lf_status lf_advance(lf_instance *instance, const lf_run_request *request, lf_run_result *out) {
+  superfriendo_progress progress;
+  superfriendo_video_desc video;
+  superfriendo_status status;
+  uint64_t target_frames;
+  uint32_t in_frames = 0u;
+  uint32_t needed = 0u;
+  int calls = 0;
+  if (out == NULL || out->struct_size != sizeof(*out)) return LF_INVALID_ARGUMENT;
+  *out = (lf_run_result){
+      .struct_size = sizeof(*out),
+      .stop_reason = LF_STOP_REJECTED,
+      .time_unit = LF_TIME_FRAME,
+      .core_tick_time_unit = LF_TIME_FRAME,
+      .video_format = LF_VIDEO_RGB24,
+      .audio_encoding = LF_AUDIO_S16_NATIVE,
+      .audio_layout = LF_AUDIO_INTERLEAVED,
+      .video_width = WIDTH,
+      .video_height = HEIGHT,
+      .audio_rate_numerator = 48000u,
+      .audio_rate_denominator = 1u,
+      .audio_channels = 2u,
+  };
+  if (instance == NULL || request == NULL || request->struct_size != sizeof(*request) || instance->machine == NULL) {
+    return LF_INVALID_ARGUMENT;
+  }
+  out->requested_units = request->work_units;
+  out->video_stride_bytes = request->video_stride_bytes;
+  out->cumulative_units = instance->frames;
+  if (request->work_units == 0u) {
+    out->stop_reason = LF_STOP_BUDGET_REACHED;
+    return LF_OK;
+  }
+  if (request->work_units > 1u) return LF_LIMIT_EXCEEDED;
+  if (request->video_data == NULL || request->audio_data == NULL || request->video_stride_bytes < STRIDE) {
+    return LF_INVALID_ARGUMENT;
+  }
+  if (request->video_capacity_bytes / HEIGHT < request->video_stride_bytes ||
+      request->audio_capacity_samples < MAX_OUT_SAMPLES) {
+    return LF_BUFFER_TOO_SMALL;
+  }
+
+  status = superfriendo_set_input(instance->machine, 0u, instance->buttons, instance->ticks);
+  if (status != SUPERFRIENDO_OK) return map_status(status);
+  target_frames = instance->frames + 1u;
+  do {
+    superfriendo_audio_desc audio;
+    if (calls++ == MAX_CALLS_PER_FRAME) return LF_LIMIT_EXCEEDED;
+    status = superfriendo_advance(instance->machine, FRAME_CLOCKS, &progress);
+    if (status != SUPERFRIENDO_OK) return map_status(status);
+    instance->ticks = progress.ticks;
+    /* The audio read covers only the last advance, so it follows every call. A full staging buffer fails. */
+    status = superfriendo_read_audio(instance->machine, &audio, instance->in + 4u * in_frames,
+                                     (IN_FRAMES - in_frames) * 4u, &needed);
+    if (status == SUPERFRIENDO_BUFFER_TOO_SMALL) return LF_LIMIT_EXCEEDED;
+    if (status != SUPERFRIENDO_OK) return map_status(status);
+    in_frames += audio.samples;
+  } while (progress.frames < target_frames);
+  instance->frames = progress.frames;
+
+  status = superfriendo_read_video(instance->machine, &video, instance->video, sizeof(instance->video), &needed);
+  if (status != SUPERFRIENDO_OK) return map_status(status);
+  expand_video(instance->video, request->video_data, request->video_stride_bytes);
+
+  out->actual_units = 1u;
+  out->sampled_buttons = instance->buttons;
+  out->video_valid = 1u;
+  out->audio_valid = 1u;
+  out->cumulative_units = instance->frames;
+  out->stop_reason = LF_STOP_BUDGET_REACHED;
+  out->video_extent_bytes = request->video_stride_bytes * HEIGHT;
+  out->audio_produced_samples = resample(instance, in_frames, request->audio_data);
+  return LF_OK;
+}
+
+/* Media and save states are not provided yet. */
+
+lf_status lf_copy_media(lf_instance *instance, uint8_t *destination, size_t capacity_bytes, lf_media_info *out) {
+  (void)instance;
+  (void)destination;
+  (void)capacity_bytes;
+  (void)out;
+  return LF_UNSUPPORTED;
+}
+
+lf_status lf_import_media(lf_instance *instance, const char *identity, const uint8_t *source, size_t extent_bytes) {
+  (void)instance;
+  (void)identity;
+  (void)source;
+  (void)extent_bytes;
+  return LF_UNSUPPORTED;
+}
+
+lf_status lf_get_snapshot_size(lf_instance *instance, size_t *required_bytes) {
+  (void)instance;
+  (void)required_bytes;
+  return LF_UNSUPPORTED;
+}
+
+lf_status lf_capture_snapshot(lf_instance *instance, uint8_t *destination, size_t capacity_bytes) {
+  (void)instance;
+  (void)destination;
+  (void)capacity_bytes;
+  return LF_UNSUPPORTED;
+}
+
+lf_status lf_restore_snapshot(lf_instance *instance, const uint8_t *source, size_t extent_bytes) {
+  (void)instance;
+  (void)source;
+  (void)extent_bytes;
+  return LF_UNSUPPORTED;
+}
