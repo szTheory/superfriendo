@@ -271,3 +271,145 @@ static void case_cart_unmodelled_mapping(void) {
   CHECK(strcmp(superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 0u), "snes.header-missing") == 0);
   free(img);
 }
+
+/* One image of cart.chip-header: cart_build's header at `hdr` (consistent pair 0x1234, size code 5 or 6), then the map,
+ * chipset and SRAM size bytes replaced, and SEI at the reset target so that headerless inference would admit it. */
+static void chip_build(uint8_t *img, uint32_t count, uint32_t hdr, uint32_t mode, uint32_t type, uint32_t sram) {
+  cart_build(img, count, hdr, hdr == 0x7FC0u ? 0x20u : 0x21u, count == 0x8000u ? 5u : 6u);
+  img[hdr + 0x15u] = (uint8_t)mode;
+  img[hdr + 0x16u] = (uint8_t)type;
+  img[hdr + 0x18u] = (uint8_t)sram;
+  img[hdr == 0x7FC0u ? 0x0000u : 0x8000u] = 0x78u;
+}
+
+static const char *chip_word(const char *answer) { return answer == (const char *)0 ? "accepted" : answer; }
+
+static int chip_same(const char *answer, const char *expected) {
+  if (answer == (const char *)0 || expected == (const char *)0) return answer == expected;
+  return strcmp(answer, expected) == 0;
+}
+
+static int chip_untouched(const void *object, size_t bytes) {
+  size_t i;
+  for (i = 0u; i < bytes; i++)
+    if (((const uint8_t *)object)[i] != 0xA5u) return 0;
+  return 1;
+}
+
+/* cart.chip-header (D-81-01): a cartridge header that names a chip (an S-DD1, SA-1 or SPC7110 map mode with a chipset byte
+ * of the same family), with a sane size code and reset vector and a consistent non-degenerate complement/checksum pair,
+ * refuses snes.mapping-unsupported under the LoROM, LoROM battery and HiROM profiles, whatever its SRAM size byte. The
+ * controls run first and keep the headerless answers: admitted by inference on the plain LoROM profile, refused
+ * snes.header-missing by the battery profile. The two pair controls match every other field the rule reads. An image that
+ * matches every field the rule reads, the pair included, cannot be told from a chip header and is refused by design.
+ * Mismatches are collected so that one run shows every row that answers differently. */
+static void case_cart_chip_header(void) {
+  static const struct {
+    uint32_t mode;
+    uint32_t type;
+    uint32_t size_code;
+    uint32_t complement;
+    uint32_t checksum;
+  } plain[6] = {
+      {0x23u, 0x45u, 0x05u, 0xEDCBu, 0x1234u}, /* chipset of another family */
+      {0x23u, 0x32u, 0x05u, 0xEDCBu, 0x1234u}, /* chipset low nibble below 3 */
+      {0x23u, 0x35u, 0x0Du, 0xEDCBu, 0x1234u}, /* ROM size code above 12 */
+      {0x55u, 0x35u, 0x05u, 0xEDCBu, 0x1234u}, /* not a chip map mode */
+      {0x23u, 0x35u, 0x05u, 0xEDCCu, 0x1234u}, /* inconsistent pair */
+      {0x23u, 0x35u, 0x05u, 0xFFFFu, 0x0000u}, /* degenerate pair */
+  };
+  static const struct {
+    uint32_t count;
+    uint32_t hdr;
+    uint32_t mode;
+    uint32_t type;
+    uint32_t sram;
+  } chip[7] = {
+      {0x10000u, 0x7FC0u, 0x23u, 0x35u, 0x03u}, {0x10000u, 0x7FC0u, 0x33u, 0x34u, 0x03u},
+      {0x10000u, 0x7FC0u, 0x32u, 0x45u, 0x03u}, {0x10000u, 0x7FC0u, 0x22u, 0x43u, 0x00u},
+      {0x10000u, 0xFFC0u, 0x3Au, 0xF5u, 0x03u}, {0x10000u, 0xFFC0u, 0x2Au, 0xF9u, 0x03u},
+      {0x8000u, 0x7FC0u, 0x23u, 0x35u, 0x03u}, /* no 0xFFC0 window and too small for the HiROM profile */
+  };
+  static const uint32_t profile[3][2] = {{0u, 0u}, {0u, 1u}, {1u, 0u}}; /* (mapping, sram_allowed) */
+  uint8_t *img = (uint8_t *)malloc(0x10000u);
+  superfriendo_core_snes *snes = (superfriendo_core_snes *)malloc(sizeof(superfriendo_core_snes));
+  superfriendo_core_admission desc;
+  char report[8192];
+  size_t used = 0u;
+  uint32_t bad = 0u;
+  uint32_t i;
+  uint32_t j;
+  CHECK(img != NULL && snes != NULL);
+  report[0] = '\0';
+
+  for (i = 0u; i < 6u; i++) {
+    const char *open;
+    const char *battery;
+    uint32_t inferred;
+    chip_build(img, 0x8000u, 0x7FC0u, plain[i].mode, plain[i].type, 0x03u);
+    img[0x7FD7u] = (uint8_t)plain[i].size_code;
+    img[0x7FDCu] = (uint8_t)(plain[i].complement & 0xFFu);
+    img[0x7FDDu] = (uint8_t)(plain[i].complement >> 8);
+    img[0x7FDEu] = (uint8_t)(plain[i].checksum & 0xFFu);
+    img[0x7FDFu] = (uint8_t)(plain[i].checksum >> 8);
+    memset(&desc, 0xA5, sizeof desc);
+    open = superfriendo_core_snes_admit(img, 0x8000u, 0u, 0u, &desc);
+    inferred = (open == (const char *)0 && desc.reserved[1] == HDR_HEADER_ABSENT) ? 1u : 0u;
+    battery = superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 1u);
+    if (inferred == 0u || !chip_same(battery, "snes.header-missing")) {
+      bad++;
+      if (used < sizeof report)
+        used += (size_t)snprintf(report + used, sizeof report - used,
+                                 "# control %u mode %02x type %02x: (0,0) %s inferred=%u, (0,1) %s\n", (unsigned)i,
+                                 (unsigned)plain[i].mode, (unsigned)plain[i].type, chip_word(open), (unsigned)inferred,
+                                 chip_word(battery));
+    }
+  }
+  {
+    const char *declared;
+    chip_build(img, 0x8000u, 0x7FC0u, 0x20u, 0x35u, 0x00u);
+    declared = superfriendo_core_snes_validate_cart(img, 0x8000u, 0u, 0u);
+    if (!chip_same(declared, "snes.cartridge-unsupported")) {
+      bad++;
+      if (used < sizeof report)
+        used += (size_t)snprintf(report + used, sizeof report - used, "# control mode 20 type 35: (0,0) %s\n",
+                                 chip_word(declared));
+    }
+  }
+
+  for (i = 0u; i < 7u; i++) {
+    uint32_t profiles = chip[i].count == 0x8000u ? 2u : 3u;
+    chip_build(img, chip[i].count, chip[i].hdr, chip[i].mode, chip[i].type, chip[i].sram);
+    for (j = 0u; j < profiles; j++) {
+      const char *expected = "snes.mapping-unsupported";
+      const char *validated = superfriendo_core_snes_validate_cart(img, chip[i].count, profile[j][0], profile[j][1]);
+      const char *admitted;
+      const char *powered;
+      int desc_clean;
+      int snes_clean;
+      memset(&desc, 0xA5, sizeof desc);
+      admitted = superfriendo_core_snes_admit(img, chip[i].count, profile[j][0], profile[j][1], &desc);
+      desc_clean = chip_untouched(&desc, sizeof desc);
+      memset(snes, 0xA5, sizeof(*snes));
+      powered = superfriendo_core_snes_power_on_cart(snes, 0x0123456789ABCDEFULL, img, chip[i].count, profile[j][0],
+                                                     profile[j][1]);
+      snes_clean = chip_untouched(snes, sizeof(*snes));
+      if (!chip_same(validated, expected) || !chip_same(admitted, expected) || !chip_same(powered, expected) ||
+          !desc_clean || !snes_clean) {
+        bad++;
+        if (used < sizeof report)
+          used += (size_t)snprintf(
+              report + used, sizeof report - used,
+              "# header %04x bytes %u mode %02x type %02x mapping %u sram_allowed %u: validate %s, admit %s%s, "
+              "power_on %s%s\n",
+              (unsigned)chip[i].hdr, (unsigned)chip[i].count, (unsigned)chip[i].mode, (unsigned)chip[i].type,
+              (unsigned)profile[j][0], (unsigned)profile[j][1], chip_word(validated), chip_word(admitted),
+              desc_clean ? "" : " (descriptor written)", chip_word(powered), snes_clean ? "" : " (envelope written)");
+      }
+    }
+  }
+
+  free(snes);
+  free(img);
+  if (bad != 0u) case_failf("%u mismatching rows\n%s", (unsigned)bad, report);
+}

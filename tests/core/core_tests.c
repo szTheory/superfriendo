@@ -5656,6 +5656,7 @@ static const case_entry g_cases[] = {
     {"cart.header-inference", case_cart_header_inference},
     {"cart.battery-no-infer", case_cart_battery_no_infer},
     {"cart.unmodelled-mapping", case_cart_unmodelled_mapping},
+    {"cart.chip-header", case_cart_chip_header},
     {"cart.snapshot-gate", case_cart_snapshot_gate},
     {"cart.size-map", case_cart_size_map},
     {"cart.size-shape", case_cart_size_shape},

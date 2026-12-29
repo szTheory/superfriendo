@@ -55,6 +55,7 @@ cart.size-snapshot
 cart.snapshot-gate
 cart.structural-predicate
 cart.unmodelled-mapping
+cart.chip-header
 cpu.emulation-sh-forced
 cpu.fault-sticky
 cpu.hand-abs-x-bank-carry
