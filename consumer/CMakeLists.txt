@@ -211,13 +211,13 @@ if(SUPERFRIENDO_CONTENT)
   add_test(NAME observe_classifier_self_test COMMAND superfriendo-observe --self-test)
   set_tests_properties(observe_classifier_self_test PROPERTIES PASS_REGULAR_EXPRESSION "OBSERVE-SELFTEST ok cases=10")
   list(APPEND SUPERFRIENDO_TEST_NAMES observe_classifier_self_test)
-  # One CPU-visible register behaviour per test, on the installed package (Phase 80; STALL-02).
+  # One CPU-visible register or port behaviour per test, on the installed package (Phase 80; STALL-02).
   foreach(c irq_v_only irq_h_only irq_hv_control nmi_late_enable nmi_late_enable_acked_control
              rdnmi_clears_at_vblank_end rdnmi_read_in_vblank_control rdnmi_version irq_disable_ack
              irq_reenable_keeps_control joy2_reads_zero joyser1_bits dma_regs_readback muldiv_rddiv_multiply
              pad1_report_control muldiv_divide_control dma_run_control wrio_readback wrio_latch_on_fall
              wrio_gates_slhv slhv_every_read_latches slhv_first_read_control wrio_no_fall_control vram_read_prefetch
-             vram_first_read_control)
+             vram_first_read_control upload_first_byte_at_once upload_first_byte_late_control)
     add_test(NAME ports_${c} COMMAND superfriendo-ports ${c})
     list(APPEND SUPERFRIENDO_TEST_NAMES ports_${c})
   endforeach()

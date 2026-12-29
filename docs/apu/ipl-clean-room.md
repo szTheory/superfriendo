@@ -20,8 +20,10 @@ Any claim that touches audio must carry the line above (`checks/audio-claim-ipl.
    kept. (SNESdev "S-SMP" and fullsnes prose; secondary sources only.)
 2. It then writes `$AA` to port 0 and `$BB` to port 1 (what the main CPU reads at `$2140`/`$2141`).
 3. The main CPU writes the destination address to ports 2 and 3, a non-zero value to port 1 (transfer) or 0
-   (execute at that address), then a command byte to port 0 (first `$CC`). The routine echoes the command byte on
-   port 0 and stores the address.
+   (execute at that address), then a command byte to port 0 (first `$CC`). The main CPU may change port 1 as soon
+   as it sees the echo (it writes the first data byte there), so the routine takes ports 1, 2 and 3 before it
+   echoes the command byte on port 0, and stores the address. (Development manual, data transfer procedure
+   D.2, steps 7 and 8; primary. SNESdev "Booting the SPC700" gives the same order.)
 4. With port 1 equal to 0 the routine jumps to the stored address.
 5. For each data byte the main CPU writes the byte to port 1 and then the running index (0, 1, ...) to port 0. The
    routine stores the byte at destination+index and echoes the index on port 0. The destination high byte advances

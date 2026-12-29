@@ -1,5 +1,5 @@
 /*
- * superfriendo-ports - installed-consumer cases for CPU-visible register behaviour (Phase 80; STALL-02).
+ * superfriendo-ports - installed-consumer cases for CPU-visible register and port behaviour (Phase 80; STALL-02).
  *
  *   superfriendo-ports <case>
  *
@@ -34,6 +34,8 @@
  *   vram_read_prefetch             after setting the VRAM address the first word is read twice, and a $2118 write
  *                                  does not refill the read buffer.
  *   vram_first_read_control        the first word read after setting the address is the addressed word.
+ *   upload_first_byte_at_once      a $00 first data byte sent as soon as the audio CPU echoes $CC is uploaded.
+ *   upload_first_byte_late_control the same upload with the byte sent after a delay.
  *
  * Exit: 0 the case passed (prints PORTS-OK <case>); 1 an assertion failed (prints PORTS-FAIL <case>
  * detail); 2 usage, an unknown case or a setup failure.
@@ -736,6 +738,71 @@ static int vram_first_read_case(const char *name) {
   return passed(name);
 }
 
+/* Loops until APU port $2140 + `port` reads `value`. */
+static void wait_port(guest *g, uint32_t port, uint32_t value) {
+  const uint8_t code[] = {
+      0xADu, (uint8_t)(0x40u + port), 0x21u, /* LDA $214n */
+      0xC9u, (uint8_t)value,                 /* CMP #value */
+      0xD0u, 0xF9u                           /* BNE -7 */
+  };
+  emit(g, code, sizeof code);
+}
+
+/* The documented upload of a six-byte audio program whose first byte is $00 (NOP), then its execution. The main CPU
+ * may write port 1 as soon as it sees the echo of $CC, so it writes the first data byte at once, or after a delay.
+ * The program writes $5A to port 2. WRAM $30-$32 record the header echo, the echo of index 0 and that reply. */
+static int upload_first_byte_case(const char *name, int late) {
+  static const uint8_t program[6] = {
+      0x00u,               /* NOP */
+      0x8Fu, 0x5Au, 0xF6u, /* MOV $F6,#$5A  ; reply on port 2 */
+      0x2Fu, 0xFEu         /* BRA self */
+  };
+  static const uint8_t delay[] = {
+      0xA2u, 0x00u, /* LDX #0 */
+      0xCAu,        /* DEX */
+      0xD0u, 0xFDu  /* BNE -3       ; 256 turns, far longer than the boot routine's header handling */
+  };
+  uint8_t w[PORTS_WRAM_BYTES];
+  uint32_t i;
+  guest_begin(&g_guest);
+  zero(&g_guest, 0x0030u);
+  zero(&g_guest, 0x0031u);
+  zero(&g_guest, 0x0032u);
+  wait_port(&g_guest, 0u, 0xAAu);          /* ready */
+  zero(&g_guest, 0x2142u);                 /* destination $0200 */
+  store(&g_guest, 0x2143u, 0x02u);
+  store(&g_guest, 0x2141u, 0x01u);         /* transfer */
+  store(&g_guest, 0x2140u, 0xCCu);
+  wait_port(&g_guest, 0u, 0xCCu);
+  if (late) emit(&g_guest, delay, sizeof delay);
+  for (i = 0u; i < sizeof program; i++) {
+    store(&g_guest, 0x2141u, program[i]); /* data */
+    store(&g_guest, 0x2140u, i);          /* index */
+    wait_port(&g_guest, 0u, i);
+    if (i == 0u) {
+      store(&g_guest, 0x0030u, 1u);
+      store(&g_guest, 0x0031u, 1u);
+    }
+  }
+  zero(&g_guest, 0x2142u);                 /* entry $0200 */
+  store(&g_guest, 0x2143u, 0x02u);
+  zero(&g_guest, 0x2141u);                 /* execute */
+  store(&g_guest, 0x2140u, sizeof program + 1u);
+  wait_port(&g_guest, 2u, 0x5Au);
+  store(&g_guest, 0x0032u, 1u);
+  guest_finish(&g_guest);
+  load_guest();
+  advance_to(8u);
+  read_low_wram(w);
+  unload_guest();
+  if (w[PORTS_DONE] != PORTS_DONE_MARK || w[0x30u] != 1u || w[0x31u] != 1u || w[0x32u] != 1u) {
+    printf("PORTS-FAIL %s first-byte-echo=%u program-reply=%u done=%02x, expected 1 1 5a\n", name,
+           (unsigned)(w[0x31u] == 1u), (unsigned)(w[0x32u] == 1u), (unsigned)w[PORTS_DONE]);
+    return 1;
+  }
+  return passed(name);
+}
+
 int main(int argc, char **argv) {
   const char *name;
   if (argc != 2) {
@@ -768,6 +835,8 @@ int main(int argc, char **argv) {
   if (strcmp(name, "wrio_no_fall_control") == 0) return wrio_no_fall_case(name);
   if (strcmp(name, "vram_read_prefetch") == 0) return vram_read_prefetch_case(name);
   if (strcmp(name, "vram_first_read_control") == 0) return vram_first_read_case(name);
+  if (strcmp(name, "upload_first_byte_at_once") == 0) return upload_first_byte_case(name, 0);
+  if (strcmp(name, "upload_first_byte_late_control") == 0) return upload_first_byte_case(name, 1);
   fprintf(stderr, "superfriendo-ports: unknown case %s\n", name);
   return 2;
 }
