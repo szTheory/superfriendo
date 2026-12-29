@@ -3,8 +3,8 @@
 This directory puts the Superfriendo core behind libfuturo's `lf_*` interface and builds it as
 `libfuturo-snes.mjs` and `libfuturo-snes.wasm`, to be tried on the owner's own machine with libfuturo's `fp run`.
 
-It is not distributed and not registered in any player. No compatibility, accuracy, timing or audio-fidelity claim
-is made for it.
+It is not distributed. It is registered only in an unreleased local build of a player.
+No compatibility, accuracy, timing or audio-fidelity claim is made for it.
 
 ## Build and run
 
