@@ -187,26 +187,46 @@ not an independent hardware match.
 
 ### Phase 3 interrupt integration (plan 03-08)
 
-The mapped candidate supports `$4200`, `$4207-$420A`, and `$4210-$4212`. V-time
-compares use candidate line 224; H-time compares use `HTIME * 4` master clocks.
-At a tied V-time compare with NMI enabled, both status flags become pending at
-the same modeled boundary and the existing CPU sampler gives NMI priority. A
-`$4210/$4211` read returns the sampled flag before acknowledging it; a pure peek
-does not settle the device or change its status. Enabling NMI after V-Blank has
-started does not synthesize a new edge in this candidate, whether the flag is
-still unread or has already been acknowledged. Repeating an enabled `$4200`
-write before V-Blank leaves the guest with one NMI entry. Repeated late-enable
-writes in each status state leave the pending or acknowledged state unchanged.
+The mapped candidate supports `$4200`, `$4207-$420A`, and `$4210-$4212`. `$4200`
+bit 4 enables the H timer IRQ and bit 5 the V timer IRQ (official development
+manual, NMITIMEN). V-time compares use candidate line 224; H-time compares use
+`HTIME * 4` master clocks. At a tied V-time compare with NMI enabled, both status
+flags become pending at the same modeled boundary and the existing CPU sampler
+gives NMI priority. A `$4210/$4211` read returns the sampled flag before
+acknowledging it; a pure peek does not settle the device or change its status.
+Repeating an enabled `$4200` write before V-Blank leaves the guest with one NMI
+entry.
 
-The cases `s0.interrupt-events`, `s0.interrupt-ties`, and `s0.status-peek` pin
-those rules, including access effects immediately before, at, and after event
-times. The generated original LoROM diagnostic reads `$4212`, enters its real
-NMI and IRQ vectors, reads each acknowledge register, and records handler
-counts plus NMI-before-IRQ order in WRAM. The installed runner asserts those
-report fields and rejects an altered event-order expectation. These checks
-establish consistency within this deterministic model; the line-224 choice,
-four-clock H compare step, tie priority, and late-enable behavior have no
-independent hardware trace here. They do not qualify SNES hardware accuracy.
+Four flag rules follow the documentation (Phase 80). They are model behaviour,
+not tested against hardware:
+
+- A `$4200` write that takes bit 7 from 0 to 1 while the RDNMI flag is set and no
+  edge is pending schedules one NMI at the write's completion clock (SNESdev
+  "MMIO registers" and fullsnes: the NMI follows bit 7 AND the flag). A rewrite
+  with bit 7 already set, or a write after the flag was read, adds no edge.
+- The RDNMI flag is cleared at the end of V-Blank (the wrap to line 0) as well as
+  by reading `$4210` (development manual, RDNMI). A latched edge is not retracted.
+- A `$4200` write leaving bits 4 and 5 both clear acknowledges the timer IRQ as a
+  `$4211` read does: the flag and the asserted line are cleared (development
+  manual, TIMEUP).
+- `$4210` drives the flag in bit 7 and CPU version 2 in bits 3-0; bits 6-4 stay
+  open bus (fullsnes and SNESdev).
+
+The first of these replaces the earlier candidate rule that late enable
+synthesizes no edge.
+
+The cases `s0.interrupt-events` and `s0.interrupt-ties` pin the tie order and one
+entry per source, and `s0.status-peek` pins the read-then-acknowledge order, the
+late-enable rule and access effects immediately before, at, and after event
+times. The installed consumer cases named `ports_*` pin the enable bits and the
+four flag rules through the public facade. The generated original LoROM
+diagnostic reads `$4212`, enters its real NMI and IRQ vectors, reads each
+acknowledge register, and records handler counts plus NMI-before-IRQ order in
+WRAM. The installed runner asserts those report fields and rejects an altered
+event-order expectation. These checks establish consistency within this
+deterministic model; the line-224 choice, four-clock H compare step, tie priority,
+and the four flag rules have no independent hardware trace here. They do not
+qualify SNES hardware accuracy.
 
 ### Phase 3 basic general DMA (plan 03-10)
 

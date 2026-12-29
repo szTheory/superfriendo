@@ -3671,7 +3671,7 @@ static void case_s0_interrupt_events(void) {
   CHECK((s->pend & (SUPERFRIENDO_PEND_NMI | SUPERFRIENDO_PEND_IRQ)) == 0u);
   nmi_status = superfriendo_core_bus_peek(s, 0x004210u);
   irq_status = superfriendo_core_bus_peek(s, 0x004211u);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(nmi_status) == 0x80u && (SUPERFRIENDO_BUS_BYTE(nmi_status) & 0x80u) == 0u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(nmi_status) == 0x8Fu && (SUPERFRIENDO_BUS_BYTE(nmi_status) & 0x80u) == 0u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(irq_status) == 0x80u && (SUPERFRIENDO_BUS_BYTE(irq_status) & 0x80u) == 0u);
   free(snes);
   free(image);
@@ -4098,6 +4098,7 @@ static void case_s0_status_peek(void) {
   superfriendo_core_sys *s = &snes->state;
   uint8_t *before = (uint8_t *)malloc(sizeof(*s));
   uint64_t event = s0_line_event_clock(s, 224u);
+  uint64_t late;
   uint32_t peek;
   uint32_t vblank_peek;
   uint32_t read;
@@ -4115,17 +4116,17 @@ static void case_s0_status_peek(void) {
   peek = superfriendo_core_bus_peek(s, 0x004210u);
   vblank_peek = superfriendo_core_bus_peek(s, 0x004212u);
   CHECK(memcmp(before, s, sizeof(*s)) == 0);
-  if (SUPERFRIENDO_BUS_DRIVEN(peek) != 0x80u || (SUPERFRIENDO_BUS_BYTE(peek) & 0x80u) != 0u)
-    case_failf("pre-event NMI peek expected driven=80 flag=0, got pack=%08x", (unsigned)peek);
+  if (SUPERFRIENDO_BUS_DRIVEN(peek) != 0x8Fu || (SUPERFRIENDO_BUS_BYTE(peek) & 0x80u) != 0u)
+    case_failf("pre-event NMI peek expected driven=8f flag=0, got pack=%08x", (unsigned)peek);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0xC1u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0u);
   read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
   CHECK(s->clock == event && s->snes_vblank == 1u);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && SUPERFRIENDO_BUS_BYTE(read) == 0xB5u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x8Fu && SUPERFRIENDO_BUS_BYTE(read) == 0xB2u);
   after = superfriendo_core_bus_peek(s, 0x004210u);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(after) == 0x80u && (SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(after) == 0x8Fu && (SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
   vblank_peek = superfriendo_core_bus_peek(s, 0x004212u);
   CHECK(SUPERFRIENDO_BUS_DRIVEN(vblank_peek) == 0xC1u && (SUPERFRIENDO_BUS_BYTE(vblank_peek) & 0x81u) == 0x80u);
-  CHECK(s->latch_cpu == 0xB5u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
+  CHECK(s->latch_cpu == 0xB2u && s->latch_ppu1 == 0xA5u && s->latch_ppu2 == 0x5Au && s->latch_cpuint == 0xC3u);
   CHECK(s->nmi_edge_at == event); /* reading status clears the flag, not an already latched NMI edge */
   superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
   CHECK(s->nmi_edge_at == event);
@@ -4135,7 +4136,7 @@ static void case_s0_status_peek(void) {
   free(snes);
   free(image);
 
-  /* Late enable with V-Blank status still unread leaves status pending but creates no edge. */
+  /* Late enable with V-Blank status still unread: bit 7 going 0 to 1 is one NMI edge at the write's completion. */
   snes = s0_new_program(seed, 0xDBu, 0u, 0u, &image);
   s = &snes->state;
   event = s0_line_event_clock(s, 224u);
@@ -4143,12 +4144,13 @@ static void case_s0_status_peek(void) {
   CHECK(superfriendo_core_sys_run(s, event) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == ~(uint64_t)0u);
   superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
-  CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == ~(uint64_t)0u);
+  late = s->clock;
+  CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == late);
   superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
-  CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == ~(uint64_t)0u);
+  CHECK(s->snes_nmi_status == 1u && s->nmi_edge_at == late); /* one edge: bit 7 did not transition again */
   read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
   CHECK((SUPERFRIENDO_BUS_BYTE(read) & 0x80u) != 0u && s->snes_nmi_status == 0u);
-  CHECK(s->nmi_edge_at == ~(uint64_t)0u);
+  CHECK(s->nmi_edge_at == late);
   free(snes);
   free(image);
 
@@ -4159,9 +4161,9 @@ static void case_s0_status_peek(void) {
   s->halt = SUPERFRIENDO_HALT_STP;
   CHECK(superfriendo_core_sys_run(s, event - 7u) == SUPERFRIENDO_RUN_TARGET);
   read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
-  CHECK(s->clock == event - 1u && SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) == 0u);
+  CHECK(s->clock == event - 1u && SUPERFRIENDO_BUS_DRIVEN(read) == 0x8Fu && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) == 0u);
   read = rd(s, 0x004210u, SUPERFRIENDO_PIN_VDA);
-  CHECK(s->clock == event + 5u && SUPERFRIENDO_BUS_DRIVEN(read) == 0x80u && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) != 0u);
+  CHECK(s->clock == event + 5u && SUPERFRIENDO_BUS_DRIVEN(read) == 0x8Fu && (SUPERFRIENDO_BUS_BYTE(read) & 0x80u) != 0u);
   after = superfriendo_core_bus_peek(s, 0x004210u);
   CHECK((SUPERFRIENDO_BUS_BYTE(after) & 0x80u) == 0u);
   superfriendo_core_bus_write(s, 0x004200u, 0x80u, SUPERFRIENDO_PIN_VDA | SUPERFRIENDO_PIN_WR);
@@ -4378,6 +4380,7 @@ static void case_s0_dma_stall(void) {
     uint64_t held_pc;
     uint64_t input_at;
     uint32_t attempts = 0u;
+    uint32_t held_outside_vblank = 0u;
     CHECK(superfriendo_core_sys_run(interrupts, vblank - 10000u) == SUPERFRIENDO_RUN_TARGET);
     CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->snes_nmitimen == 0xA0u);
     held_pc = interrupts->pc;
@@ -4396,11 +4399,14 @@ static void case_s0_dma_stall(void) {
         CHECK(interrupts->clock >= input_at && interrupts->snes_input_applied == 1u &&
               interrupts->snes_pad_buttons == 0x0321u);
         CHECK(interrupts->halt == SUPERFRIENDO_HALT_WAI && interrupts->pc == held_pc);
-        CHECK(interrupts->snes_nmi_status == 1u && interrupts->snes_irq_status == 1u);
+        /* Nothing reads $4210 while DMA holds the CPU: the RDNMI flag follows V-Blank, TIMEUP stays set. */
+        CHECK(interrupts->snes_nmi_status == interrupts->snes_vblank && interrupts->snes_irq_status == 1u);
         CHECK(interrupts->nmi_edge_at == vblank && interrupts->irq_assert_at == vblank);
         CHECK((interrupts->pend & (SUPERFRIENDO_PEND_NMI | SUPERFRIENDO_PEND_IRQ)) == 0u);
+        held_outside_vblank += 1u - interrupts->snes_vblank;
       }
     }
+    CHECK(held_outside_vblank != 0u); /* at least one held sample is past V-Blank, where the flag must be clear */
     CHECK(interrupts->snes_dma_bytes_total == 65536u && interrupts->snes_dma_last_end > vblank);
     CHECK(interrupts->snes_input_applied == 1u && interrupts->snes_pad_buttons == 0x0321u);
     CHECK(superfriendo_core_sys_run(interrupts, interrupts->clock + 2000u) == SUPERFRIENDO_RUN_TARGET);
@@ -4753,6 +4759,11 @@ static void case_s0_frame_duration(void) {
   uint32_t audio_at;
   CHECK(state != NULL && first > 1000u);
   s->halt = SUPERFRIENDO_HALT_STP;
+  /* Still inside V-Blank: the unread RDNMI flag is serialized set. */
+  CHECK(superfriendo_core_sys_run(s, first - 1000u) == SUPERFRIENDO_RUN_TARGET);
+  CHECK(superfriendo_core_sys_write_state(s, state, SUPERFRIENDO_SNES_STATE_BYTES) == SUPERFRIENDO_SNES_STATE_BYTES);
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 12u) == 1u); /* V-Blank */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 40u) == 1u); /* unacknowledged RDNMI flag */
   CHECK(superfriendo_core_sys_run(s, first + 100u) == SUPERFRIENDO_RUN_TARGET);
   CHECK(s->clock == first && s->snes_frame_id == 1u && s->snes_frame_time == first);
   CHECK(s->snes_frame_clock == first && s->snes_pending_frame == 1u);
@@ -4766,7 +4777,7 @@ static void case_s0_frame_duration(void) {
   CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 28u) == 0u); /* NMITIMEN */
   CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 32u) == 0u); /* HTIME */
   CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 36u) == 0u); /* VTIME */
-  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 40u) == 1u); /* unacknowledged V-Blank status */
+  CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 40u) == 0u); /* RDNMI flag cleared at the end of V-Blank */
   CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 44u) == 0u); /* IRQ status */
   CHECK(s0_state_u32(state, SUPERFRIENDO_SYS_STATE_BYTES + 48u) == 0u); /* no pending ack */
   CHECK(s0_state_u64(state, SUPERFRIENDO_SYS_STATE_BYTES + 52u) == first); /* event cursor */

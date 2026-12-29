@@ -2580,7 +2580,21 @@ static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data,
       uint32_t offset = reg & 15u;
       if (offset < SUPERFRIENDO_SNES_DMA_REGS) s->snes_dma_regs[channel][offset] = data & 0xFFu;
     }
-    else if (reg == 0x4200u) s->snes_nmitimen = data & 0xB1u;
+    else if (reg == 0x4200u) {
+      uint32_t before = s->snes_nmitimen;
+      s->snes_nmitimen = data & 0xB1u;
+      /* TIMEUP: leaving V-EN and H-EN both clear resets the timer flag (development manual), and the asserted line
+       * drops as it does for a $4211 read. */
+      if ((s->snes_nmitimen & 0x30u) == 0u) {
+        s->snes_irq_status = 0u;
+        s->irq_assert_at = ~(uint64_t)0u;
+      }
+      /* NMI follows $4200 bit 7 AND the RDNMI flag, so enabling it while the flag is unread is an edge at this
+       * write's completion clock (SNESdev MMIO registers, fullsnes). */
+      if ((before & 0x80u) == 0u && (s->snes_nmitimen & 0x80u) != 0u && s->snes_nmi_status != 0u &&
+          s->nmi_edge_at == ~(uint64_t)0u)
+        superfriendo_core_sched_nmi(s, start + (uint64_t)cost);
+    }
     else if (reg == 0x4207u) s->snes_h_timer = (s->snes_h_timer & 0x100u) | data;
     else if (reg == 0x4208u) s->snes_h_timer = (s->snes_h_timer & 0xFFu) | ((data & 1u) << 8);
     else if (reg == 0x4209u) s->snes_v_timer = (s->snes_v_timer & 0x100u) | data;
@@ -2734,6 +2748,7 @@ static void snes_settle_events(superfriendo_core_sys *s, uint64_t t) {
         s->snes_audio_frame_samples = s->snes_audio_samples_total - s->snes_audio_frame_origin_total;
         s->snes_audio_frame_origin_total = s->snes_audio_samples_total;
         s->snes_vblank = 0u;
+        s->snes_nmi_status = 0u; /* RDNMI: the flag is written 0 at the end of V-Blank (development manual) */
         s->snes_frame_id += 1u;
         s->snes_frame_time = event_clock - s->snes_last_frame_clock;
         s->snes_last_frame_clock = event_clock;
@@ -2842,7 +2857,8 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
     return bit | 0x0100u;
   }
   if (row == 5u) {
-    if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 0x8000u;
+    /* $4210: RDNMI flag in bit 7, CPU version 2 in bits 3-0 (fullsnes, SNESdev); bits 6-4 stay open bus. */
+    if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 2u | 0x8F00u;
     if (reg == 0x4211u) return ((s->snes_irq_status & 1u) << 7) | 0x8000u;
     if (reg == 0x4212u) { /* $4212: H/V blank flags and auto-joypad busy (plan 61-03; BEAM-04) */
       /* H-blank is the stated line-granular model rule: the last 340 master clocks of the 1364-clock line
