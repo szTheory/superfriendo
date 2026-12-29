@@ -2605,6 +2605,7 @@ static void snes_write(superfriendo_core_sys *s, uint32_t addr24, uint32_t data,
     else if (reg == 0x4203u) {
       /* D6-02: the product is available at the write; the hardware latency is not modelled. */
       s->snes_rdmpy = (s->snes_wrmpya * (data & 0xFFu)) & 0xFFFFu;
+      s->snes_rddiv = data & 0xFFu; /* a multiply also leaves the multiplier in RDDIVL and 0 in RDDIVH (fullsnes) */
     } else if (reg == 0x4204u) s->snes_wrdiv = (s->snes_wrdiv & 0xFF00u) | (data & 0xFFu);
     else if (reg == 0x4205u) s->snes_wrdiv = (s->snes_wrdiv & 0x00FFu) | ((data & 0xFFu) << 8);
     else if (reg == 0x4206u) {
@@ -2856,6 +2857,9 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
     else bit = 1u; /* SD16 reports the attached pad; later unused reads idle high in this model */
     return bit | 0x0100u;
   }
+  /* JOYSER1: bits 4-2 read 1 (SNESdev MMIO registers, anomie) and bits 1-0 read 0 with no pad on the second port;
+   * bits 7-5 stay open bus. */
+  if (row == 4u && reg == 0x4017u) return 0x1Cu | 0x1F00u;
   if (row == 5u) {
     /* $4210: RDNMI flag in bit 7, CPU version 2 in bits 3-0 (fullsnes, SNESdev); bits 6-4 stay open bus. */
     if (reg == 0x4210u) return ((s->snes_nmi_status & 1u) << 7) | 2u | 0x8F00u;
@@ -2874,6 +2878,12 @@ static uint32_t snes_device_word(const superfriendo_core_sys *s, uint32_t addr24
     if (reg == 0x4217u) return ((s->snes_rdmpy >> 8) & 0xFFu) | 0xFF00u;
     if (reg == 0x4218u) return (s->snes_auto_published & 0xFFu) | 0xFF00u;
     if (reg == 0x4219u) return ((s->snes_auto_published >> 8) & 0xFFu) | 0xFF00u;
+    /* $421A-$421F: joypads 2-4 auto-read; nothing is connected, so every bit reads 0 (SNESdev Controller reading). */
+    if (reg >= 0x421Au && reg <= 0x421Fu) return 0xFF00u;
+    /* $43x0-$43xA read back (SNESdev DMA registers, fullsnes). The channel and offset masks bound the index; the
+     * other offsets stay open bus. */
+    if (reg >= 0x4300u && reg <= 0x437Fu && (reg & 15u) < SUPERFRIENDO_SNES_DMA_REGS)
+      return (s->snes_dma_regs[(reg >> 4) & 7u][reg & 15u] & 0xFFu) | 0xFF00u;
   }
   return 0u;
 }

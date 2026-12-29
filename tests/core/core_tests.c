@@ -3720,7 +3720,8 @@ static void case_s0_pad_manual(void) {
   read = rd(s, 0x004016u, SUPERFRIENDO_PIN_VDA);
   CHECK((SUPERFRIENDO_BUS_DRIVEN(read) & 1u) != 0u && (SUPERFRIENDO_BUS_BYTE(read) & 1u) == 1u && s->snes_manual_index == 17u);
   read = rd(s, 0x004017u, SUPERFRIENDO_PIN_VDA);
-  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0u); /* second physical port has no attached device */
+  /* $4017: bits 4-2 read 1, and the second port has no attached device, so bits 1-0 read 0; bits 7-5 are undriven. */
+  CHECK(SUPERFRIENDO_BUS_DRIVEN(read) == 0x1Fu && (SUPERFRIENDO_BUS_BYTE(read) & 0x1Fu) == 0x1Cu);
   free(snes);
   free(image);
 }
