@@ -34,6 +34,10 @@ enum {
   STATE_BYTES = STATE_HEADER + SUPERFRIENDO_S0_SNAPSHOT_BYTES
 };
 
+/* The adapter's read-only exports: the 32 kHz S16LE stereo bytes of the last completed advance. */
+const uint8_t *superfriendo_web_native_audio(void);
+uint32_t superfriendo_web_native_audio_frames(void);
+
 /* ---------------------------------------------------------------- the test doubles */
 static struct {
   int armed;                   /* the advance fails with BAD_STATE and read_fault reports fault_code */
@@ -347,6 +351,56 @@ static void case_advance(void) {
   request = frame_request();
   CHECK(advance(instance, &request, &result) == LF_OK);
   CHECK(result.cumulative_units == 5u);
+  destroy(&instance);
+  passed();
+}
+
+/* The reference 32000 -> 48000 Hz resampler, written apart from the adapter's: no carried position. Output pair n lies
+   at input time (2n - 3) / 3, with silence before the first input, and is linear between its neighbours, truncating
+   toward zero. After K input pairs there are ceil(3K / 2) output pairs. The input is the adapter's own staged bytes,
+   which web/check.mjs compares with the native core; this case checks what the adapter makes of them, per channel. */
+static void case_stereo(void) {
+  enum { FRAMES = 8, MAX_PAIRS = FRAMES * 1024 };
+  static int16_t history[MAX_PAIRS][2];
+  lf_instance *instance;
+  lf_run_request request;
+  lf_run_result result;
+  size_t pairs = 0u;
+  size_t n = 0u;
+  int differs = 0;
+  uint32_t frame;
+  begin("stereo");
+  instance = loaded("diag-s0-tone.sfc");
+  for (frame = 0u; frame < FRAMES; frame++) {
+    const uint8_t *in;
+    uint32_t staged;
+    uint32_t k;
+    size_t at;
+    request = frame_request();
+    CHECK(advance(instance, &request, &result) == LF_OK);
+    in = superfriendo_web_native_audio();
+    staged = superfriendo_web_native_audio_frames();
+    CHECK(in != NULL && staged > 0u && pairs + staged <= MAX_PAIRS);
+    for (k = 0u; k < staged; k++, pairs++) {
+      history[pairs][0] = (int16_t)(in[4u * k] | in[4u * k + 1u] << 8);
+      history[pairs][1] = (int16_t)(in[4u * k + 2u] | in[4u * k + 3u] << 8);
+      differs |= history[pairs][0] != history[pairs][1];
+    }
+    for (at = 0u; n < (3u * pairs + 1u) / 2u; n++, at += 2u) {
+      const long thirds = 2L * (long)n - 3L;
+      const long i = thirds < 0L ? -1L : thirds / 3L;
+      const long rest = thirds - 3L * i;
+      int c;
+      CHECK(at + 1u < result.audio_produced_samples);
+      for (c = 0; c < 2; c++) {
+        const long low = i < 0L ? 0L : history[i][c];
+        const long high = history[i + 1L][c];
+        CHECK(g_audio[at + (size_t)c] == low + (high - low) * rest / 3L);
+      }
+    }
+    CHECK(at == result.audio_produced_samples);
+  }
+  CHECK(differs); /* a mono source would show neither a dropped nor a swapped channel */
   destroy(&instance);
   passed();
 }
@@ -743,6 +797,7 @@ int main(int argc, char **argv) {
   case_copier();
   case_set_input();
   case_advance();
+  case_stereo();
   case_fault();
   case_fault_control();
   case_media_absent();
