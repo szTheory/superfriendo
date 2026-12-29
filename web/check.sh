@@ -122,8 +122,8 @@ make_images() {
 }
 
 # ---------------------------------------------------------------- the adapter contract test, native
-# The three core units and web/test_adapter.c as they are; web/adapter.c with the two facade calls the test
-# intercepts renamed (that unit only).
+# The three core units and web/test_adapter.c as they are; web/adapter.c with the calls the test intercepts renamed
+# (that unit only): two facade calls and the three allocator calls.
 run_native() {
   local out=$WORK/native source
   local cc=(clang -std=c17 -fwrapv -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -134,7 +134,9 @@ run_native() {
       { show "$out/compile.log"; fail "web.native-compile: $source"; }
   done
   "${cc[@]}" -Dsuperfriendo_advance=superfriendo_web_test_advance \
-    -Dsuperfriendo_read_fault=superfriendo_web_test_read_fault -c "$ROOT/web/adapter.c" -o "$out/adapter.o" \
+    -Dsuperfriendo_read_fault=superfriendo_web_test_read_fault -Dcalloc=superfriendo_web_test_calloc \
+    -Daligned_alloc=superfriendo_web_test_aligned_alloc -Dfree=superfriendo_web_test_free \
+    -c "$ROOT/web/adapter.c" -o "$out/adapter.o" \
     > "$out/compile.log" 2>&1 || { show "$out/compile.log"; fail "web.native-compile: web/adapter.c"; }
   "${cc[@]}" "$out"/*.o -o "$out/test_adapter" > "$out/compile.log" 2>&1 ||
     { show "$out/compile.log"; fail web.native-link; }

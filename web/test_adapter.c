@@ -7,7 +7,9 @@
  * deliberately wrong profile value and therefore must exit non-zero.
  *
  * web/adapter.c is compiled for this test with superfriendo_advance and superfriendo_read_fault renamed to the test
- * doubles below. No guest content can raise a core fault, so this seam is what proves the fault mapping.
+ * doubles below. No guest content can raise a core fault, so this seam is what proves the fault mapping. calloc,
+ * aligned_alloc and free are renamed the same way, so that an allocation can be made to fail and what is still held can
+ * be counted.
  */
 #include <libfuturo/libfuturo.h>
 #include <superfriendo/superfriendo.h>
@@ -61,6 +63,37 @@ superfriendo_status superfriendo_web_test_read_fault(const superfriendo_machine 
     return SUPERFRIENDO_OK;
   }
   return superfriendo_read_fault(m, out);
+}
+
+static struct {
+  unsigned long fail_in; /* the fail_in-th next allocation of the adapter returns NULL; 0 means none */
+  unsigned long live;    /* allocations the adapter has not freed */
+} g_alloc;
+
+void *superfriendo_web_test_calloc(size_t count, size_t size);
+void *superfriendo_web_test_aligned_alloc(size_t alignment, size_t size);
+void superfriendo_web_test_free(void *ptr);
+
+static void *counted(void *ptr) {
+  if (ptr != NULL) g_alloc.live++;
+  return ptr;
+}
+
+static int allocation_fails(void) {
+  return g_alloc.fail_in != 0u && --g_alloc.fail_in == 0u;
+}
+
+void *superfriendo_web_test_calloc(size_t count, size_t size) {
+  return allocation_fails() ? NULL : counted(calloc(count, size));
+}
+
+void *superfriendo_web_test_aligned_alloc(size_t alignment, size_t size) {
+  return allocation_fails() ? NULL : counted(aligned_alloc(alignment, size));
+}
+
+void superfriendo_web_test_free(void *ptr) {
+  if (ptr != NULL) g_alloc.live--;
+  free(ptr);
 }
 
 /* ---------------------------------------------------------------- reporting */
@@ -271,6 +304,44 @@ static void case_load(void) {
   passed();
 }
 
+/* Every allocation of a create and of a load is made to fail in turn: the status is LF_RESOURCE_EXHAUSTED, nothing
+   of the failed call is kept, and the instance stays unloaded and usable. */
+static void case_alloc_failure(void) {
+  /* One image with save states and one with a battery: they take different allocations. */
+  static const char *const images[] = {"diag-s0-pass.sfc", "diag-sram-pass.sfc"};
+  const unsigned long held = g_alloc.live;
+  lf_instance *instance = NULL;
+  size_t k;
+  begin("alloc-failure");
+  g_alloc.fail_in = 1u;
+  CHECK(lf_create(PROFILE, NULL, &instance) == LF_RESOURCE_EXHAUSTED && instance == NULL);
+  CHECK(g_alloc.live == held);
+  for (k = 0u; k < sizeof(images) / sizeof(images[0]); k++) {
+    size_t size = 0u;
+    uint8_t *bytes = read_image(images[k], &size);
+    unsigned long nth;
+    instance = create();
+    for (nth = 1u;; nth++) {
+      lf_run_request request = frame_request();
+      lf_run_result result;
+      lf_status status;
+      g_alloc.fail_in = nth;
+      status = load_bytes(instance, bytes, size, NULL);
+      if (status == LF_OK) break;
+      CHECK(status == LF_RESOURCE_EXHAUSTED);
+      CHECK(g_alloc.live == held + 1u); /* the instance alone */
+      CHECK(advance(instance, &request, &result) == LF_INVALID_ARGUMENT);
+    }
+    g_alloc.fail_in = 0u;
+    CHECK(nth > 3u); /* at least a machine, its content copy and one more were failed */
+    run_frames(instance, 1u);
+    destroy(&instance);
+    CHECK(g_alloc.live == held);
+    free(bytes);
+  }
+  passed();
+}
+
 static void case_copier(void) {
   begin("copier");
   CHECK(load_image("big-4m.sfc") == LF_OK);
@@ -346,6 +417,15 @@ static void case_advance(void) {
   request.audio_data = NULL;
   CHECK(advance(instance, &request, &result) == LF_INVALID_ARGUMENT);
   CHECK(result.stop_reason == LF_STOP_REJECTED);
+  CHECK(g_double.advance_calls == calls);
+  CHECK(untouched());
+  /* A zero-work advance is accepted, makes no progress, does not reach the core and writes nothing. */
+  request = frame_request();
+  request.work_units = 0u;
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  CHECK(result.stop_reason == LF_STOP_BUDGET_REACHED);
+  CHECK(result.requested_units == 0u && result.actual_units == 0u && result.cumulative_units == 4u);
+  CHECK(result.video_valid == 0u && result.audio_valid == 0u);
   CHECK(g_double.advance_calls == calls);
   CHECK(untouched());
   request = frame_request();
@@ -428,6 +508,9 @@ static void case_fault(void) {
   calls = g_double.advance_calls;
   CHECK(advance(instance, &request, &result) == LF_OK);
   CHECK(result.stop_reason == LF_STOP_CORE_HALTED && result.cumulative_units == 1u);
+  request.work_units = 0u;
+  CHECK(advance(instance, &request, &result) == LF_OK);
+  CHECK(result.stop_reason == LF_STOP_CORE_HALTED);
   CHECK(g_double.advance_calls == calls);
   CHECK(lf_get_snapshot_size(instance, &size) == LF_UNSUPPORTED);
   CHECK(lf_capture_snapshot(instance, &byte, 1u) == LF_UNSUPPORTED);
@@ -995,6 +1078,7 @@ int main(int argc, char **argv) {
   case_profile(control);
   case_create_destroy();
   case_load();
+  case_alloc_failure();
   case_copier();
   case_set_input();
   case_advance();
