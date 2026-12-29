@@ -55,6 +55,8 @@ They are not part of the required checks and no CI job runs them.
   bridge mixes it to mono, `(left + right) / 2`, before the host receives it. A save state keeps the resampler's
   position and previous samples.
 - One advance is one frame, at 236250000/3931048 frames per second.
+- One advance returns at most 3072 samples, counting left and right separately (1536 stereo frames); an audio buffer
+  with less room is refused.
 
 ## Input
 
