@@ -25,6 +25,12 @@
  *   pad1_report_control            $4218/$4219 and $4016 report the pad 1 input.
  *   muldiv_divide_control          quotient and remainder of a division.
  *   dma_run_control                a channel 0 transfer started by $420B delivers its bytes to WRAM.
+ *   wrio_readback                  $4213 reads $FF at power-on, then the value written to $4201.
+ *   wrio_latch_on_fall             $4201 bit 7 going 1 to 0 latches the V counter.
+ *   wrio_gates_slhv                with $4201 bit 7 clear a $2137 read does not latch.
+ *   slhv_every_read_latches        a second $2137 read with no $213F between latches again.
+ *   slhv_first_read_control        a $2137 read latches the current V.
+ *   wrio_no_fall_control           $4201 writes that keep or raise bit 7 do not latch.
  *
  * Exit: 0 the case passed (prints PORTS-OK <case>); 1 an assertion failed (prints PORTS-FAIL <case>
  * detail); 2 usage, an unknown case or a setup failure.
@@ -545,6 +551,136 @@ static int dma_run_case(const char *name) {
   return passed(name);
 }
 
+/* ---- $4201/$4213 and the H/V latch ---- */
+
+/* Waits for the V-timer IRQ of `line`, so the code that follows runs on that line, then disables the IRQ again. */
+static void wait_line(guest *g, uint32_t line) {
+  static const uint8_t wait[] = {
+      0x58u,               /* CLI */
+      0xADu, 0x10u, 0x00u, /* LDA $0010    ; IRQ count */
+      0xF0u, 0xFBu,        /* BEQ -5 */
+      0x78u                /* SEI */
+  };
+  store(g, 0x4209u, line); /* VTIME low */
+  zero(g, 0x420Au);        /* VTIME high */
+  zero(g, PORTS_IRQ_COUNT);
+  store(g, 0x4200u, 0x20u); /* V-timer IRQ only */
+  emit(g, wait, sizeof wait);
+  zero(g, 0x4200u);
+}
+
+/* $4213 reads the $4201 latch: nothing outside the console drives the port in this model. */
+static int wrio_readback_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  copy(&g_guest, 0x4213u, 0x30u);
+  store(&g_guest, 0x4201u, 0x5Au);
+  copy(&g_guest, 0x4213u, 0x31u);
+  store(&g_guest, 0x4201u, 0xA5u);
+  copy(&g_guest, 0x4213u, 0x32u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (w[0x30u] != 0xFFu || w[0x31u] != 0x5Au || w[0x32u] != 0xA5u) {
+    printf("PORTS-FAIL %s $4213=%02x %02x %02x, expected ff 5a a5\n", name, (unsigned)w[0x30u], (unsigned)w[0x31u],
+           (unsigned)w[0x32u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* $213D's first read is the low byte of the latched V; $213F bit 6 is the counter-latch flag. */
+static int latched_v_case(const char *name, const uint8_t *latch, size_t n, uint32_t line) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  wait_line(&g_guest, 100u);
+  emit(&g_guest, latch, n);
+  copy(&g_guest, 0x213Du, 0x30u);
+  copy(&g_guest, 0x213Fu, 0x31u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (w[0x30u] != line || (w[0x31u] & 0x40u) == 0u) {
+    printf("PORTS-FAIL %s $213D=%02x $213F=%02x, expected V=%02x with bit 6 set\n", name, (unsigned)w[0x30u],
+           (unsigned)w[0x31u], (unsigned)line);
+    return 1;
+  }
+  return passed(name);
+}
+
+static int wrio_latch_on_fall_case(const char *name) {
+  static const uint8_t fall[] = {
+      0xA9u, 0x7Fu,       /* LDA #$7F */
+      0x8Du, 0x01u, 0x42u /* STA $4201    ; bit 7 goes 1 to 0 */
+  };
+  return latched_v_case(name, fall, sizeof fall, 100u);
+}
+
+static int slhv_first_read_case(const char *name) {
+  static const uint8_t read[] = {
+      0xADu, 0x37u, 0x21u /* LDA $2137 */
+  };
+  return latched_v_case(name, read, sizeof read, 100u);
+}
+
+/* Reads $2137 on line 100 and again on line 150, with no $213F read in between. */
+static int slhv_every_read_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  wait_line(&g_guest, 100u);
+  copy(&g_guest, 0x2137u, 0x3Eu);
+  wait_line(&g_guest, 150u);
+  copy(&g_guest, 0x2137u, 0x3Eu);
+  copy(&g_guest, 0x213Du, 0x30u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if (w[0x30u] != 150u) {
+    printf("PORTS-FAIL %s $213D=%02x, expected the second latch V=96\n", name, (unsigned)w[0x30u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* The fall to $7F latches by itself, so $213F is read first to clear the flag. Raising bit 7 again opens the gate. */
+static int wrio_gates_slhv_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  store(&g_guest, 0x4201u, 0x7Fu);
+  copy(&g_guest, 0x213Fu, 0x3Eu);
+  copy(&g_guest, 0x2137u, 0x3Eu);
+  copy(&g_guest, 0x213Fu, 0x30u);
+  store(&g_guest, 0x4201u, 0xFFu);
+  copy(&g_guest, 0x2137u, 0x3Eu);
+  copy(&g_guest, 0x213Fu, 0x31u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x40u) != 0u || (w[0x31u] & 0x40u) == 0u) {
+    printf("PORTS-FAIL %s $213F after $2137 with bit 7 clear/set=%02x/%02x, expected bit 6 clear then set\n", name,
+           (unsigned)w[0x30u], (unsigned)w[0x31u]);
+    return 1;
+  }
+  return passed(name);
+}
+
+/* Writes that keep bit 7 set latch nothing; neither does raising it after a fall whose flag was cleared. */
+static int wrio_no_fall_case(const char *name) {
+  uint8_t w[PORTS_WRAM_BYTES];
+  guest_begin(&g_guest);
+  store(&g_guest, 0x4201u, 0x80u);
+  store(&g_guest, 0x4201u, 0xFFu);
+  copy(&g_guest, 0x213Fu, 0x30u);
+  store(&g_guest, 0x4201u, 0x7Fu);
+  copy(&g_guest, 0x213Fu, 0x3Eu);
+  store(&g_guest, 0x4201u, 0xFFu);
+  copy(&g_guest, 0x213Fu, 0x31u);
+  guest_finish(&g_guest);
+  if (!run_to_done(name, w)) return 1;
+  if ((w[0x30u] & 0x40u) != 0u || (w[0x31u] & 0x40u) != 0u) {
+    printf("PORTS-FAIL %s $213F=%02x/%02x, expected bit 6 clear both times\n", name, (unsigned)w[0x30u],
+           (unsigned)w[0x31u]);
+    return 1;
+  }
+  return passed(name);
+}
+
 int main(int argc, char **argv) {
   const char *name;
   if (argc != 2) {
@@ -569,6 +705,12 @@ int main(int argc, char **argv) {
   if (strcmp(name, "pad1_report_control") == 0) return pad1_report_case(name);
   if (strcmp(name, "muldiv_divide_control") == 0) return muldiv_divide_case(name);
   if (strcmp(name, "dma_run_control") == 0) return dma_run_case(name);
+  if (strcmp(name, "wrio_readback") == 0) return wrio_readback_case(name);
+  if (strcmp(name, "wrio_latch_on_fall") == 0) return wrio_latch_on_fall_case(name);
+  if (strcmp(name, "wrio_gates_slhv") == 0) return wrio_gates_slhv_case(name);
+  if (strcmp(name, "slhv_every_read_latches") == 0) return slhv_every_read_case(name);
+  if (strcmp(name, "slhv_first_read_control") == 0) return slhv_first_read_case(name);
+  if (strcmp(name, "wrio_no_fall_control") == 0) return wrio_no_fall_case(name);
   fprintf(stderr, "superfriendo-ports: unknown case %s\n", name);
   return 2;
 }
