@@ -347,7 +347,7 @@ ok bash32-web
 readme_missing() {
   local want gaps
   for want in superfriendo-snes-ntsc-v1 superfriendo-snes-default superfriendo-snes-sram-v1 236250000/3931048 \
-    4194816 48000 256x224 'B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R' 'may not load' "$PIN"; do
+    4194816 48000 256x224 '3072 samples' 'B,Y,Select,Start,Up,Down,Left,Right,A,X,L,R' 'may not load' "$PIN"; do
     grep -qF -e "$want" "$1" || { echo "$want"; return; }
   done
   gaps=$(awk '/^## / { on = ($0 == "## Known gaps") } on' "$1")
