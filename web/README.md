@@ -71,8 +71,8 @@ refused.
 - A save state is 528508 bytes and exists only for cartridges without battery SRAM.
 - A restore is refused, and changes nothing, for a state the adapter could not run, such as one with input queued for
   the future. A state's checksum can be forged, so the adapter restores into a second, private machine first, runs
-  one frame there, and refuses a clock, frame count or applied-input count above 2^61. A state that would fail only
-  after that frame halts the core like any fault. Content with save states is therefore held twice in memory.
+  one frame there, and refuses a clock, frame count or applied-input count above 2^61. That is all it checks: a forged
+  state can still fail after that frame. Content with save states is therefore held twice in memory.
 
 ## Status mapping
 
