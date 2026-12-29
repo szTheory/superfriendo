@@ -721,6 +721,25 @@ static uint32_t fz_unmodelled(uint32_t mode) {
   return (mode == 0x22u || mode == 0x23u || mode == 0x2Au || mode == 0x32u || mode == 0x33u || mode == 0x3Au) ? 1u : 0u;
 }
 
+/* A chip cartridge header (D-81-01), written from the documented rule and not from the core: a chip map mode, a chipset
+ * byte of that mode's family with a low nibble of 3 or more, a ROM size code of at most 12, a reset vector at or above
+ * 0x8000 and a consistent pair whose checksum is neither 0x0000 nor 0xFFFF. */
+static uint32_t fz_chip_header(const uint8_t *c, uint32_t n, uint32_t off) {
+  static const uint8_t k_chip[6][2] = {{0x22u, 0x4u}, {0x32u, 0x4u}, {0x23u, 0x3u}, {0x33u, 0x3u}, {0x2Au, 0xFu}, {0x3Au, 0xFu}};
+  uint32_t i;
+  uint32_t checksum;
+  if (n < 0x40u || off > n - 0x40u) return 0u;
+  for (i = 0u; i < 6u; i++) {
+    if (c[off + 0x15u] != k_chip[i][0]) continue;
+    if ((uint32_t)(c[off + 0x16u] >> 4) != k_chip[i][1] || (c[off + 0x16u] & 0x0Fu) < 3u) return 0u;
+    if (c[off + 0x17u] > 12u || fz_word(c, off + 0x3Cu) < 0x8000u) return 0u;
+    checksum = fz_word(c, off + 0x1Eu);
+    if (checksum == 0u || checksum == 0xFFFFu) return 0u;
+    return fz_word(c, off + 0x1Cu) == (checksum ^ 0xFFFFu) ? 1u : 0u;
+  }
+  return 0u;
+}
+
 /* +1 for a readable reset vector at or above 0x8000, +1 for a plausible opcode at the mapped target; 0..2. */
 static uint32_t fz_infer_score(const uint8_t *c, uint32_t n, uint32_t mapping) {
   uint32_t vector_off = (mapping == 1u) ? 0xFFFCu : 0x7FFCu;
@@ -761,6 +780,7 @@ static int fz_admits(const uint8_t *rom, uint32_t n) {
     uint32_t hi;
     if (mode == 0x21u || mode == 0x25u || mode == 0x31u || mode == 0x35u) return 0;
     if (fz_unmodelled(mode) != 0u && fz_fields_sane(c, content, 0x7FC0u) != 0u) return 0;
+    if (fz_chip_header(c, content, 0x7FC0u) != 0u || fz_chip_header(c, content, 0xFFC0u) != 0u) return 0;
     if (fz_struct_hirom(c, content, 0xFFC0u) != 0u) return 0;
     lo = fz_infer_score(c, content, 0u);
     hi = fz_infer_score(c, content, 1u);

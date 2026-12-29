@@ -518,11 +518,35 @@ static uint32_t snes_infer_score(const uint8_t *content, uint32_t content_bytes,
 }
 
 /* Unmodelled mappings (Phase 56, HEADER-04): the reachable non-LoROM/HiROM map modes S-DD1 (0x22/0x32), SA-1 (0x23/
- * 0x33) and SPC7110 (0x2A/0x3A). They refuse snes.mapping-unsupported only when the other header fields are sane, so an
- * incidental mode byte on a genuinely headerless image falls through to inference. 0x21/0x31 (HiROM) and 0x25/0x35
- * (ExHiROM) keep their existing unconditional refusal clauses. */
+ * 0x33) and SPC7110 (0x2A/0x3A). 0x21/0x31 (HiROM) and 0x25/0x35 (ExHiROM) keep their existing unconditional refusal
+ * clauses. Two rules refuse these six as snes.mapping-unsupported: the other header fields are sane (chipset type 0 and
+ * SRAM size 0), or the header is a chip header (snes_chip_header below, D-81-01). A mode byte that meets neither falls
+ * through, so an incidental one on a headerless image still reaches inference. A refusal is not chip support. */
 static uint32_t snes_unmodelled_mode(uint32_t mode) {
   return (mode == 0x22u || mode == 0x23u || mode == 0x2Au || mode == 0x32u || mode == 0x33u || mode == 0x3Au) ? 1u : 0u;
+}
+
+/* A chip cartridge header (D-81-01; docs/cart-map-sources.md row 18): one of the six map modes above, a chipset byte of
+ * that mode's family (high nibble 4 for S-DD1, 3 for SA-1, 0xF for SPC7110, low nibble 3 or more), a sane size code and
+ * reset vector, and a consistent non-degenerate complement/checksum pair. The pair keeps a headerless image that matches
+ * the other bytes by accident admitted; the byte sum is not computed here. The SRAM size and the region are not read. */
+static uint32_t snes_chip_header(const uint8_t *rom, uint32_t byte_count, uint32_t offset) {
+  uint32_t mode;
+  uint32_t type;
+  uint32_t family;
+  uint32_t chip_complement;
+  uint32_t chip_checksum;
+  if (offset > byte_count || byte_count - offset < 0x40u) return 0u;
+  mode = rom[offset + 0x15u];
+  if (snes_unmodelled_mode(mode) == 0u) return 0u;
+  type = rom[offset + 0x16u];
+  family = ((mode & 0x0Fu) == 0x2u) ? 0x4u : (((mode & 0x0Fu) == 0x3u) ? 0x3u : 0xFu);
+  if ((type >> 4) != family || (type & 0x0Fu) < 3u) return 0u;
+  if (rom[offset + 0x17u] > 12u || snes_word_le(rom, offset + 0x3Cu) < 0x8000u) return 0u;
+  chip_complement = snes_word_le(rom, offset + 0x1Cu);
+  chip_checksum = snes_word_le(rom, offset + 0x1Eu);
+  if ((chip_complement ^ chip_checksum) != 0xFFFFu || chip_checksum == 0u || chip_checksum == 0xFFFFu) return 0u;
+  return 1u;
 }
 
 /* ExHiROM guard (Phase 56, HEADER-04): a structural ExHiROM header (map mode 0x25/0x35) at 0x40FFC0. The probe needs
@@ -585,6 +609,8 @@ static const char *snes_validate_hirom(const uint8_t *rom, uint32_t byte_count, 
     /* HEADER-04: S-DD1/SA-1/SPC7110 are identified only when the other header fields are sane, so an incidental mode
      * byte on a genuinely headerless image falls through to inference. */
     if (snes_unmodelled_mode(mode) != 0u && snes_header_fields_sane(content, content_bytes, SNES_HIROM_HEADER) != 0u)
+      return "snes.mapping-unsupported";
+    if (snes_chip_header(content, content_bytes, 0x7FC0u) != 0u || snes_chip_header(content, content_bytes, 0xFFC0u) != 0u)
       return "snes.mapping-unsupported";
     if (snes_header_struct_lorom(content, content_bytes, 0x7FC0u) != 0u || mode == 0x20u || mode == 0x30u)
       return "snes.mapping-profile-mismatch";
@@ -660,6 +686,8 @@ static const char *snes_validate_lorom(const uint8_t *rom, uint32_t byte_count, 
     /* HEADER-04: S-DD1/SA-1/SPC7110 are identified only when the other header fields are sane, so an incidental mode
      * byte on a genuinely headerless image falls through to inference. */
     if (snes_unmodelled_mode(mode) != 0u && snes_header_fields_sane(content, content_bytes, 0x7FC0u) != 0u)
+      return "snes.mapping-unsupported";
+    if (snes_chip_header(content, content_bytes, 0x7FC0u) != 0u || snes_chip_header(content, content_bytes, 0xFFC0u) != 0u)
       return "snes.mapping-unsupported";
     /* HEADER-02: a structural HiROM header at the literal 0xFFC0 (not the SNES_HIROM_HEADER macro, so the scheduled
      * hirom-header-offset mutant stays scoped to the HiROM validator) is a profile mismatch, not a missing header. */
