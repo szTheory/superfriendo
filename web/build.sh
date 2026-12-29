@@ -90,7 +90,9 @@ STATUS=$(git --no-optional-locks -C "$ROOT" status --porcelain --untracked-files
 
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd -P)
-rm -f "$OUT/libfuturo-snes.mjs" "$OUT/libfuturo-snes.wasm"
+# Every file a build writes is removed first, by name, so that none can be left over from an earlier build.
+rm -f "$OUT/libfuturo-snes.mjs" "$OUT/libfuturo-snes.wasm" "$OUT/NOTICE-palette.md" "$OUT/LICENSE" \
+  "$OUT/NOTICE" "$OUT/LICENSE-libfuturo"
 
 # The link settings of the Phase 76 speed probe build line, shared with libfuturo's sibling web modules.
 LINK_SETTINGS=('-sENVIRONMENT=web,node' -sMODULARIZE=1 -sEXPORT_ES6=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=262144
