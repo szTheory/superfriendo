@@ -652,6 +652,22 @@ static void case_state_refused(void) {
   run_frames(target, 2u);
   run_frames(twin, 2u);
 
+  /* The captured state is given resampler values that the target does not hold, so a refused restore that committed
+     any of the three would change the target's sound. Without this the two can hold the same values and a partial
+     commit goes unseen. The values are in range: a fresh instance accepts the state. */
+  g_state[12] ^= 1u;
+  g_state[16] = 0x34u;
+  g_state[17] = 0x12u;
+  g_state[18] = 0xCDu;
+  g_state[19] = 0xABu;
+  CHECK(lf_capture_snapshot(target, g_damaged, STATE_BYTES) == LF_OK);
+  CHECK(g_state[12] != g_damaged[12]);
+  CHECK(memcmp(g_state + 16, g_damaged + 16, 2u) != 0);
+  CHECK(memcmp(g_state + 18, g_damaged + 18, 2u) != 0);
+  other = loaded("diag-s0-tone.sfc");
+  CHECK(lf_restore_snapshot(other, g_state, STATE_BYTES) == LF_OK);
+  destroy(&other);
+
   CHECK(lf_restore_snapshot(target, NULL, STATE_BYTES) == LF_INVALID_ARGUMENT);
   CHECK(lf_restore_snapshot(target, g_state, 0u) == LF_INVALID_ARGUMENT);
   CHECK(lf_restore_snapshot(target, g_state, STATE_BYTES - 1u) == LF_INVALID_ARGUMENT);
