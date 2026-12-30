@@ -339,3 +339,20 @@ Exact current-run identity, generated artifact hashes, profile values, semantic
 assertions and controls are captured by `build/check/run-identity.txt` and
 `build/check/work/s0-run-evidence.tsv`; the review packet records the clean run
 identity and result.
+
+## Later changes (2026-12-30)
+
+The text above is kept as written. Two places no longer match the current checks
+and core. Nothing else in this record was re-checked.
+
+- **Lines 79-84, installed-consumer clocks.** `checks/s0-replay.sh` now gives
+  instruction-atomic progress at 98,810 and 456,178 clocks (98,816 and 456,184
+  above), so each tail is 9 clocks, not 15. Final progress is 500,002 (500,008
+  above), both for the request ending at 500,000 and for the one ending at
+  500,001. Unchanged: the boundaries 98,801 and 456,169, the cumulative counts
+  147, 679 and 744, the frame deltas 147 and 532, the 2,976 silent bytes and
+  the next sample boundary at 500,018.
+- **Line 206, register bits.** `$4017` bits 4-0 are now driven: bits 4-2 read 1
+  and bits 1-0 read 0, and bits 7-5 stay undriven. `$4212` drives bits 0 and 7
+  as above and also bit 6 for H-blank, which reads 1 from master clock 1024 of
+  the 1364-clock line. Both are model rules read from `c/core/sys.c`.

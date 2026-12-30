@@ -89,6 +89,22 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
   - audio output of any kind: no S-DSP is part of this claim
   - any hardware behaviour; no hardware profile is confirmed
 
+### cart-chip-refusal-001
+- status: current
+- profile: diagnostic-only
+- rung: L0 (diagnostic)
+- statement: the model refuses an S-DD1, SA-1 or SPC7110 header (matching chipset, sane size and reset, consistent checksum pair) as snes.mapping-unsupported; no such chip is modelled
+- evidence: core-tests (inventory rung L0)
+- not tested (8):
+  - no coprocessor is modelled: S-DD1, SA-1, SPC7110 and every other enhancement chip have no behaviour in the model, and a refusal is not support for any of them
+  - the mode and chipset pairs rest on community documents (docs/cart-map-sources.md row 18); no cartridge was observed, and the official manual was not read for that row
+  - a header whose mode or chipset byte does not conform, whose size code exceeds 12 or reset vector is below $8000, or whose checksum pair is inconsistent or 0x0000/0xFFFF, can still be admitted by inference
+  - a headerless image that matches mode, chipset, size, reset vector and a consistent checksum pair by accident is refused; the rule cannot tell it from a chip header, and the byte sum is not computed
+  - a HiROM header with non-zero type or SRAM under the LoROM profile still reaches inference
+  - the chip header rule is not consulted when the loading profile's own map mode byte reads a mode it models ($20 or $30 at 0x7FD5 for the LoROM profiles, $21 or $31 at 0xFFD5 for the HiROM profile); this is read from c/core/sys.c and no case covers it
+  - no commercial title is used or named
+  - loaded is never correct: a load or a completed run is not a correctness, compatibility, hardware-accuracy or timing statement
+
 ### cart-hirom-001
 - status: current
 - profile: diagnostic-only
@@ -430,7 +446,7 @@ The supported and unsupported first-screen features at the `s0-ntsc-lorom` L0 pr
 
 ## Totals
 
-Claims: 23 (L0 x17, L1 x2, L4 x4)
+Claims: 24 (L0 x18, L1 x2, L4 x4)
 
 ## Not covered by this report
 
